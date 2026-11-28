@@ -12,15 +12,19 @@ import re
 import sys
 from pathlib import Path
 
+WELL_KNOWN_REGEX = (
+    r"^/\.well-known/(poppy\.json|oauth-protected-resource(/mcp)?"
+    r"|oauth-authorization-server(/mcp|/api/poppy/oauth)?"
+    r"|openid-configuration(/mcp)?)$"
+)
 LOCATION = (
-    "  location ~ ^/\\.well-known/(poppy\\.json|oauth-protected-resource(/mcp)?"
-    "|oauth-authorization-server/api/poppy/oauth)$ {\n"
+    "  location ~ " + WELL_KNOWN_REGEX + " {\n"
     "    proxy_pass http://127.0.0.1:4300;\n"
     "    proxy_set_header Host $host;\n"
     "    proxy_set_header X-Real-IP $remote_addr;\n"
     "  }\n"
 )
-HAS_MCP_META = "oauth-protected-resource(/mcp)?"
+HAS_MCP_META = "openid-configuration(/mcp)?"
 APP_HINT = "127.0.0.1:4300"
 SERVER_NAME_HINT = "gtm.kayroslab.com"
 
@@ -74,18 +78,16 @@ def summarize(text: str) -> list[str]:
 
 def patch_block(body: str) -> tuple[str, str]:
     """Return (new_body, action) for one server block."""
-    if HAS_MCP_META in body:
+    if HAS_MCP_META in body and "oauth-authorization-server(/mcp" in body:
         return body, "already"
-    # Update a pre-existing well-known proxy that lacks the /mcp path.
+    # Update a pre-existing well-known proxy so RFC 8414 / OIDC paths are included.
     if "oauth-protected-resource" in body and "location" in body:
 
         def repl(match: re.Match[str]) -> str:
             line = match.group(0)
-            if HAS_MCP_META in line:
+            if ".well-known" not in line:
                 return line
-            if "oauth-protected-resource" not in line:
-                return line
-            return line.replace("oauth-protected-resource", "oauth-protected-resource(/mcp)?", 1)
+            return "location ~ " + WELL_KNOWN_REGEX
 
         updated, count = re.subn(r"location\s+~\s+\^/\\?\.well-known/[^\n{]+", repl, body)
         if count and HAS_MCP_META in updated:

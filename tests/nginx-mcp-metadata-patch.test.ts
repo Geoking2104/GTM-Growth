@@ -41,6 +41,8 @@ describe("nginx MCP metadata patcher", () => {
     const [http, https] = text.split("listen 443");
     expect(http).not.toContain("oauth-protected-resource(/mcp)?");
     expect(https).toContain("oauth-protected-resource(/mcp)?");
+    expect(https).toContain("openid-configuration(/mcp)?");
+    expect(https).toContain("oauth-authorization-server(/mcp");
     expect(https).toContain("proxy_pass http://127.0.0.1:4300;");
   });
 
@@ -53,9 +55,22 @@ describe("nginx MCP metadata patcher", () => {
     expect(first.status, first.out).toBe(0);
     expect(first.out).toContain("updated:");
     expect(first.text).toContain("oauth-protected-resource(/mcp)?");
+    expect(first.text).toContain("openid-configuration(/mcp)?");
     const second = patch(first.text);
     expect(second.status, second.out).toBe(0);
     expect(second.out).toContain("already");
     expect(second.text).toBe(first.text);
+  });
+
+  it("upgrades the #104 well-known regex to also proxy RFC 8414 and OIDC discovery", () => {
+    const from104 = httpsApp.replace(
+      "  location /api/",
+      "  location ~ ^/\\.well-known/(poppy\\.json|oauth-protected-resource(/mcp)?|oauth-authorization-server/api/poppy/oauth)$ {\n    proxy_pass http://127.0.0.1:4300;\n  }\n  location /api/",
+    );
+    const { status, out, text } = patch(from104);
+    expect(status, out).toBe(0);
+    expect(out).toContain("updated:");
+    expect(text).toContain("openid-configuration(/mcp)?");
+    expect(text).toContain("oauth-authorization-server(/mcp|/api/poppy/oauth)?");
   });
 });

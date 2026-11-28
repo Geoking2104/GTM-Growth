@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TenantStore } from "../src/tenants/store.js";
 import { mountMcpHttp, mountMcpMetadata } from "../src/mcp/http.js";
-import { mcpResourceConfig, metadataUrl, protectedResourceMetadata, wwwAuthenticate } from "../src/mcp/resource.js";
+import { AUTHORIZATION_SERVER_DISCOVERY_PATHS, clearAuthorizationServerMetadataCache, mcpResourceConfig, metadataUrl, protectedResourceMetadata, wwwAuthenticate } from "../src/mcp/resource.js";
 import { assertTenantScope, isWriteToolCall, runWithMcpAuth, type McpAuthContext } from "../src/mcp/context.js";
 import { TenantAccessError } from "../src/tenants/context.js";
 
@@ -77,7 +77,17 @@ const env: NodeJS.ProcessEnv = {
 function app() {
   const a = express();
   a.use(express.json());
-  mountMcpMetadata(a, env);
+  clearAuthorizationServerMetadataCache();
+  mountMcpMetadata(a, env, {
+    authorizationServerLoader: async () => ({
+      issuer,
+      authorization_endpoint: `${issuer}/protocol/openid-connect/auth`,
+      token_endpoint: `${issuer}/protocol/openid-connect/token`,
+      registration_endpoint: `${issuer}/clients-registrations/openid-connect`,
+      code_challenge_methods_supported: ["S256"],
+      scopes_supported: ["openid", "mcp:read", "mcp:write"],
+    }),
+  });
   mountMcpHttp(a, {
     env,
     store,
@@ -118,6 +128,23 @@ describe("MCP resource metadata", () => {
     expect(body.authorization_servers).toEqual([issuer]);
     expect(body.scopes_supported).toEqual(["mcp:read", "mcp:write"]);
     expect(metadataUrl(resource)).toBe("https://gtm.example.com/.well-known/oauth-protected-resource/mcp");
+  });
+
+  it("serves RFC 8414 and OIDC discovery on the resource origin", async () => {
+    for (const path of AUTHORIZATION_SERVER_DISCOVERY_PATHS) {
+      const r = await fetch(`${base()}${path}`);
+      expect(r.status, path).toBe(200);
+      const body = await r.json() as { issuer?: string; registration_endpoint?: string; code_challenge_methods_supported?: string[] };
+      expect(body.issuer).toBe(issuer);
+      expect(body.registration_endpoint).toBeTruthy();
+      expect(body.code_challenge_methods_supported).toContain("S256");
+    }
+  });
+
+  it("returns 401 quickly on unauthenticated GET /mcp (no SSE hang)", async () => {
+    const r = await fetch(`${base()}/mcp`, { method: "GET", headers: { Accept: "text/event-stream, application/json" } });
+    expect(r.status).toBe(401);
+    expect(r.headers.get("www-authenticate") ?? "").toMatch(/resource_metadata=/);
   });
 
   it("includes resource_metadata on unauthenticated /mcp", async () => {
