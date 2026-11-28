@@ -33,6 +33,10 @@ server {
 }
 `;
 
+function wellKnownLocations(text: string): string[] {
+  return text.split("\n").map((line) => line.trim()).filter((line) => line.includes(".well-known") && line.includes("location"));
+}
+
 describe("nginx MCP metadata patcher", () => {
   it("inserts the well-known proxy only on the app vhost", () => {
     const { status, out, text } = patch(redirect80 + httpsApp);
@@ -44,6 +48,8 @@ describe("nginx MCP metadata patcher", () => {
     expect(https).toContain("openid-configuration(/mcp)?");
     expect(https).toContain("oauth-authorization-server(/mcp");
     expect(https).toContain("proxy_pass http://127.0.0.1:4300;");
+    expect(text).toContain('location ~ "^/\\.well-known/');
+    expect(text).not.toContain(")${");
   });
 
   it("updates a legacy well-known regex and is idempotent afterwards", () => {
@@ -56,9 +62,10 @@ describe("nginx MCP metadata patcher", () => {
     expect(first.out).toContain("updated:");
     expect(first.text).toContain("oauth-protected-resource(/mcp)?");
     expect(first.text).toContain("openid-configuration(/mcp)?");
+    expect(first.text).not.toContain(")${");
     const second = patch(first.text);
     expect(second.status, second.out).toBe(0);
-    expect(second.out).toContain("already");
+    expect(second.out).toMatch(/already|normalized/);
     expect(second.text).toBe(first.text);
   });
 
@@ -72,5 +79,28 @@ describe("nginx MCP metadata patcher", () => {
     expect(out).toContain("updated:");
     expect(text).toContain("openid-configuration(/mcp)?");
     expect(text).toContain("oauth-authorization-server(/mcp|/api/poppy/oauth)?");
+    expect(text).not.toContain(")${");
+    expect(text).toMatch(/\$" \{/);
+    for (const line of wellKnownLocations(text)) {
+      if (line.includes("acme-challenge")) continue;
+      expect(line, line).toMatch(/\{\s*$/);
+    }
+  });
+
+  it("does not emit $ { when the #104 location has its brace on the next line", () => {
+    const nextLine = httpsApp.replace(
+      "  location /api/",
+      "  location ~ ^/\\.well-known/(poppy\\.json|oauth-protected-resource(/mcp)?|oauth-authorization-server/api/poppy/oauth)$\n  {\n    proxy_pass http://127.0.0.1:4300;\n  }\n  location /api/",
+    );
+    const next = patch(nextLine);
+    expect(next.status, next.out).toBe(0);
+    expect(next.text).not.toContain(")${");
+    expect(next.text).not.toMatch(/\{\s*\{/);
+    expect(next.text).toContain("openid-configuration(/mcp)?");
+    expect(next.text).toMatch(/\$" \{/);
+    expect(next.text.match(/\{/g)?.length).toBe(next.text.match(/\}/g)?.length);
+    const again = patch(next.text);
+    expect(again.status, again.out).toBe(0);
+    expect(again.text).toBe(next.text);
   });
 });

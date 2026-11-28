@@ -173,7 +173,7 @@ if [[ "$APPLY_KEYCLOAK" == true ]]; then
   export REALM="${REALM:-gtm-growth}"
   export MCP_RESOURCE="${MCP_RESOURCE:-https://gtm.kayroslab.com/mcp}"
   export KEYCLOAK_URL="${KEYCLOAK_URL:-http://127.0.0.1:8180}"
-  export MCP_DCR_TRUSTED_HOSTS="${MCP_DCR_TRUSTED_HOSTS:-callback.mistral.ai,chat.mistral.ai,console.mistral.ai}"
+  export MCP_DCR_TRUSTED_HOSTS="${MCP_DCR_TRUSTED_HOSTS:-callback.mistral.ai,chat.mistral.ai,console.mistral.ai,www.cursor.com,cursor.com,localhost,anysphere.cursor-mcp}"
 
   if present KEYCLOAK_ADMIN_CLIENT_ID && present KEYCLOAK_ADMIN_CLIENT_SECRET; then
     export KEYCLOAK_ADMIN_CLIENT_ID="$(read_env KEYCLOAK_ADMIN_CLIENT_ID)"
