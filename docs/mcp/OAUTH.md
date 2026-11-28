@@ -70,7 +70,7 @@ Rien n'est appliqué au realm de production par cette PR. Le script idempotent `
 7. Ne pas créer d'utilisateur ni faire tourner le script contre la prod sans validation.
 8. Côté serveur MCP, les jetons dont `azp` est un client interne (`gtm-console`, `account`, `admin-cli`, …) sont refusés, même s'ils portent l'audience MCP.
 
-Nginx : proxifier `/.well-known/oauth-protected-resource` (`/mcp` compris), ainsi que `/.well-known/oauth-authorization-server` et `/.well-known/openid-configuration` (et leurs variantes `/mcp`), pour que les clients MCP qui cherchent RFC 8414 sur l'origine de la ressource reçoivent du JSON, pas la page 404.
+Nginx : proxifier `/.well-known/oauth-protected-resource` (`/mcp` compris), ainsi que `/.well-known/oauth-authorization-server` et `/.well-known/openid-configuration` (et leurs variantes `/mcp`), pour que les clients MCP qui cherchent RFC 8414 sur l'origine de la ressource reçoivent du JSON, pas la page 404. Sur `auth.kayroslab.com`, proxifier aussi les formes *path-insert* RFC 8414 / OIDC (`/.well-known/oauth-authorization-server/realms/gtm-growth` et `/.well-known/openid-configuration/realms/gtm-growth`) : le SDK MCP officiel les interroge en premier, et le vhost Keycloak ne montrait que `/realms/`, `/resources/` et `/js/`.
 
 ### Brancher un connecteur Mistral en OAuth
 
@@ -134,7 +134,7 @@ When `MCP_API_TOKEN` is set and `MCP_STATIC_TOKEN_ENABLED` is not `false`, the s
 
 ### Production Keycloak changes (not applied by this PR)
 
-See the French list above and `deploy/kayroslab-vps/keycloak/mcp-oauth/apply-mcp-oauth.sh`. Nginx must also proxy `/.well-known/oauth-protected-resource/mcp`. Do not run the script against production without an explicit go-ahead.
+See the French list above and `deploy/kayroslab-vps/keycloak/mcp-oauth/apply-mcp-oauth.sh`. Nginx must also proxy `/.well-known/oauth-protected-resource/mcp`, and on `auth.kayroslab.com` the RFC 8414 / OIDC path-insert URLs (`/.well-known/oauth-authorization-server/realms/gtm-growth` and `/.well-known/openid-configuration/realms/gtm-growth`). Do not run the script against production without an explicit go-ahead.
 
 ### Mistral setup
 

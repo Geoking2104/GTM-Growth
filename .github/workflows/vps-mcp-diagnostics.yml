@@ -31,6 +31,10 @@ jobs:
             echo 'Invalid VPS host fingerprint; refusing unverified SSH connection.' >&2
             exit 1
           fi
+      - uses: actions/checkout@v4
+      - name: Probe MCP and Keycloak discovery from the runner
+        run: python3 deploy/kayroslab-vps/mcp-discovery-probe.py
+
       - name: Read MCP-related logs on the VPS
         env:
           VPS_DEPLOY_USER: ${{ secrets.VPS_SSH_USER }}

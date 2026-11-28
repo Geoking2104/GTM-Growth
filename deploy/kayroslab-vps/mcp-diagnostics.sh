@@ -1,145 +1,196 @@
 #!/usr/bin/env bash
 # Read-only nginx / Keycloak diagnostics for MCP OAuth discovery. Never prints secrets.
-set -euo pipefail
+# Always exits 0 from the log parsers so a SIGPIPE or empty match cannot fail the run.
+set -u
 HOURS="${MCP_LOG_HOURS:-12}"
 S=()
 if [[ "$(id -u)" -ne 0 ]]; then S=(sudo -n); fi
 
-redact() {
-  python3 - "$HOURS" <<'PY'
-import re, sys
-hours = int(sys.argv[1])
-# This helper is also used as a line filter on stdin.
-tokenish = re.compile(r'(?i)(access_token|refresh_token|id_token|client_secret|authorization=bearer|code=)([^\s&"]+)')
-query = re.compile(r'(\?|&)(code|state|session_state|access_token|refresh_token)=[^&\s]+')
-for raw in sys.stdin:
-    line = tokenish.sub(lambda m: m.group(1) + "[REDACTED]", raw)
-    line = query.sub(lambda m: m.group(1) + m.group(2) + "=[REDACTED]", line)
-    sys.stdout.write(line)
-PY
-}
-
 echo "=== MCP diagnostics ($(date -u +%Y-%m-%dT%H:%M:%SZ), last ${HOURS}h, secrets redacted) ==="
 
-echo
-echo "=== nginx access: /mcp and /.well-known (method path status time ua) ==="
-# Prefer vhost logs, fall back to the default access log.
-logs=()
-for candidate in \
-  /var/log/nginx/gtm.kayroslab.com.access.log \
-  /var/log/nginx/access.log \
-  /var/log/nginx/access.log.1; do
-  if "${S[@]}" test -f "$candidate"; then logs+=("$candidate"); fi
-done
-if [[ ${#logs[@]} -eq 0 ]]; then
-  echo "No nginx access log found"
-else
-  # awk: print time, ip, method, path-without-query, status, request_time, ua — no cookies
-  "${S[@]}" awk -v hours="$HOURS" '
-    BEGIN { cutoff = systime() - hours*3600 }
-    $0 ~ /\/mcp|\/\.well-known\// {
-      # common combined / timed format: ip - - [date] "METHOD path proto" status ...
-      line=$0
-      # skip obvious health-only noise later
-      print line
-    }
-  ' "${logs[@]}" 2>/dev/null | python3 - "$HOURS" <<'PY' | tail -n 400
-import re, sys, datetime
+python3 - "$HOURS" <<'PY'
+import datetime, os, re, subprocess, sys
+
 hours = int(sys.argv[1])
 cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours)
-# nginx date: 28/Nov/2026:19:00:01 +0000
+sudo = [] if os.geteuid() == 0 else ["sudo", "-n"]
+
+tokenish = re.compile(
+    r"(?i)(access_token|refresh_token|id_token|client_secret|authorization=bearer|authorization: bearer |code=)([^\s&\"]+)"
+)
+query = re.compile(r"(\?|&)(code|state|session_state|access_token|refresh_token)=[^&\s]+")
 date_re = re.compile(r"\[(\d{2})/([A-Za-z]{3})/(\d{4}):(\d{2}):(\d{2}):(\d{2}) ([+\-]\d{4})\]")
 req_re = re.compile(r'"([A-Z]+) ([^" ?]+)[^"]*" (\d{3})')
-ua_re = re.compile(r'"([^"]*)"\s*$')
-months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
-tokenish = re.compile(r'(?i)(access_token|refresh_token|id_token|client_secret|authorization=bearer|code=)([^\s&"]+)')
-count = 0
-for raw in sys.stdin:
-    raw = tokenish.sub(lambda m: m.group(1) + "[REDACTED]", raw)
+iso_re = re.compile(r"(20\d{2}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})")
+
+def redact(line: str) -> str:
+    line = tokenish.sub(lambda m: m.group(1) + "[REDACTED]", line)
+    return query.sub(lambda m: m.group(1) + m.group(2) + "=[REDACTED]", line)
+
+def exists(path: str) -> bool:
+    try:
+        subprocess.check_call(sudo + ["test", "-f", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except Exception:
+        return False
+
+def iter_lines(path: str):
+    try:
+        proc = subprocess.Popen(sudo + ["cat", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            yield line
+        proc.wait()
+    except Exception as exc:
+        print(f"(could not read {path}: {type(exc).__name__})")
+
+def parse_nginx_date(raw: str):
     dm = date_re.search(raw)
     if not dm:
-        continue
+        return None
     day, mon, year, hh, mm, ss, tz = dm.groups()
     try:
-        when = datetime.datetime.strptime(f"{day}/{mon}/{year}:{hh}:{mm}:{ss} {tz}", "%d/%b/%Y:%H:%M:%S %z")
+        return datetime.datetime.strptime(f"{day}/{mon}/{year}:{hh}:{mm}:{ss} {tz}", "%d/%b/%Y:%H:%M:%S %z")
     except ValueError:
-        continue
-    if when < cutoff:
-        continue
-    rm = req_re.search(raw)
-    if not rm:
-        continue
-    method, path, status = rm.group(1), rm.group(2), rm.group(3)
-    if not (path.startswith("/mcp") or "/.well-known/" in path or path.startswith("/sse") or path.startswith("/messages")):
-        continue
-    ip = raw.split()[0]
-    ua = ""
-    quotes = re.findall(r'"([^"]*)"', raw)
-    if quotes:
-        ua = quotes[-1][:180]
-    # request_time is often the last numeric field
-    times = re.findall(r"\s(\d+\.\d+)\s*$", raw)
-    rtime = times[-1] if times else "?"
-    print(f"{when.isoformat()} {ip} {method} {path} {status} time={rtime} ua={ua}")
-    count += 1
-print(f"--- {count} matching request(s) ---")
-PY
-fi
+        return None
 
-echo
-echo "=== nginx error log (mcp / well-known / upstream, last ${HOURS}h if dated) ==="
-for candidate in /var/log/nginx/error.log /var/log/nginx/gtm.kayroslab.com.error.log; do
-  if "${S[@]}" test -f "$candidate"; then
-    echo "-- $candidate --"
-    "${S[@]}" grep -Ei 'mcp|well-known|upstream timed|connect\\(\\) failed' "$candidate" | tail -n 80 | python3 -c '
-import re,sys
-tok=re.compile(r"(?i)(access_token|refresh_token|authorization: bearer )\\S+")
-for line in sys.stdin:
-    print(tok.sub(lambda m: m.group(1)+"[REDACTED]", line), end="")
-'
-  fi
-done
+interesting = re.compile(
+    r"/mcp|/\.well-known/|clients-registrations|/sse|/messages|oauth-authorization-server|openid-configuration"
+)
 
-echo
-echo "=== Keycloak logs: client registration / trusted host (redacted) ==="
-# docker compose service name from previous deploys
-if command -v docker >/dev/null 2>&1; then
-  cid="$(docker ps --format '{{.ID}} {{.Names}}' | awk 'tolower($0) ~ /keycloak/ && tolower($0) !~ /keycloak-db/ {print $1; exit}')"
-  if [[ -n "${cid:-}" ]]; then
-    echo "container=$cid"
-    docker logs --since "${HOURS}h" "$cid" 2>&1 | python3 <<'PY'
-import re, sys
-keep = re.compile(r"client[- ]registration|ClientRegistration|trusted.host|trusted host|redirect_uri|redirect_uris|Dynamic Client|invalid_client_metadata|403|401|register", re.I)
-secret = re.compile(r'(?i)("?(?:access_token|refresh_token|client_secret|authorization|code)"?\s*[:=]\s*)("?)([^,"\s]+)\2')
-uri = re.compile(r'(https?://[^\s"<>]+|cursor://[^\s"<>]+)')
-printed = 0
-uris = []
-for line in sys.stdin:
-    if not keep.search(line):
+print("\n=== nginx access logs (method path status time ua) ===")
+log_candidates = [
+    "/var/log/nginx/gtm.kayroslab.com.access.log",
+    "/var/log/nginx/auth.kayroslab.com.access.log",
+    "/var/log/nginx/access.log",
+    "/var/log/nginx/access.log.1",
+]
+found = [p for p in log_candidates if exists(p)]
+if not found:
+    # list whatever is in /var/log/nginx
+    try:
+        listing = subprocess.check_output(sudo + ["ls", "-1", "/var/log/nginx"], text=True, stderr=subprocess.DEVNULL)
+        print("No named access log matched. Files in /var/log/nginx:")
+        print(listing.strip() or "(empty)")
+    except Exception:
+        print("No nginx access log found and /var/log/nginx could not be listed")
+else:
+    print("log files:")
+    for path in found:
+        print(f"  {path}")
+    count = 0
+    shown = 0
+    raw_fallback = []
+    for path in found:
+        for raw in iter_lines(path):
+            if not interesting.search(raw):
+                continue
+            line = redact(raw.rstrip("\n"))
+            when = parse_nginx_date(line)
+            if when is None:
+                raw_fallback.append(f"{path}: {line[:400]}")
+                continue
+            if when < cutoff:
+                continue
+            rm = req_re.search(line)
+            if not rm:
+                raw_fallback.append(f"{when.isoformat()} {path}: {line[:400]}")
+                continue
+            method, path_only, status = rm.group(1), rm.group(2), rm.group(3)
+            ip = line.split()[0] if line.split() else "?"
+            quotes = re.findall(r'"([^"]*)"', line)
+            ua = quotes[-1][:180] if quotes else ""
+            times = re.findall(r"\s(\d+\.\d+)\s*$", line)
+            rtime = times[-1] if times else "?"
+            print(f"{when.isoformat()} {ip} {method} {path_only} {status} time={rtime} ua={ua}")
+            shown += 1
+            count += 1
+            if shown >= 400:
+                break
+        if shown >= 400:
+            break
+    print(f"--- {count} parsed matching request(s) ---")
+    if count == 0 and raw_fallback:
+        print("=== raw fallback (unparsed but matching, last 40) ===")
+        for line in raw_fallback[-40:]:
+            print(line)
+
+print("\n=== nginx error log (mcp / well-known / upstream) ===")
+for path in (
+    "/var/log/nginx/error.log",
+    "/var/log/nginx/gtm.kayroslab.com.error.log",
+    "/var/log/nginx/auth.kayroslab.com.error.log",
+):
+    if not exists(path):
         continue
-    line = secret.sub(lambda m: m.group(1) + (m.group(2) or "") + "[REDACTED]" + (m.group(2) or ""), line)
-    for match in uri.findall(line):
-        # keep host + path, drop query
-        uris.append(match.split("?", 1)[0][:200])
-    print(line[:800].rstrip())
-    printed += 1
-    if printed >= 200:
+    print(f"-- {path} --")
+    n = 0
+    for raw in iter_lines(path):
+        if not re.search(r"mcp|well-known|upstream timed|connect\(\) failed|auth\.kayroslab", raw, re.I):
+            continue
+        print(redact(raw.rstrip("\n"))[:800])
+        n += 1
+        if n >= 80:
+            break
+    print(f"--- {n} error line(s) ---")
+
+print("\n=== Keycloak logs: client registration / trusted host (redacted) ===")
+try:
+    listing = subprocess.check_output(["docker", "ps", "--format", "{{.ID}} {{.Names}}"], text=True)
+except Exception:
+    print("docker not available")
+    listing = ""
+cid = ""
+for row in listing.splitlines():
+    low = row.lower()
+    if "keycloak" in low and "keycloak-db" not in low:
+        cid = row.split()[0]
         break
-print(f"--- {printed} matching log line(s) ---")
-# unique redirect-like URIs
-uniq = []
-for item in uris:
-    if item not in uniq:
-        uniq.append(item)
-if uniq:
-    print("=== URIs mentioned (query stripped) ===")
-    for item in uniq[:80]:
-        print(item)
+if cid:
+    print(f"container={cid}")
+    try:
+        logs = subprocess.check_output(
+            ["docker", "logs", "--since", f"{hours}h", cid],
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+        )
+    except Exception as exc:
+        print(f"could not read docker logs: {type(exc).__name__}")
+        logs = ""
+    keep = re.compile(
+        r"client[- ]registration|ClientRegistration|trusted.host|trusted host|redirect_uri|redirect_uris|Dynamic Client|invalid_client_metadata|403|401|register",
+        re.I,
+    )
+    secret = re.compile(r'(?i)("?(?:access_token|refresh_token|client_secret|authorization|code)"?\s*[:=]\s*)("?)([^,"\s]+)\2')
+    uri_re = re.compile(r"(https?://[^\s\"<>]+|cursor://[^\s\"<>]+)")
+    printed = 0
+    uris = []
+    for line in logs.splitlines():
+        if not keep.search(line):
+            continue
+        line = secret.sub(lambda m: m.group(1) + (m.group(2) or "") + "[REDACTED]" + (m.group(2) or ""), line)
+        line = redact(line)
+        for match in uri_re.findall(line):
+            uris.append(match.split("?", 1)[0][:200])
+        print(line[:800])
+        printed += 1
+        if printed >= 200:
+            break
+    print(f"--- {printed} matching log line(s) ---")
+    uniq = []
+    for item in uris:
+        if item not in uniq:
+            uniq.append(item)
+    if uniq:
+        print("=== URIs mentioned (query stripped) ===")
+        for item in uniq[:80]:
+            print(item)
+else:
+    print("No Keycloak container found")
+
+print("=== end diagnostics ===")
 PY
-  else
-    echo "No Keycloak container found"
-  fi
-else
-  echo "docker not available"
-fi
-echo "=== end diagnostics ==="
+
+echo "=== diagnostics script finished ==="
+exit 0
