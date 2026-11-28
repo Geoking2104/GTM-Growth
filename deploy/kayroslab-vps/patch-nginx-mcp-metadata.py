@@ -17,8 +17,10 @@ WELL_KNOWN_REGEX = (
     r"|oauth-authorization-server(/mcp|/api/poppy/oauth)?"
     r"|openid-configuration(/mcp)?)$"
 )
+# Quote the regex so nginx does not treat "$ {" as the start of a variable.
+LOCATION_OPEN = 'location ~ "' + WELL_KNOWN_REGEX + '"'
 LOCATION = (
-    "  location ~ " + WELL_KNOWN_REGEX + " {\n"
+    "  " + LOCATION_OPEN + " {\n"
     "    proxy_pass http://127.0.0.1:4300;\n"
     "    proxy_set_header Host $host;\n"
     "    proxy_set_header X-Real-IP $remote_addr;\n"
@@ -76,10 +78,74 @@ def summarize(text: str) -> list[str]:
     return lines
 
 
+
+def ensure_well_known_braces(text: str) -> str:
+    """Keep exactly one opening brace for each well-known regex location.
+
+    Nginx treats "${" as a variable. The matcher also consumes the space
+    before "{", so a naive replacement produced ")${" and nginx -t failed
+    with "location has no opening {". Always emit ' $" {'.
+    """
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    i = 0
+    loc_re = re.compile(r"location\s+~\s+")
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.lstrip()
+        if loc_re.match(stripped) and ".well-known" in stripped and "acme-challenge" not in stripped:
+            indent = line[: len(line) - len(stripped)]
+            # Drop any leftover braces on this line; we decide the delimiter.
+            directive = re.sub(r"\s*\{.*", "", stripped).rstrip()
+            j = i + 1
+            while j < len(lines) and lines[j].strip() == "":
+                j += 1
+            next_is_brace = j < len(lines) and lines[j].lstrip().startswith("{")
+            if next_is_brace:
+                out.append(indent + directive + "\n")
+            else:
+                out.append(indent + directive + " {\n")
+            i += 1
+            continue
+        out.append(line)
+        i += 1
+    return "".join(out)
+
+
+def well_known_locations_ok(text: str) -> None:
+    """Refuse to write a vhost nginx would reject for this location."""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if "location" not in line or ".well-known" not in line or "acme-challenge" in line:
+            continue
+        if ")${" in line or re.search(r"\$\{", line):
+            raise SystemExit("LIVE_WELLKNOWN_INVALID: '$ {' would be parsed as an nginx variable")
+        if line.endswith("{") and not re.search(r"\s\{$", line):
+            raise SystemExit("LIVE_WELLKNOWN_INVALID: missing space before opening brace")
+
+
+LOCATION_PATTERN = re.compile(
+    r'location\s+~\s+"?\^/\\?\.well-known/[^\n{"]+"?(?:\s*\{)?'
+)
+
+
 def patch_block(body: str) -> tuple[str, str]:
     """Return (new_body, action) for one server block."""
     if HAS_MCP_META in body and "oauth-authorization-server(/mcp" in body:
-        return body, "already"
+        if 'location ~ "' + WELL_KNOWN_REGEX + '"' in body or "location ~ " + WELL_KNOWN_REGEX in body:
+            # Re-normalize braces/quotes even when the regex is already current.
+            normalized = ensure_well_known_braces(body)
+            # Quote an unquoted current regex.
+            normalized = re.sub(
+                r'location\s+~\s+' + re.escape(WELL_KNOWN_REGEX) + r'(?!")',
+                LOCATION_OPEN,
+                normalized,
+            )
+            normalized = ensure_well_known_braces(normalized)
+            if normalized != body:
+                well_known_locations_ok(normalized)
+                return normalized, "normalized"
+            return body, "already"
     # Update a pre-existing well-known proxy so RFC 8414 / OIDC paths are included.
     if "oauth-protected-resource" in body and "location" in body:
 
@@ -87,10 +153,15 @@ def patch_block(body: str) -> tuple[str, str]:
             line = match.group(0)
             if ".well-known" not in line:
                 return line
-            return "location ~ " + WELL_KNOWN_REGEX
+            replacement = LOCATION_OPEN
+            if line.rstrip().endswith("{"):
+                replacement += " {"
+            return replacement
 
-        updated, count = re.subn(r"location\s+~\s+\^/\\?\.well-known/[^\n{]+", repl, body)
+        updated, count = LOCATION_PATTERN.subn(repl, body)
         if count and HAS_MCP_META in updated:
+            updated = ensure_well_known_braces(updated)
+            well_known_locations_ok(updated)
             return updated, f"updated:{count}"
     if APP_HINT not in body or SERVER_NAME_HINT not in body:
         return body, "skipped"
@@ -107,6 +178,7 @@ def patch_block(body: str) -> tuple[str, str]:
         return body, "no-anchor"
     insert_at = anchor.start()
     updated = body[:insert_at] + LOCATION + "\n" + body[insert_at:]
+    well_known_locations_ok(updated)
     return updated, "inserted"
 
 
