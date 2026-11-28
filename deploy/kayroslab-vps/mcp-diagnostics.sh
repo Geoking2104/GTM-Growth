@@ -65,6 +65,14 @@ log_candidates = [
     "/var/log/nginx/access.log",
     "/var/log/nginx/access.log.1",
 ]
+try:
+    listing = subprocess.check_output(sudo + ["ls", "-1", "/var/log/nginx"], text=True, stderr=subprocess.DEVNULL)
+    for name in listing.splitlines():
+        path = f"/var/log/nginx/{name}"
+        if "access" in name and path not in log_candidates:
+            log_candidates.append(path)
+except Exception:
+    pass
 found = [p for p in log_candidates if exists(p)]
 if not found:
     # list whatever is in /var/log/nginx
@@ -100,9 +108,20 @@ else:
             ip = line.split()[0] if line.split() else "?"
             quotes = re.findall(r'"([^"]*)"', line)
             ua = quotes[-1][:180] if quotes else ""
+            bm = re.search(r'"\s+(\d{3})\s+(\d+)\s+"', line)
+            bytes_sent = bm.group(2) if bm else "?"
+            hm = re.search(r"\bhost=(\S+)", line)
+            rtm = re.search(r"\brt=(\S+)", line)
+            urtm = re.search(r"\burt=(\S+)", line)
+            host = hm.group(1) if hm else "-"
+            rt = rtm.group(1) if rtm else "-"
+            urt = urtm.group(1) if urtm else "-"
             times = re.findall(r"\s(\d+\.\d+)\s*$", line)
-            rtime = times[-1] if times else "?"
-            print(f"{when.isoformat()} {ip} {method} {path_only} {status} time={rtime} ua={ua}")
+            if rt == "-" and times:
+                rt = times[-1]
+            print(
+                f"{when.isoformat()} {ip} {method} {path_only} {status} bytes={bytes_sent} host={host} rt={rt} urt={urt} ua={ua}"
+            )
             shown += 1
             count += 1
             if shown >= 400:
@@ -188,6 +207,35 @@ if cid:
             print(item)
 else:
     print("No Keycloak container found")
+
+print("\n=== nginx limits and access_log (no certificates) ===")
+try:
+    conf = subprocess.check_output(sudo + ["nginx", "-T"], stderr=subprocess.STDOUT, text=True, errors="replace")
+except Exception as exc:
+    conf = ""
+    print(f"nginx -T unavailable: {type(exc).__name__}")
+for raw in conf.splitlines():
+    line = raw.rstrip()
+    if re.search(r"ssl_certificate|PRIVATE KEY|BEGIN CERT", line, re.I):
+        continue
+    if re.search(r"limit_req|limit_conn|log_format|access_log|server_name |listen ", line):
+        print(line[:300])
+
+print("\n=== host firewall (read-only) ===")
+for cmd in (
+    ["ufw", "status", "verbose"],
+    ["fail2ban-client", "status"],
+    ["cscli", "status"],
+    ["crowdsec", "-version"],
+):
+    try:
+        out = subprocess.check_output(sudo + cmd, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=8)
+        print("$ " + " ".join(cmd))
+        print(out[:2000].rstrip())
+    except FileNotFoundError:
+        print(cmd[0] + ": not installed")
+    except Exception as exc:
+        print(cmd[0] + ": " + type(exc).__name__)
 
 print("=== end diagnostics ===")
 PY

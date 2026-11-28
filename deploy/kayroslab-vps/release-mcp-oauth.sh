@@ -203,6 +203,53 @@ if [[ "$RELOAD_NGINX" == true ]]; then
     echo "Missing ${auth_patcher}; skipping Keycloak path-insert nginx patch." >&2
   fi
 
+  # Timed access logs (request_time + upstream_response_time) on GTM and Keycloak only.
+  timed_format="${DEPLOY_DIR}/nginx-gtm-timed-access.conf"
+  timed_patcher="${DEPLOY_DIR}/patch-nginx-timed-access.py"
+  if [[ -f "$timed_format" ]]; then
+    "${S[@]}" cp "$timed_format" /etc/nginx/conf.d/gtm-timed-access.conf
+    echo "Installed /etc/nginx/conf.d/gtm-timed-access.conf"
+  fi
+  if [[ -f "${DEPLOY_DIR}/logrotate-gtm-kayroslab" ]]; then
+    "${S[@]}" cp "${DEPLOY_DIR}/logrotate-gtm-kayroslab" /etc/logrotate.d/gtm-kayroslab
+  fi
+  if [[ -f "$timed_patcher" ]]; then
+    mapfile -t timed_candidates < <(
+      {
+        printf '%s\n' /etc/nginx/sites-available/gtm.kayroslab.com /etc/nginx/sites-available/auth.kayroslab.com
+        printf '%s\n' /etc/nginx/sites-enabled/gtm.kayroslab.com /etc/nginx/sites-enabled/auth.kayroslab.com
+      } | awk 'NF && !seen[$0]++'
+    )
+    for file in "${timed_candidates[@]}"; do
+      [[ -e "$file" ]] || continue
+      real="$("${S[@]}" realpath "$file")"
+      backup="/root/nginx-$(basename "$real").${stamp}"
+      if ! "${S[@]}" test -f "$backup"; then
+        "${S[@]}" cp -a "$real" "$backup"
+        echo "Nginx backup: ${backup} (from ${file})"
+      fi
+      if [[ -n "${seen_real[$real]:-}" && "${seen_real[$real]}" != "$file" ]]; then
+        echo "Skipping timed-access $file (same file as ${seen_real[$real]})"
+        continue
+      fi
+      seen_real[$real]="$file"
+      tmp="$(mktemp)"
+      "${S[@]}" cat "$real" > "$tmp"
+      set +e
+      python3 "$timed_patcher" --write "$tmp"
+      status=$?
+      set -e
+      if [[ "$status" -ne 0 ]]; then
+        echo "Failed to add timed access_log on ${file}; left live file unchanged." >&2
+        rm -f "$tmp"
+        exit "$status"
+      fi
+      "${S[@]}" cp "$tmp" "$real"
+      rm -f "$tmp"
+      candidates+=("$file")
+    done
+  fi
+
   if ! "${S[@]}" nginx -t; then
     echo "nginx -t failed; restoring backups from ${stamp}" >&2
     for file in "${candidates[@]}"; do
@@ -216,9 +263,19 @@ if [[ "$RELOAD_NGINX" == true ]]; then
   fi
   "${S[@]}" systemctl reload nginx
   echo "nginx reloaded"
-  if ! curl -fsS --max-time 8 -H "Accept: application/json" \
-      "https://auth.kayroslab.com/.well-known/oauth-authorization-server/realms/gtm-growth" \
-      | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "issuer" in d and "registration_endpoint" in d, d.keys()'; then
+  probe_ok=0
+  for attempt in 1 2 3 4 5; do
+    if curl -fsS --max-time 8 -H "Accept: application/json" \
+        --resolve auth.kayroslab.com:443:127.0.0.1 \
+        "https://auth.kayroslab.com/.well-known/oauth-authorization-server/realms/gtm-growth" \
+        | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "issuer" in d and "registration_endpoint" in d, list(d)[:8]'; then
+      probe_ok=1
+      break
+    fi
+    echo "Path-insert probe attempt ${attempt} failed; retrying..."
+    sleep 1
+  done
+  if [[ "$probe_ok" -ne 1 ]]; then
     echo "Path-insert discovery probe failed after reload." >&2
     exit 1
   fi
