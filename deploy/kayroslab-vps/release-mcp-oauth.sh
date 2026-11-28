@@ -153,6 +153,56 @@ if [[ "$RELOAD_NGINX" == true ]]; then
     echo "No nginx vhost file could be patched." >&2
     exit 1
   fi
+
+  # RFC 8414 path-insert on auth.kayroslab.com (Keycloak). Same stamp, same rollback.
+  auth_patcher="${DEPLOY_DIR}/patch-nginx-auth-discovery.py"
+  if [[ -f "$auth_patcher" ]]; then
+    mapfile -t auth_candidates < <(
+      {
+        printf '%s\n' /etc/nginx/sites-available/auth.kayroslab.com /etc/nginx/sites-enabled/auth.kayroslab.com
+        "${S[@]}" grep -lR --include='*.conf' --include='auth.kayroslab.com' -E 'auth\.kayroslab\.com' /etc/nginx/sites-available /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null || true
+      } | awk 'NF && !seen[$0]++'
+    )
+    echo "Auth nginx candidate files:"
+    for file in "${auth_candidates[@]}"; do
+      echo "  $file"
+    done
+    auth_patched=0
+    for file in "${auth_candidates[@]}"; do
+      [[ -e "$file" ]] || continue
+      real="$("${S[@]}" realpath "$file")"
+      if [[ -n "${seen_real[$real]:-}" ]]; then
+        echo "Skipping $file (same file as ${seen_real[$real]})"
+        continue
+      fi
+      seen_real[$real]="$file"
+      backup="/root/nginx-$(basename "$real").${stamp}"
+      "${S[@]}" cp -a "$real" "$backup"
+      echo "Nginx backup: ${backup} (from ${file})"
+      tmp="$(mktemp)"
+      "${S[@]}" cat "$real" > "$tmp"
+      set +e
+      python3 "$auth_patcher" --write "$tmp"
+      status=$?
+      set -e
+      if [[ "$status" -ne 0 ]]; then
+        echo "Failed to patch ${file}; left live file unchanged (backup ${backup})." >&2
+        rm -f "$tmp"
+        exit "$status"
+      fi
+      "${S[@]}" cp "$tmp" "$real"
+      rm -f "$tmp"
+      auth_patched=$((auth_patched + 1))
+      candidates+=("$file")
+    done
+    if [[ "$auth_patched" -eq 0 ]]; then
+      echo "No auth.kayroslab.com vhost could be patched." >&2
+      exit 1
+    fi
+  else
+    echo "Missing ${auth_patcher}; skipping Keycloak path-insert nginx patch." >&2
+  fi
+
   if ! "${S[@]}" nginx -t; then
     echo "nginx -t failed; restoring backups from ${stamp}" >&2
     for file in "${candidates[@]}"; do
@@ -166,6 +216,13 @@ if [[ "$RELOAD_NGINX" == true ]]; then
   fi
   "${S[@]}" systemctl reload nginx
   echo "nginx reloaded"
+  if ! curl -fsS --max-time 8 -H "Accept: application/json" \
+      "https://auth.kayroslab.com/.well-known/oauth-authorization-server/realms/gtm-growth" \
+      | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "issuer" in d and "registration_endpoint" in d, d.keys()'; then
+    echo "Path-insert discovery probe failed after reload." >&2
+    exit 1
+  fi
+  echo "Keycloak RFC 8414 path-insert discovery: ok"
 fi
 
 if [[ "$APPLY_KEYCLOAK" == true ]]; then
