@@ -8,6 +8,10 @@ export class CloudAccessError extends Error {
  * calls in integer micro-USD per UTC month (R10): 0.012 USD rounds to 12000. */
 export const PARTNER_COST_METRIC = "partner-data-usd-micros";
 export function subscriptionAccess(sub: BillingSubscription | undefined, graceDays: number, time = Date.now()) {
+  // A successful charge is not sufficient to start live service: first send
+  // the saved contractual confirmation on a durable medium.
+  if (sub?.mode === "live" && !sub.contract_receipt_confirmed_at) return "read_only";
+  if (sub?.service_starts_at && Date.parse(sub.service_starts_at) > time) return "read_only";
   const until = Date.parse(sub?.paid_until ?? "");
   if (["active", "setup_pending", "past_due", "canceled"].includes(sub?.status ?? "") && until > time) return "paid";
   if (sub?.status === "past_due" && until + graceDays * 86_400_000 > time) return "grace";

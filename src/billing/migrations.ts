@@ -50,4 +50,36 @@ export const BILLING_MIGRATIONS = [
     `,
   },
   { version: 2, sql: "ALTER TABLE billing_attempts ADD COLUMN limits_version TEXT;" },
+  { version: 3, sql: `
+    ALTER TABLE billing_subscriptions ADD COLUMN first_attempt_id TEXT;
+    ALTER TABLE billing_subscriptions ADD COLUMN service_starts_at TEXT;
+    ALTER TABLE billing_subscriptions ADD COLUMN contract_concluded_at TEXT;
+    ALTER TABLE billing_subscriptions ADD COLUMN setup_requested_at TEXT;
+    CREATE TABLE billing_consents (
+      id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES billing_accounts(id),
+      action TEXT NOT NULL, reference TEXT NOT NULL, actor_sub TEXT NOT NULL,
+      actor_email TEXT NOT NULL, snapshot_json TEXT NOT NULL, accepted_at TEXT NOT NULL,
+      UNIQUE(action, reference)
+    );
+    CREATE TABLE billing_receipts (
+      id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES billing_accounts(id),
+      kind TEXT NOT NULL, reference TEXT NOT NULL, recipient TEXT NOT NULL,
+      locale TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL,
+      delivery_status TEXT NOT NULL DEFAULT 'pending', delivery_attempted_at TEXT,
+      delivered_at TEXT, last_error TEXT, UNIQUE(kind, reference)
+    );
+    CREATE TABLE billing_withdrawals (
+      id TEXT PRIMARY KEY, account_id TEXT NOT NULL UNIQUE REFERENCES billing_accounts(id),
+      actor_sub TEXT NOT NULL, actor_email TEXT NOT NULL, full_name TEXT NOT NULL,
+      locale TEXT NOT NULL, requested_at TEXT NOT NULL, snapshot_json TEXT NOT NULL
+    );
+  ` },
+  { version: 4, sql: `
+    ALTER TABLE billing_subscriptions ADD COLUMN contract_receipt_confirmed_at TEXT;
+    ALTER TABLE billing_subscriptions ADD COLUMN cancellation_confirmed_at TEXT;
+    ALTER TABLE billing_subscriptions ADD COLUMN pending_consent_id TEXT;
+    ALTER TABLE billing_subscriptions ADD COLUMN withdrawal_deadline_at TEXT;
+    ALTER TABLE billing_subscriptions ADD COLUMN pending_plan_confirmed_at TEXT;
+    ALTER TABLE billing_subscriptions ADD COLUMN period_timezone TEXT NOT NULL DEFAULT 'UTC';
+  ` },
 ] as const;

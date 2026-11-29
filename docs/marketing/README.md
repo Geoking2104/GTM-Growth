@@ -171,7 +171,8 @@ This is an operating recommendation, not an implemented automatic 30/60/90-day p
 ## Offer and claims
 
 - Self-hosted software remains free under Apache-2.0. Operators still supply hosting and any optional provider access.
-- Solo €39/month and Agency €149/month are pilot hypotheses. Mollie checkout, configured quotas and subscription controls are implemented but disabled by default. Live payments remain pending merchant setup, approved gross prices, quota values, terms and real sandbox acceptance. See the [billing rollout guide](../billing/MOLLIE-SUBSCRIPTIONS-IMPLEMENTATION.md).
+- Solo €39/month and Agency €149/month are pilot hypotheses. Mollie checkout, configured quotas and subscription controls are implemented but disabled by default. KayrosLab will handle payments and accounting after receipt of its pending Kbis. Live payments require its final legal/fiscal setup, an aligned and qualified KayrosLab Mollie account/profile, approved gross prices, quota values, terms and real Test acceptance. See the [billing rollout guide](../billing/MOLLIE-SUBSCRIPTIONS-IMPLEMENTATION.md).
+- The [customer subscription guide (EN/FR)](../billing/CUSTOMER-GUIDE.md) explains offer review, explicit acceptance, provider verification, renewal and cancellation. A draft legal page, enabled merchant payment methods or a successful local fixture does not establish that paid Cloud sales are open.
 - Public analysis, manual answer imports and guided console answers need no paid model API. Optional API collections and Slack may incur costs.
 - GEO v2, live isolated rendering, Apply Mode writers and named vendor CRM connectors must not be sold as activated features.
 

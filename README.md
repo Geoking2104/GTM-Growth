@@ -198,6 +198,20 @@ Optional hosting and model/provider usage can incur costs. The commercial
 positioning and claims per audience are maintained in the
 [marketing track](docs/marketing/README.md).
 
+The Cloud subscription journey is documented from plan selection and review
+through Mollie, server verification, renewal and cancellation. Read the
+[customer guide (EN/FR)](docs/billing/CUSTOMER-GUIDE.md) or the operator runbook
+([English](docs/billing/MOLLIE-SUBSCRIPTIONS-IMPLEMENTATION.md),
+[français](docs/billing/MOLLIE-SUBSCRIPTIONS-OPERATIONS-FR.md)). Local payment
+fixtures do not establish merchant approval or successful Mollie Test/Live
+payments. The operator must complete the documented commercial, legal, tax
+and real-provider acceptance requirements before opening paid Cloud access.
+
+KayrosLab is the selected future entity for payments and accounting once its
+Kbis is received. The Kbis is pending. Complete the final legal and fiscal
+setup, then align and qualify the Mollie account/profile for KayrosLab before
+opening Live payments.
+
 ## Marketing site and how to maintain it
 
 The [English homepage](https://gtm.kayroslab.com/) and
