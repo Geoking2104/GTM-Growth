@@ -18,7 +18,7 @@ Use `lang=en|fr` and one of these `state` values:
 
 | State | Synthetic UI to inspect |
 | --- | --- |
-| `checkout` | Customer type, separate unchecked terms/recurrence, optional immediate consumer start, prices/limits and stale/incomplete review handling |
+| `checkout` | Customer type, separate unchecked terms/recurrence, optional immediate consumer start, prices/limits and incomplete review handling |
 | `active` | Original consumer identity, plan change, inline cancellation confirmation, separate withdrawal form and receipt downloads |
 | `confirmation_pending` | Recorded payment with read-only access, uncertain contractual-email state and no new checkout |
 | `disabled` | Closed subscriptions and public catalogue fallback after simulated status unavailability |
@@ -56,3 +56,5 @@ https://www.mollie.com/checkout/offline-gtm-growth-fixture
 Playwright explicitly intercepts that exact navigation and fulfills it with local inert HTML **before network dispatch**. Other external requests are blocked and fail the run. No network fallback to Mollie is allowed. Successful interception proves the browser handoff to a permitted URL only; provider payment behavior remains simulated.
 
 The run writes screenshots and `offline-results.json`, labelled as offline evidence. A browser fixture pass cannot complete the [real-provider acceptance matrix](../docs/billing/MOLLIE-SUBSCRIPTIONS-IMPLEMENTATION.md#real-provider-acceptance-matrix). Record actual provider Test/Live acceptance separately.
+
+**Review status, 29 November 2026:** the 16-case CI browser matrix passed on revision `34fee2316594ef689e4b0e3f6554239ba6d90cdb`, with zero provider requests. The JSON and screenshots were retrieved; representative FR/EN mobile/desktop captures were visually reviewed. See the [dated evidence](../docs/billing/QA-2026-11-29.md) for the run and artifact, and [PR #140](https://github.com/Geoking2104/GTM-Growth/pull/140) for later revisions. The interactive server's isolated loopback was not reachable locally, so the browser evidence comes from CI. Neither actual Mollie payments nor SMTP delivery were exercised.

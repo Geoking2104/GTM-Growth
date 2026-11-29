@@ -52,7 +52,7 @@ Refresh receives `{attemptId}` and can only process that tenant's persisted paym
 
 All mutations enforce authenticated tenant scope and allowed browser origin. A tenant ID supplied in a request body grants no authority. Test records cannot unlock Live access.
 
-Public contract metadata exposes `consumerDeferredStartRule: "after_withdrawal_deadline"`, `consumerCalendarCountry: "FR"` and `consumerCalendarTimeZone: "Europe/Paris"`. The status response includes `contractConcludedAt`, `serviceStartsAt`, `withdrawalDeadlineAt`, `confirmationPending` and the originally accepted customer/start choices. `pendingPlanStatus` is `pending_confirmation`, `scheduled` or `null`; displaying a pending plan alone must not imply provider scheduling is complete.
+Public contract metadata exposes `consumerDeferredStartRule: "after_withdrawal_deadline"`, `consumerCalendarCountry: "FR"` and `consumerCalendarTimeZone: "Europe/Paris"`. The status response includes `contractConcludedAt`, `serviceStartsAt`, `withdrawalDeadlineAt`, `confirmationPending` and the originally accepted customer/start choices. `cancellationConfirmedAt` distinguishes the provider's confirmed outcome from `cancelRequested`. `pendingPlanStatus` is `pending_confirmation`, `scheduled` or `null`; displaying a pending plan alone must not imply provider scheduling is complete.
 
 ## 3. Consent evidence and privacy
 
@@ -84,6 +84,8 @@ Withdrawal immediately records the request, places the subscription in `review_r
 ### French pilot calendar and its limits
 
 The implemented [consumer calendar](../../src/billing/consumer-calendar.ts) uses the conclusion date in `Europe/Paris`, excludes that day and computes the end of the fourteenth following day. If that last day is a Saturday, Sunday, French national holiday or configured additional non-working date, it advances to the next available working day. Deferred service starts at midnight Paris time on the following day; `withdrawalDeadlineAt` is the immediately preceding instant. A full first service month follows the stored start. The code handles the Paris timezone change independently of UTC quota periods.
+
+Consumer service-period month calculations and Mollie's initial `startDate` use the Paris calendar. Monthly usage quotas still use UTC calendar months. Qualify month-end recurring anchors and timezone transitions against the actual provider in Test; the local calendar calculation does not prove Mollie's complete scheduling behavior. Its verified `nextPaymentDate` is the reference for the displayed upcoming charge.
 
 This is the configured **French pilot**, not an international eligibility engine. Validate the actual customer territory and any additional local/non-working dates before enabling consumers in Live, and preserve those dates in the accepted snapshot. `BILLING_CONSUMER_CALENDAR_APPROVED=true` records that validation; the flag does not perform it. The request endpoint does not automatically reject a declaration after its recorded deadline. The operator still examines applicable extensions, information supplied, service actually provided and refund handling, using the [legal readiness record](../trust/CLOUD-LEGAL-REQUIREMENTS.md). An immediate-service request does not automatically waive withdrawal rights.
 
@@ -181,6 +183,8 @@ pnpm run build
 The browser fixture requires the repository's Playwright Chromium installation. Its screenshots and simulated checkout validate UI behavior only: no merchant credentials and no external payment requests are used. Do not label `qa-billing` or the CI job “Mollie · Offline subscription UX” as a successful Mollie Test transaction. Follow the project's broader CI requirements before release.
 
 For manual inspection, `node scripts/qa-billing.mjs --serve` starts only the fixture server on `127.0.0.1:4173`. Open `/billing-fixture?lang=fr&state=checkout`; `lang=en` and states `active`, `confirmation_pending` and `disabled` are also available, with a visible synthetic call log. Interactive checkout intentionally returns a local URL rejected by the product's redirect guard, so it cannot navigate to Mollie. The automated mode instead intercepts one exact fictitious HTTPS Mollie URL and fulfills it locally before network dispatch; all other external requests are blocked. See the [fixture guide](../../scripts/qa-billing-README.md) for the full matrix, outputs and limitations. Server and browser need a shared permitted loopback environment.
+
+**Review status, 29 November 2026:** the offline browser job passed all 16 FR/EN × 390/1440 px × state scenarios on revision `34fee2316594ef689e4b0e3f6554239ba6d90cdb`, with zero provider requests. Its screenshots and JSON results were retrieved and representative FR/EN mobile/desktop captures were visually reviewed. See the [dated evidence record](QA-2026-11-29.md) for the exact run, artifact and limits; [PR #140](https://github.com/Geoking2104/GTM-Growth/pull/140) records checks on subsequent revisions. The local interactive browser could not reach the isolated loopback server. No real Mollie payment or billing SMTP transaction was performed in this review.
 
 ### Real provider acceptance matrix
 
