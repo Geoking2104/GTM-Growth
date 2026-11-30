@@ -13,7 +13,7 @@ const translatedAttributes = new Set(['lang', 'aria-label', 'alt', 'title', 'pla
 function structure(document) {
   return [...document.body.querySelectorAll('*')].map(node => [node.localName, [...node.attributes]
     .filter(a => !translatedAttributes.has(a.name))
-    .map(a => [a.name, a.value.replace(/([?&](?:lang|tl)=)(?:en|fr)(?=&|#|$)/g, '$1LOCALE').replace(/geo-board-(en|fr)\.svg/g, 'geo-board-LOCALE.svg').replace('/fr/confidentialite.html', '/privacy.html').replace(/^\/fr\/(?=guides\/|$|#)/, '/')])]);
+    .map(a => [a.name, a.value.replace(/([?&](?:lang|tl)=)(?:en|fr)(?=&|#|$)/g, '$1LOCALE').replace(/geo-board-(en|fr)\.svg/g, 'geo-board-LOCALE.svg').replace('/fr/confidentialite.html', '/privacy.html').replace(/^\/fr\/(?=guides\/|about\.html|feed\.xml|$|#)/, '/')])]);
 }
 assert.deepEqual(structure(documents[0]), structure(documents[1]), 'EN/FR structure, actions and assets must match');
 for (const [i, document] of documents.entries()) {
@@ -78,6 +78,25 @@ for (const track of ['marketing', 'technical']) {
     }
   }
 }
+
+// About pages, guide indexes and feeds: bilingual, indexable, linked from every footer.
+for (const [en, fr] of [['about.html', 'fr/about.html'], ['guides/index.html', 'fr/guides/index.html']]) {
+  const pages = [en, fr].map(file => parseHTML(read(file)).document);
+  assert.deepEqual(structure(pages[0]), structure(pages[1]), `${en}: translated structure/actions must match`);
+  for (const [i, document] of pages.entries()) {
+    const locale = i ? 'fr' : 'en';
+    assert.equal(document.documentElement.lang, locale);
+    assert.equal(document.querySelectorAll('h1').length, 1);
+    const canonical = document.querySelector('link[rel="canonical"]').href;
+    assert.ok(read('sitemap.xml').includes(canonical), `${canonical} missing from sitemap.xml`);
+    assert.ok(read('llms.txt').includes(canonical), `${canonical} missing from llms.txt`);
+    for (const script of document.querySelectorAll('script[type="application/ld+json"]')) JSON.parse(script.textContent);
+    assert.ok(document.querySelector('link[type="application/rss+xml"]'), `${en}: feed link`);
+  }
+}
+for (const [i, document] of documents.entries()) assert.ok(document.querySelector(`.site-footer a[href="${i ? '/fr/about.html' : '/about.html'}"]`), 'About link in footer');
+for (const feed of ['feed.xml', 'fr/feed.xml']) { const xml = read(feed); assert.match(xml, /^<\?xml/); assert.ok((xml.match(/<item>/g) || []).length >= 4, `${feed}: items`); }
+assert.ok(read('llms.txt').includes('https://gtm.kayroslab.com/reports/opendpe.html'), 'llms.txt lists the sample report');
 
 const behavior = read('landing.js');
 for (const hook of ['url-form','lead-form','/api/free-read','/api/lead','auditUrlShape','sampleTables(dict)','translateLiveTables','renderSitemapMap']) assert.ok(behavior.includes(hook), `Missing shared behavior: ${hook}`);

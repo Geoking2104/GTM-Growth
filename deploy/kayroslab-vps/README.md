@@ -118,6 +118,32 @@ The repository/CI cannot activate mail without real provider credentials and
 a successful inbox test. A successful Docker deployment is not proof of email
 delivery or export correctness.
 
+## Livraison statique : gzip, cache et UTF-8
+
+Appliqué avec le déploiement quand l'option `reload_nginx` est cochée (sauvegarde, `nginx -t`, retour arrière automatique) :
+
+- `nginx-gtm-static-cache.conf` → `/etc/nginx/conf.d/gtm-static-cache.conf` : deux `map` (`$gtm_cache_class`, `$gtm_cache_control`), utilisées uniquement par le vhost GTM. Les autres sites du VPS ne changent pas.
+- `nginx-gtm-static.conf` → `/etc/nginx/snippets/gtm-static.conf`, inclus dans les blocs `server` de `gtm.kayroslab.com` par `patch-nginx-static-delivery.py` (idempotent) :
+  - gzip pour HTML, CSS, JS, JSON, SVG, XML, RSS et texte (brotli absent : le nginx Ubuntu standard n'a pas le module) ;
+  - `charset utf-8` pour le texte, dont `llms.txt`, `robots.txt`, les flux et les fichiers de clé IndexNow ;
+  - `Cache-Control` : HTML `no-cache` ; CSS/JS/images versionnés `?v=<hash>` (écrits par `scripts/render-landing.mjs`) `public, max-age=31536000, immutable` ; CSS/JS non versionnés 1 h avec revalidation ; images 1 jour ; polices 30 jours ; textes et flux 1 h.
+- `/console/` et `/report/` gardent leurs propres en-têtes (`no-cache`, CSP).
+
+Vérification après déploiement :
+
+```bash
+curl -sI -H 'Accept-Encoding: gzip' https://gtm.kayroslab.com/styles.css | grep -iE 'content-encoding|cache-control'
+```
+
+## IndexNow : publier la clé du site
+
+La clé n'est jamais générée par le dépôt ni par le déploiement. Le générateur reste dans la console.
+
+1. Console → IndexNow → générer une clé pour `gtm.kayroslab.com` (32 caractères hexadécimaux, calculés dans le navigateur).
+2. Publier le fichier `<clé>.txt` à la racine du site, contenant uniquement la clé. Une clé IndexNow est publique par conception : le plus simple est d'ajouter `site/<clé>.txt` au dépôt par une PR, puis de déployer. nginx le sert en `text/plain; charset=utf-8`.
+3. Console → IndexNow → « Vérifier » (ou outil MCP `indexnow_verify`), puis soumettre les URL modifiées.
+4. Bing Webmaster Tools : vérifier le site (balise `msvalidate.01` ou DNS) pour le quota et les rapports.
+
 ## Keycloak (SSO de la console)
 
 Services ajoutés au compose : `keycloak` (Keycloak 26, `start --import-realm`, mode

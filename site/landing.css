@@ -3,7 +3,7 @@
  * navigation accents, and localized product-preview primitives. */
 @font-face {
   font-family: Inter;
-  src: url("fr/assets/InterVariable.woff2") format("woff2");
+  src: url("fr/assets/InterVariable-latin.woff2") format("woff2");
   font-weight: 100 900;
   font-display: swap;
 }
