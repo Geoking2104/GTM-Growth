@@ -110,3 +110,7 @@
   .info-page .guide-table th, .info-page .guide-table td { display: block; width: auto; }
   .info-page .guide-table th { padding-bottom: 0; border-bottom: 0; }
 }
+
+/* Guide FAQ: visible questions that back the FAQPage JSON-LD. */
+.guide-faq h3 { margin: 1.4rem 0 .4rem; }
+.guide-faq p { margin: 0; }
