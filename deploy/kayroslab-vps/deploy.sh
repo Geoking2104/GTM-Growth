@@ -62,4 +62,9 @@ docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T \
   node --input-type=module < scripts/check-campaign-studio.mjs
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" ps
 
+# Print only the public identity of the Google service account (client_email is
+# not a secret: the console already shows it under "Statut des accès"). The
+# private key is never read into output. Failure here never fails the release.
+docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T gtm-growth \
+  node --input-type=commonjs -e 'try { const j = JSON.parse(require("fs").readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS, "utf8")); console.log("Google service account (public identity): " + (j.client_email || "absent")); } catch { console.log("Google service account: absent"); }' || true
 echo "GTM Growth containers updated. Verify: curl -fsS http://127.0.0.1:4300/health"
