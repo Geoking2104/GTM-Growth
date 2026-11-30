@@ -10,6 +10,20 @@
 - [Technical guide](https://gtm.kayroslab.com/guides/technical/): architecture, scoped access and integration prerequisites
 - [Guide marketing FR](https://gtm.kayroslab.com/fr/guides/marketing/)
 - [Guide technique FR](https://gtm.kayroslab.com/fr/guides/technical/)
+- [Guides index](https://gtm.kayroslab.com/guides/): both reading guides and the sample report
+- [Index des guides FR](https://gtm.kayroslab.com/fr/guides/)
+- [Sample report: OpenDPE](https://gtm.kayroslab.com/reports/opendpe.html): a complete GTM Growth report generated from public data
+- [About](https://gtm.kayroslab.com/about.html): publisher (KayrosLab, Paris), team, principles and contact (contact@kayroslab.com)
+- [À propos FR](https://gtm.kayroslab.com/fr/about.html)
+- [RSS feed](https://gtm.kayroslab.com/feed.xml) · [Flux RSS FR](https://gtm.kayroslab.com/fr/feed.xml)
+
+## Product
+
+GTM Growth reads public pages (SEO and GEO readiness, AI crawler access, structured data, llms.txt, IndexNow) without any account, then connects authorised sources (Search Console, GA4, Tag Manager, PageSpeed, CrUX, stores, CRM, Google Business Profile, Social) inside a Keycloak workspace. It prepares bounded corrections, content drafts and campaigns for review, and measures what changed with dated, scoped sources. An MCP server exposes the same tools to compatible AI agents (Grok, Claude, Codex, Mistral).
+
+## Publisher
+
+KayrosLab SASU (in formation), 36, rue de l'Abbé Groult, 75015 Paris, France. Publication director: Geoffroy de La Tournelle. Contact: contact@kayroslab.com. Hosting: OVH SAS, France. Source code: Apache-2.0 on GitHub.
 
 ## Reference documentation
 

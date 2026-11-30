@@ -97,3 +97,16 @@
 }
 /* Guides retain their short navigation even where the full homepage menu collapses. */
 .guide-page .header-inner .nav { display: flex; flex-wrap: wrap; }
+
+/* About and guide index pages: site CTA convention, blue #2563eb with white text, equal heights. */
+.landing-page.landing-page .info-page .btn:not(.btn-ghost),
+.info-page .btn:not(.btn-ghost) { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; min-height: 44px; padding: 0 1.1rem; background: #2563eb; color: #fff; box-shadow: none; filter: none; }
+.info-page .btn:not(.btn-ghost):hover { background: #1d4ed8; }
+.info-page .reading-cards .reading-card { display: flex; flex-direction: column; }
+.info-page .reading-cards .reading-card .btn { margin-top: auto; align-self: flex-start; }
+.info-page .guide-table th { width: 32%; }
+@media (max-width: 640px) {
+  .info-page .guide-table table, .info-page .guide-table tbody, .info-page .guide-table tr { display: block; min-width: 0; width: 100%; }
+  .info-page .guide-table th, .info-page .guide-table td { display: block; width: auto; }
+  .info-page .guide-table th { padding-bottom: 0; border-bottom: 0; }
+}

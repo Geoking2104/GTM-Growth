@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+<title>GTM Growth — guides and reports</title>
+<link>https://gtm.kayroslab.com/</link>
+<atom:link href="https://gtm.kayroslab.com/feed.xml" rel="self" type="application/rss+xml"/>
+<description>Guides, sample reports and updates from GTM Growth.</description>
+<language>en</language>
+<lastBuildDate>Mon, 30 Nov 2026 08:00:00 GMT</lastBuildDate>
+<item><title>About — GTM Growth</title><link>https://gtm.kayroslab.com/about.html</link><guid isPermaLink="true">https://gtm.kayroslab.com/about.html</guid><pubDate>Mon, 30 Nov 2026 08:00:00 GMT</pubDate><description>Publisher, team, principles and contact.</description><author>contact@kayroslab.com (Geoffroy de La Tournelle)</author></item>
+<item><title>Marketing guide</title><link>https://gtm.kayroslab.com/guides/marketing/</link><guid isPermaLink="true">https://gtm.kayroslab.com/guides/marketing/</guid><pubDate>Sat, 14 Nov 2026 08:00:00 GMT</pubDate><description>Know what to investigate, what to prepare and how to interpret the result. Start with one page and connect the sources needed for your next decision.</description><author>contact@kayroslab.com (Geoffroy de La Tournelle)</author></item>
+<item><title>Technical guide</title><link>https://gtm.kayroslab.com/guides/technical/</link><guid isPermaLink="true">https://gtm.kayroslab.com/guides/technical/</guid><pubDate>Sat, 14 Nov 2026 08:00:00 GMT</pubDate><description>Follow each customer handoff through the existing stack, access controls and source adapters. Activate one connection, verify it, then extend the workflow.</description><author>contact@kayroslab.com (Geoffroy de La Tournelle)</author></item>
+<item><title>Sample report: OpenDPE</title><link>https://gtm.kayroslab.com/reports/opendpe.html</link><guid isPermaLink="true">https://gtm.kayroslab.com/reports/opendpe.html</guid><pubDate>Mon, 02 Nov 2026 08:00:00 GMT</pubDate><description>A GTM Growth report generated from public data.</description><author>contact@kayroslab.com (Geoffroy de La Tournelle)</author></item>
+</channel>
+</rss>
