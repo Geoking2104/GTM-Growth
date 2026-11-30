@@ -68,7 +68,7 @@
       allow_google_signals: false, allow_ad_personalization_signals: false
     });
     gtag("js", new Date());
-    script("https://www.googletagmanager.com/gtm.js?id=GTM-TPWQ545M");
+    script("https://www.googletagmanager.com/gtm.js?id=GTM-MTLJ6WSM");
   }
 
   function startClarity() {
