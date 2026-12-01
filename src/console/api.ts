@@ -70,7 +70,7 @@ import { commerceRoutes } from "./commerce.js";
 import { decisionInboxRoutes } from './decision-inbox.js';
 import { decisionIntentRoutes } from './decision-intent.js';
 import { decisionEditorialRoutes } from './decision-editorial.js';
-import { ReportAccessError } from '../report-access/service.js';
+import { ReportAccessError, normaliseReportEmail } from '../report-access/service.js';
 import { decisionPortfolioRoutes } from './decision-portfolio.js';
 import { measurementRoutes } from './measurement-audit.js';
 import { changeDecision } from './decision-store.js';
@@ -264,6 +264,9 @@ async function scopeRequest(route: ConsoleRoute, body: Body, tenancy: TenantCont
 
 const publicTenant = (t: Tenant) => ({ id: t.id, name: t.name, mode: t.mode, domains: t.domains, gscProperties: t.gscProperties, ga4Properties: t.ga4Properties ?? [], bingSites: t.bingSites ?? [], gtmContainers: t.gtmContainers ?? [], clarityProjects: t.clarityProjects ?? [], bingKeyConfigured: Boolean(t.bingApiKey), emailDomains: t.emailDomains, branding: t.branding, siteProfiles: t.siteProfiles ?? {}, usageType: t.usageType ?? null, watchedQueries: t.watchedQueries ?? {}, identityProviders: t.identityProviders, status: t.status });
 
+const verifiedReportEmail = (user?: TokenClaims) => user?.email_verified === true && normaliseReportEmail(user.email) !== null;
+const reportEmailRequired = (res: Response) => res.status(403).json({ code: "email_verification_required", error: "Vérifiez votre adresse e-mail dans votre compte avant de télécharger le PDF. Verify your account email before downloading the PDF." });
+
 export function buildConsoleRouter(routes: ConsoleRoute[], options: ConsoleOptions = {}): Router {
   const router = express.Router();
   const store = options.store ?? new TenantStore();
@@ -294,7 +297,9 @@ export function buildConsoleRouter(routes: ConsoleRoute[], options: ConsoleOptio
     return res.json({ reports: listTenantReports(tenancy.tenant.id) });
   });
   router.get("/reports/:file", (req, res) => {
-    const { tenancy } = res.locals as Locals;
+    const { tenancy, user } = res.locals as Locals;
+    if (!verifiedReportEmail(user)) return reportEmailRequired(res);
+    res.setHeader("Cache-Control", "private, no-store");
     if (!tenancy?.tenant) return fail(res, 400, "Sélectionnez un tenant.");
     try { return res.type("application/pdf").send(readTenantReport(tenancy.tenant.id, req.params.file)); } catch { return fail(res, 404, "Rapport introuvable."); }
   });
@@ -370,6 +375,10 @@ export function buildConsoleRouter(routes: ConsoleRoute[], options: ConsoleOptio
       if (["/scenarios/", "/decision/", "/ai-visibility/accounts", "/local-seo/", "/social/", "/crm/", "/data-agent/", "/journey/"].some(prefix => route.path.startsWith(prefix))) res.setHeader("Cache-Control", "no-store");
       const body = { ...((req.body ?? {}) as Body) };
       const { user, tenancy } = res.locals as Locals;
+      if (route.path === "/report/pdf") {
+        if (!verifiedReportEmail(user)) return reportEmailRequired(res);
+        res.setHeader("Cache-Control", "private, no-store");
+      }
       const scoped = await scopeRequest(route, body, tenancy!);
       if ("error" in scoped) return fail(res, scoped.status, scoped.error);
       try {

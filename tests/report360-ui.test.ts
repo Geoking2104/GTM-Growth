@@ -6,6 +6,11 @@ import { approvedV2Grid } from "../src/geo/score/v2/approved-grid.js";
 import { calculateV2Coverage } from "../src/geo/score/v2/coverage.js";
 import { publicV2Coverage } from "../src/geo/score/v2/public.js";
 
+import PDFDocument from "pdfkit";
+import { drawMetrics } from "../src/report-access/metrics-pdf.js";
+import { registerReportFonts } from "../src/report/theme.js";
+import type { FreeReport360 } from "../src/freeread/report360.js";
+
 const baseReport = {
   schemaVersion: 1, method: "geo-v1-public-page", scope: "single_public_url",
   sourceUrl: "https://example.com/products", observedAt: "2026-11-16T10:20:00Z",
@@ -34,6 +39,30 @@ function render(lang: "fr" | "en", report: any = baseReport) {
 }
 
 describe("bilingual free 360 report", () => {
+  it("uses the HTML counts in the PDF, including zero, unknown and not applicable", () => {
+    const controls = ["measured", "measured", "unknown", "not_applicable"].map((status, i) => ({
+      controlId: "M0" + (i + 1), title: "Test", category: "meta", status,
+      outcome: ["pass", "review", "unknown", "not_applicable"][i],
+    }));
+    const report = { ...baseReport, method: "geo-v2-public-evidence", geoV2: { controls, gridVersion: "v2" } };
+    const { tree } = render("fr", report);
+    const html = tree.querySelector('[data-category="meta"]');
+    expect(html.querySelector(".report360-v2-category-count").textContent).toBe("2/4 observés");
+    const doc = new PDFDocument();
+    registerReportFonts(doc);
+    const printed = vi.spyOn(doc, "text");
+    drawMetrics(doc, report as unknown as FreeReport360, "fr", { meta: ["Métadonnées", "Metadata"] });
+    const text = printed.mock.calls.map(args => String(args[0]));
+    expect(text).toContain(tree.querySelector(".report360-pillar-seo [role=progressbar]").getAttribute("aria-valuenow") + " %");
+    const idx = text.indexOf("Métadonnées");
+    expect(text.slice(idx + 1, idx + 8)).toEqual([
+      html.querySelector(".report360-v2-category-count").textContent.split(" ")[0], "50 %", "75 %",
+      ...["pass", "review", "unknown"].map(key => html.querySelector(".report360-v2-cell-" + key + " .report360-v2-cell-value").textContent),
+      "1",
+    ]);
+    doc.end(); doc.resume();
+  });
+
   it.each(["fr", "en"] as const)("renders five distinct pillars, source, proof and an actionable plan in %s", (lang) => {
     const { document, tree } = render(lang);
     expect(tree.querySelectorAll(".report360-pillar")).toHaveLength(5);
@@ -74,16 +103,10 @@ describe("bilingual free 360 report", () => {
     expect(button?.textContent).toBe("Action copied");
   });
 
-  it("offers an actual print action and includes A4 print CSS", () => {
-    const { tree, window } = render("en");
-    const print = vi.fn(); vi.stubGlobal("window", Object.assign(window, { print }));
-    const button = tree.querySelector(".report360-print");
-    button?.onclick?.();
-    expect(print).toHaveBeenCalledOnce();
-    expect([...tree.querySelectorAll(".report360-detail")].every(d => d.open)).toBe(true);
-    const css = readFileSync("site/console/shell.css", "utf8");
-    expect(css).toContain("@page { size:A4 portrait");
-    expect(css).toContain("#c-public-read > :not(.free-report360)");
+  it("sends a public PDF request to email verification", () => {
+    const { tree } = render("en");
+    expect(tree.querySelector(".report360-print")?.getAttribute("href")).toBe("#report-invitation");
+    expect(tree.querySelector(".report360-print")?.textContent).toContain("Download");
   });
 
   it.each(["fr", "en"] as const)("shows a source-linked 42-control v2 ledger, safe visual preview and connected-module actions in %s", async (lang) => {

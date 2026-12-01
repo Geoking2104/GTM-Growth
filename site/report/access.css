@@ -27,3 +27,5 @@ body.report-page { background:#070713; color:#f4f4f8; }
 .report-page .report360-workspace { display:none; }
 @media(max-width:660px) { .report-page .public-header-label { display:none; } .report-page .public-back { display:none; } .report-languages { margin-left:auto; } .report-download-buttons { width:100%; } .report-download-buttons a { flex:1; text-align:center; } }
 @media print { .report-page .report-heading,.report-page .report-gate,.report-page .report-downloads,.report-page .public-header { display:none!important; } .report-main { margin:0;padding:0;max-width:none; } }
+
+.report-page [hidden] { display:none!important; }

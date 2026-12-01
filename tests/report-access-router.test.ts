@@ -52,6 +52,7 @@ describe("email-gated report routes", () => {
     const protectedHtml = await fetch(`${base}/report?id=${data.id}`);
     expect(protectedHtml.status).toBe(401);
     expect(await protectedHtml.text()).not.toContain(evidence.excerpt);
+    expect((await fetch(`${base}/download?id=${data.id}&format=pdf`)).status).toBe(401);
     const protectedRead = await fetch(`${base}/download?id=${data.id}&format=md`);
     expect(protectedRead.status).toBe(401);
 
@@ -73,6 +74,40 @@ describe("email-gated report routes", () => {
     const pdf = await fetch(`${base}/download?id=${data.id}&format=pdf`, { headers: { Cookie: cookie } });
     expect(pdf.status).toBe(200);
     expect(pdf.headers.get("content-type")).toContain("application/pdf");
+    expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+  });
+  it("binds the archived PDF to its own verified recipient and invitation", async () => {
+    const sent: ReportInvitation[] = [];
+    const service = new ReportAccessService({ dbPath: ":memory:", secret: "archive-tests-only-xxxxxxxxxxxxxxxxxxxxxxxx" });
+    stores.push(service);
+    const app = express(); app.use(express.json());
+    mountReportAccessApi(app, { service, send: async data => { sent.push(data); }, publicOrigin: "http://localhost",
+      reader: async () => { throw new Error("An archived report must never trigger a new audit"); } });
+    const server = app.listen(0, "127.0.0.1"); servers.push(server);
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const addr = server.address(); if (!addr || typeof addr === "string") throw new Error("No port");
+    const api = `http://127.0.0.1:${addr.port}/api/report-access`;
+    const post = (path: string, body: object) => fetch(api + path, { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const request = { sample: "opendpe", language: "en", email: "reader@example.org" };
+    expect((await post("/invite", { ...request, sample: "unknown" })).status).toBe(400);
+    expect((await post("/invite", { ...request, url: "https://example.org/" })).status).toBe(400);
+    expect((await post("/invite", request)).status).toBe(201);
+    const { id, code, email } = sent[0];
+    const url = `${api}/download?id=${id}&format=pdf`;
+    expect((await fetch(url)).status).toBe(401);
+    expect((await post("/verify", { id, email: "other@example.org", code })).status).toBe(401);
+    expect((await post("/verify", { id, email, code: code === "000000" ? "999999" : "000000" })).status).toBe(401);
+    const verified = await post("/verify", { id, email, code });
+    expect(verified.status).toBe(200);
+    const headers = { Cookie: verified.headers.get("set-cookie")!.split(";")[0] };
+    expect((await post("/verify", { id, email, code })).status).toBe(401);
+    expect((await post("/invite", { ...request, email: "other@example.org" })).status).toBe(201);
+    expect((await fetch(`${api}/download?id=${sent[1].id}&format=pdf`, { headers })).status).toBe(401);
+    const pdf = await fetch(url, { headers });
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers.get("content-disposition")).toContain("opendpe-geo-en.pdf");
+    expect(pdf.headers.get("cache-control")).toContain("no-store");
     expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
   });
 });

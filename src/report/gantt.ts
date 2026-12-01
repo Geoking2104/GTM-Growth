@@ -1,7 +1,7 @@
 import type { ReportPriority } from "../freeread/report360.js";
 import type { Recommendation } from "../geo/types.js";
 import type { ReportLanguage } from "../report-access/service.js";
-import { channels, paper } from "./theme.js";
+import { channels, drawArtBand, paper } from "./theme.js";
 
 export type PlanChannel = keyof typeof channels;
 export interface PlanAction {
@@ -69,6 +69,7 @@ export function drawChannelGantt(doc: PDFKit.PDFDocument, actions: PlanAction[],
   function newPage(): number {
     doc.addPage();
     doc.rect(0, 0, doc.page.width, 108).fill(paper.soft);
+    drawArtBand(doc,"apply_mode",left+width-115,10,115,53,"#DDF1E8");
     doc.fillColor(paper.accent).font("Inter-Bold").fontSize(9);
     label(fr ? "PLAN D’ACTION" : "ACTION PLAN", left, 19, width);
     doc.fillColor(paper.ink).fontSize(23);

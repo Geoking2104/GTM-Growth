@@ -15,20 +15,7 @@ export const CATEGORY_ICONS = Object.freeze({
 export const FALLBACK_CATEGORY_ICON = "checklist";
 export const categoryIconName = key => (Object.hasOwn(CATEGORY_ICONS, key) ? CATEGORY_ICONS[key] : FALLBACK_CATEGORY_ICON);
 
-/** Counts observed / unknown / not-applicable controls; percentages are rounded shares of the total. */
-export function completionStats(controls) {
-  const list = Array.isArray(controls) ? controls : [];
-  const observed = list.filter(c => c?.status === "measured").length;
-  const notApplicable = list.filter(c => c?.status === "not_applicable").length;
-  const total = list.length;
-  const unknown = total - observed - notApplicable;
-  const pct = n => (total ? (100 * n) / total : 0);
-  return {
-    observed, unknown, notApplicable, total,
-    percent: total ? Math.round(pct(observed)) : null,
-    observedShare: pct(observed), notApplicableShare: pct(notApplicable),
-  };
-}
+export { completionStats } from "./report-metrics.js";
 
 const fmtPercent = (value, lang) => (value === null ? "—" : lang === "fr" ? `${value}\u00a0%` : `${value}%`);
 

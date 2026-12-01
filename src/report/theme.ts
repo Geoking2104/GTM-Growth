@@ -22,6 +22,24 @@ export function registerReportFonts(doc: PDFKit.PDFDocument): void {
   }
 }
 
+export const pillarArt = { seo: "search", geo: "geo", ai: "ai_visibility", crm: "crm", social: "social" } as const;
+type Art = typeof pillarArt[keyof typeof pillarArt] | "report" | "audit" | "apply_mode";
+
+/** JPEG renditions of the site's ManyPixels WebP illustrations, embedded locally for offline reports. */
+export function drawArtBand(doc: PDFKit.PDFDocument, art: Art, x: number, y: number, w: number, h: number, tint = "#E8E1F7"): void {
+  const path = fileURLToPath(new URL(`../../assets/report-art/${art}.jpg`, import.meta.url));
+  doc.save().roundedRect(x, y, w, h, 5).clip();
+  const center = "#FDFBFF";
+  const imageWidth = Math.min(w - 6, (h - 4) * 4 / 3);
+  const edge = (w - imageWidth) / (2 * w);
+  const gradient = doc.linearGradient(x, y, x + w, y)
+    .stop(0, tint).stop(edge, center).stop(1 - edge, center).stop(1, tint);
+  doc.rect(x, y, w, h).fill(gradient);
+  doc.lineWidth(2).strokeColor("#FFFFFF").circle(x - 6, y + h + 14, h * 0.85).stroke();
+  doc.image(path, x + (w - imageWidth) / 2, y + (h - imageWidth * 0.75) / 2, { width: imageWidth });
+  doc.restore();
+}
+
 export const houseLogo = fileURLToPath(new URL("../../assets/logo-128.png", import.meta.url));
 
 /** The landing page's pale hero, concentric rings and wordmark. */

@@ -3,6 +3,7 @@
  * A `null` metric means not measured, NEVER a score of zero.
  * This contract is shared by Node, the Cloudflare worker and the web report.
  */
+import type { SitemapMap } from "./sitemap-map.js";
 import type { DataTable } from "./seo.js";
 import type { FreeReadEvidence } from "./evidence.js";
 import type { FreeReadOpportunity, FreeReadSocialProfile } from "./index.js";
@@ -68,7 +69,15 @@ export interface FreeReport360 {
   unmeasured: string[];
   /** The complete, proof-bound 42-control GEO v2 ledger (never a v1 mapping). */
   geoV2?: PublicV2Coverage;
-  /** Visual reconstruction of observed page metadata, NEVER a fabricated screenshot. */
+  /** Only public observations from the original read, without connected or demo data. */
+  publicDetails?: {
+    requestedUrl?: string;
+    durationMs?: number;
+    map?: Pick<SitemapMap, "nodeCount"|"shownNodeCount"|"metrics"|"sitemapUrl"> & {nodes: Array<{url:string;lastmod:string|null;depth:number}>};
+    tables: DataTable[];
+    profiles: FreeReadSocialProfile[];
+    evidence: FreeReadEvidence;
+  };
   sourcePreview?: {
     kind: "observed_html_reconstruction";
     title: string; description: string; heading: string; subheadings: string[];
@@ -77,6 +86,9 @@ export interface FreeReport360 {
 }
 
 interface ReportInput {
+  url?: string;
+  sitemapMap?: SitemapMap | null;
+  durationMs?: number;
   finalUrl: string;
   httpStatus: number;
   score: number;
@@ -109,6 +121,22 @@ const SEO_ACTIONS: Record<string, {
 };
 
 const PRIORITY_ORDER: Record<ReportPriority, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+
+export function capturePublicDetails(input: Pick<ReportInput, "url" | "finalUrl" | "tables" | "durationMs" | "sitemapMap" | "socialProfiles" | "evidence">): NonNullable<FreeReport360["publicDetails"]> {
+  const map = input.sitemapMap;
+  return {
+    tables: input.tables.filter(table => !table.sample && !table.connected && table.rows.length),
+    requestedUrl: input.url ?? input.finalUrl,
+    durationMs: input.durationMs,
+    map: map ? {
+      nodeCount: map.nodeCount, shownNodeCount: map.shownNodeCount,
+      sitemapUrl: map.sitemapUrl, metrics: map.metrics,
+      nodes: map.nodes.map(({ url, lastmod, depth }) => ({ url, lastmod, depth })),
+    } : undefined,
+    profiles: input.socialProfiles,
+    evidence: input.evidence,
+  };
+}
 
 export function buildFreeReport360(input: ReportInput): FreeReport360 {
   const sourceUrl = input.evidence.page.url || input.finalUrl;
@@ -178,6 +206,7 @@ export function buildFreeReport360(input: ReportInput): FreeReport360 {
     comparison: null,
     unmeasured: ["ai_citations", "ai_rankings", "crm_conversions", "social_inbound_backlinks", "historical_comparison", "unverified_domain_rendering"],
     geoV2: v2 ? publicV2Coverage(v2) : undefined,
+    publicDetails: capturePublicDetails(input),
     sourcePreview: {
       kind: "observed_html_reconstruction",
       title: (input.pageSignals?.title ?? "").slice(0, 130),

@@ -1,8 +1,11 @@
 import { renderFreeReport360 } from "../console/report360.js";
 
+import { renderReportInvitation } from "../console/report-invite.js";
+
 const params = new URLSearchParams(window.location.search);
 const lang = params.get("lang") === "en" ? "en" : "fr";
 const id = /^[0-9a-f-]{36}$/.test(params.get("id") || "") ? params.get("id") : "";
+const sample = params.get("sample") === "opendpe" ? "opendpe" : null;
 const API = "/api/report-access";
 const L = (fr, en) => lang === "fr" ? fr : en;
 
@@ -28,7 +31,7 @@ document.documentElement.lang = lang;
 document.title = L("GTM Growth - Rapport 360°", "GTM Growth - 360° report");
 for (const [key, value] of Object.entries(copy)) { const n = document.getElementById(key); if (n) n.textContent = value; }
 for (const a of document.querySelectorAll(".report-languages a")) {
-  a.href = `/report/?${new URLSearchParams({ ...(id ? { id } : {}), lang: a.dataset.lang })}`;
+  a.href = `/report/?${new URLSearchParams({ ...(id ? { id } : sample ? { sample } : {}), lang: a.dataset.lang })}`;
   a.setAttribute("aria-current", a.dataset.lang === lang ? "page" : "false");
 }
 document.getElementById("report-back").href = lang === "fr" ? "/fr/" : "/";
@@ -46,10 +49,18 @@ async function loadReport() {
   const response = await fetch(`${API}/report?id=${encodeURIComponent(id)}`, { credentials: "same-origin", cache: "no-store" });
   if (!response.ok) return false;
   const payload = await response.json();
-  const report = renderFreeReport360(payload.report360, lang);
-  if (!report) return false;
   const content = document.getElementById("c-public-read");
-  content.replaceChildren(report);
+  if (payload.sample === "opendpe") {
+    const link = document.createElement("a");
+    link.href = "/reports/opendpe.html"; link.textContent = L("Consulter le rapport HTML OpenDPE", "Read the OpenDPE HTML report");
+    content.replaceChildren(link);
+    document.getElementById("report-download-md").hidden = true;
+    document.getElementById("report-title").textContent = L("Rapport GEO OpenDPE", "OpenDPE GEO report");
+  } else {
+    const report = renderFreeReport360(payload.report360, lang, { invitationId: id });
+    if (!report) return false;
+    content.replaceChildren(report);
+  }
   if (payload.visibilityEvidence?.length) {
     const section = document.createElement('section'), heading = document.createElement('h2');
     heading.textContent = L('Preuves de visibilité IA partagées', 'Shared AI visibility evidence');
@@ -100,7 +111,12 @@ form.addEventListener("submit", async event => {
   finally { button.disabled = false; }
 });
 
-if (!id) {
+if (!id && sample) {
+  document.getElementById("report-title").textContent = L("Recevoir le PDF OpenDPE", "Get the OpenDPE PDF");
+  document.getElementById("report-subtitle").textContent = L("L’exemple GEO est disponible en anglais. Saisissez votre adresse pour recevoir votre code.", "Enter your email address to receive a code for the English GEO sample.");
+  gate.replaceChildren(renderReportInvitation(null, lang, null, sample));
+  gate.removeAttribute("aria-labelledby");
+} else if (!id) {
   feedback.textContent = L("Lien incomplet. Lancez une analyse gratuite et demandez un nouveau rapport.", "Incomplete link. Run a free analysis and request a new report.");
   button.disabled = true;
 } else void loadReport().catch(() => { /* Email/code form remains available. */ });

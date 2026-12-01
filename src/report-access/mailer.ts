@@ -30,8 +30,8 @@ export function createSmtpSender(settings: SmtpSettings): MailSender {
     const fr = invite.language === "fr";
     const subject = fr ? "GTM Growth - votre code d'accès au rapport" : "GTM Growth - your report access code";
     const message = fr
-      ? `Votre rapport gratuit GTM Growth est prêt.\n\nCode : ${invite.code}\nCe code expire dans 15 minutes et ne peut être utilisé qu'une fois.\n\n1. Retournez sur ${link}\n2. Saisissez l'adresse e-mail destinataire et ce code.\n3. Consultez le rapport HTML et téléchargez le PDF ou Markdown.\n\nSi vous n'avez pas demandé ce rapport, ignorez cet e-mail. Aucun compte n'a été créé.`
-      : `Your GTM Growth free report is ready.\n\nCode: ${invite.code}\nThis code expires in 15 minutes and works only once.\n\n1. Return to ${link}\n2. Enter the receiving email address and this code.\n3. View the HTML report and download PDF or Markdown.\n\nIf you did not request this report, ignore this email. No account was created.`;
+      ? `Votre rapport gratuit GTM Growth est prêt.\n\nCode : ${invite.code}\nCe code expire dans 15 minutes et ne peut être utilisé qu'une fois.\n\n1. Retournez sur ${link}\n2. Saisissez l'adresse e-mail destinataire et ce code.\n3. Consultez le rapport HTML et téléchargez le PDF.\n\nSi vous n'avez pas demandé ce rapport, ignorez cet e-mail. Aucun compte n'a été créé.`
+      : `Your GTM Growth free report is ready.\n\nCode: ${invite.code}\nThis code expires in 15 minutes and works only once.\n\n1. Return to ${link}\n2. Enter the receiving email address and this code.\n3. View the HTML report and download the PDF.\n\nIf you did not request this report, ignore this email. No account was created.`;
     await transport.sendMail({ from: settings.from, to: invite.email, subject, text: message,
       headers: { "X-Auto-Response-Suppress": "All" } });
   };

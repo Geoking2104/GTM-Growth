@@ -10,7 +10,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { drawReportHero, houseLogo, paper, registerReportFonts } from "./theme.js";
+import { drawArtBand, drawReportHero, houseLogo, paper, registerReportFonts } from "./theme.js";
 import { drawChannelGantt, geoPlanActions } from "./gantt.js";
 import PDFDocument from "pdfkit";
 import type { GeoAuditResult } from "../geo/types.js";
@@ -28,7 +28,14 @@ import {
   trajectorySeries,
 } from "./charts.js";
 
+import type { CrawlerMatrix } from "../geo/crawlers.js";
+import type { LlmsDriftResult } from "../geo/drift.js";
+import type { RiskScanResult } from "../geo/risks.js";
+
 export interface PdfReportInput {
+  crawlers?: CrawlerMatrix;
+  drift?: LlmsDriftResult;
+  risks?: RiskScanResult;
   audit: GeoAuditResult;
   platforms?: PlatformReadiness[];
   citability?: CitabilityResult;
@@ -141,6 +148,7 @@ function icon(doc: Doc, name: string, x: number, y: number, size: number, color:
 }
 
 function heading(doc: Doc, y: number, eyebrow: string, title: string, iconName: string): number {
+  if (y === M) drawArtBand(doc, iconName === "bot" ? "ai_visibility" : iconName === "search" ? "search" : "audit", M + CONTENT - 105, y - 33, 105, 47);
   icon(doc, iconName, M, y - 2, 16, C.brand);
   doc.fillColor(C.brand).font("Inter-Bold").fontSize(8).text(eyebrow.toUpperCase(), M + 24, y + 1, {
     characterSpacing: 1.1,
@@ -219,6 +227,7 @@ function cover(doc: Doc, input: PdfReportInput, generatedAt: Date): void {
   const logo = input.logoPath ?? (brand === "GTM Growth" ? houseLogo : undefined);
   doc.fillColor(C.ink);
   drawReportHero(doc, 318, M, brand, logo && fs.existsSync(logo) ? logo : null);
+  drawArtBand(doc,"report", M+CONTENT-154,59,154,127);
   doc.fillColor(C.ink).font("Inter-Bold").fontSize(28).text("GEO readiness report", M, 100, { width: CONTENT });
   doc.fillColor(C.brand).font("Inter-Bold").fontSize(14).text(host, M, 146, { width: CONTENT });
   doc.fillColor(C.muted).font("Inter").fontSize(9).text(
@@ -523,7 +532,7 @@ function categoriesPage(doc: Doc, input: PdfReportInput): void {
     doc.fillColor(C.muted).font("Inter").fontSize(8).text(`${points}/${max}`, M + 122, y + 1, { width: 42 });
     bar(doc, M + 168, y + 2, 250, max ? points / max : 0, color, 8);
     doc.fillColor(color).font("Inter-Bold").fontSize(7).text(
-      points === max ? "complete" : points === 0 ? "missing" : "partial",
+      max ? `${Math.round(100 * points / max)}% · ${points === max ? "complete" : points === 0 ? "missing" : "partial"}` : "—",
       M + 426,
       y,
       { width: 70 }
@@ -677,6 +686,57 @@ function actionsPage(doc: Doc, input: PdfReportInput): void {
     y + 28,
     { width: CONTENT - 60 }
   );
+}
+
+/** Render the snapshot accompanying the HTML, including the values behind each score. */
+function measurementsPages(doc: Doc, input: PdfReportInput): void {
+  if (!input.crawlers && !input.drift && !input.risks) return;
+  let y = 0;
+  let section = "";
+  const newPage = () => {
+    doc.addPage();
+    y = heading(doc, M, "Audit evidence", section, "search");
+  };
+  const begin = (title: string) => { section = title; newPage(); };
+  const row = (label: string, value: string) => {
+    const labelWidth = 160;
+    const valueWidth = CONTENT - labelWidth - 14;
+    doc.font("Inter-Bold").fontSize(9);
+    const labelHeight = doc.heightOfString(label, { width: labelWidth - 12 });
+    doc.font("Inter").fontSize(9);
+    const valueHeight = doc.heightOfString(value, { width: valueWidth });
+    const h = Math.max(labelHeight, valueHeight) + 15;
+    if (y + h > 748) newPage();
+    doc.font("Inter-Bold").fillColor(C.ink).fontSize(9).text(label, M + 3, y + 4, { width: labelWidth - 12 });
+    doc.font("Inter").fillColor(C.ink2).fontSize(9).text(value, M + labelWidth, y + 4, { width: valueWidth });
+    y += h;
+    doc.moveTo(M, y - 4).lineTo(M + CONTENT, y - 4).strokeColor(C.line).lineWidth(0.5).stroke();
+  };
+  begin("Discovery, crawler access and content risks");
+  if (input.drift) {
+    const drift = input.drift;
+    row("llms.txt links in sitemap", `${drift.coverage}% · ${drift.llmsLinks} llms.txt links · ${drift.sitemapUrls} sitemap URLs`);
+    row("Sitemap pages missing from llms.txt", String(drift.missingFromLlms.length));
+    for (const url of drift.missingFromLlms) row("Missing link", url);
+    row("Stale llms.txt links", String(drift.staleInLlms.length));
+    for (const url of drift.staleInLlms) row("Stale link", url);
+  }
+  if (input.risks) {
+    const { findings, counts } = input.risks;
+    row("Content risks", `${findings.length} findings · ${counts.high} high · ${counts.medium} medium · ${counts.low} low`);
+    for (const finding of findings) row(finding.id, [finding.severity, finding.evidence, finding.fix].join(" · "));
+  }
+  if (input.crawlers) {
+    const { summary, rows } = input.crawlers;
+    row("AI crawler access", `${summary.allowed}/${summary.total} allowed · ${summary.partial} partial · ${summary.blocked} blocked · ${summary.missing} missing`);
+    for (const [tier, counts] of Object.entries(summary.tierTotals))
+      row(tier, `${counts.allowed} allowed · ${counts.blocked} blocked · ${counts.missing} missing`);
+    for (const crawler of rows) row(crawler.bot, [crawler.tier, crawler.status, crawler.matchedAgent].filter(Boolean).join(" · "));
+  }
+  begin("Measured checks and supporting evidence");
+  for (const check of input.audit.checks) {
+    row(check.label, [`${check.earned}/${check.max} · ${check.status}`, check.evidence, check.fix].filter(Boolean).join("\n"));
+  }
 }
 
 function closingPage(doc: Doc, input: PdfReportInput): void {
@@ -989,6 +1049,7 @@ export async function writeGeoReportPdf(input: PdfReportInput): Promise<PdfRepor
   if (input.citability) citabilityPage(doc, input);
   actionsPage(doc, input);
   marketingPage(doc, input);
+  measurementsPages(doc, input);
   closingPage(doc, input);
   drawChannelGantt(doc, geoPlanActions(input.audit.recommendations), "en");
 

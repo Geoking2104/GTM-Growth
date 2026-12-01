@@ -14,6 +14,11 @@ import type { WhiteLabelBrand } from "./brand.js";
 import { sealAddress, openAddress, FOLLOWUP_MAX_ATTEMPTS, type DueFollowUp, type FollowUpChoice, type ScheduledMilestone } from "./follow-ups.js";
 import { planFollowUps } from "../impact/follow-ups.js";
 
+import type { openDpeSample } from "./archive.js";
+
+type SavedReport = FreeReport360 | typeof openDpeSample;
+export const isArchivedSample = (report: SavedReport): report is typeof openDpeSample => "kind" in report && report.kind === "archived_sample" && report.sample === "opendpe";
+
 export type ReportLanguage = "fr" | "en";
 export interface ReportInvitation {
   id: string;
@@ -130,7 +135,7 @@ export class ReportAccessService {
     this.db.prepare("DELETE FROM follow_ups WHERE created_at < ?").run(now - FOLLOWUP_RETENTION_MS);
   }
 
-  async invite(input: { email: unknown; url: string; language: ReportLanguage; ip: string; requestKey?: string; snapshotId?: string; brand?: WhiteLabelBrand | null; followUp?: FollowUpChoice | null }, reader: ReportReader, send: MailSender): Promise<{ id: string; expiresIn: number }> {
+  async invite(input: { email: unknown; url: string; language: ReportLanguage; ip: string; requestKey?: string; snapshotId?: string; brand?: WhiteLabelBrand | null; followUp?: FollowUpChoice | null }, reader: (url: string) => Promise<SavedReport>, send: MailSender): Promise<{ id: string; expiresIn: number }> {
     const email = normaliseReportEmail(input.email);
     if (!email) throw new ReportAccessError(400, "invalid_email");
     const followUp = input.followUp ?? "none";
@@ -164,10 +169,10 @@ export class ReportAccessService {
       return null;
     }).immediate();
     if (reused) return reused;
-    let report: FreeReport360;
+    let report: SavedReport;
     try { report = await reader(input.url); }
     catch { this.db.prepare("UPDATE invitation_requests SET state='failed' WHERE request_digest=?").run(requestDigest); throw new ReportAccessError(502, "report_unavailable"); }
-    if (report.schemaVersion !== 1 || report.scope !== "single_public_url") throw new ReportAccessError(502, "report_unavailable");
+    if (!isArchivedSample(report) && (report.schemaVersion !== 1 || report.scope !== "single_public_url")) throw new ReportAccessError(502, "report_unavailable");
     const payload = JSON.stringify(report);
     if (Buffer.byteLength(payload, "utf8") > MAX_REPORT_BYTES) throw new ReportAccessError(413, "report_too_large");
     const id = randomUUID();
@@ -191,7 +196,7 @@ export class ReportAccessService {
     // Agency explicitly opted into J+14/J+28 follow-ups: seal the recipient
     // address and plan both milestones from the observed date. Nothing is
     // scheduled when the choice stays "none" (the default).
-    if (followUp === "auto") this.scheduleFollowUps(email, emailDigest, input.language, input.brand ?? null, report, now);
+    if (followUp === "auto" && !isArchivedSample(report)) this.scheduleFollowUps(email, emailDigest, input.language, input.brand ?? null, report, now);
     return { id, expiresIn: CODE_TTL_MS / 1000 };
   }
 
@@ -295,7 +300,8 @@ export class ReportAccessService {
         AND ((i.consumed_at IS NULL AND i.expires_at>?) OR EXISTS (
           SELECT 1 FROM sessions s WHERE s.invitation_id=i.id AND s.expires_at>?
         ))`).get(input.id, this.digest(`email:${email}`), now - RETENTION_MS, now, now) as { payload: string } | undefined;
-      if (!row || new URL((JSON.parse(row.payload) as FreeReport360).sourceUrl).href !== input.page) throw new ReportAccessError(404, 'report_scope_unavailable');
+      const report = row ? JSON.parse(row.payload) as SavedReport : null;
+      if (!report || isArchivedSample(report) || new URL(report.sourceUrl).href !== input.page) throw new ReportAccessError(404, 'report_scope_unavailable');
       const existing = this.db.prepare('SELECT 1 FROM invitation_evidence WHERE invitation_id=? AND tenant_id=? AND pin_id=?').get(input.id, input.tenantId, input.pinId);
       const count = this.db.prepare('SELECT count(*) AS total FROM invitation_evidence WHERE invitation_id=?').get(input.id) as { total: number };
       if (!existing && count.total >= 20) throw new ReportAccessError(409, 'report_evidence_limit');
@@ -308,7 +314,7 @@ export class ReportAccessService {
     this.db.prepare('DELETE FROM invitation_evidence WHERE invitation_id=? AND tenant_id=?').run(id, tenantId);
   }
 
-  authorisedReport(id: unknown, token: unknown, includeEvidence = false): { report: FreeReport360; language: ReportLanguage; brand: WhiteLabelBrand | null; visibilityEvidence?: PrivateVisibilityEvidence[] } {
+  authorisedReport(id: unknown, token: unknown, includeEvidence = false): { report: SavedReport; language: ReportLanguage; brand: WhiteLabelBrand | null; visibilityEvidence?: PrivateVisibilityEvidence[] } {
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/.test(id) || typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
       throw new ReportAccessError(401, "verification_required");
     }
@@ -317,7 +323,7 @@ export class ReportAccessService {
       .get(this.digest(`session:${token}`), id, this.now(), this.now() - RETENTION_MS) as RecordRow | undefined;
     if (!row) throw new ReportAccessError(401, "verification_required");
     const evidence = includeEvidence ? this.db.prepare('SELECT payload FROM invitation_evidence WHERE invitation_id=? ORDER BY rowid').all(row.id) as Array<{ payload: string }> : [];
-    return { report: JSON.parse(row.payload) as FreeReport360, language: row.language, brand: row.brand ? JSON.parse(row.brand) as WhiteLabelBrand : null,
+    return { report: JSON.parse(row.payload) as SavedReport, language: row.language, brand: row.brand ? JSON.parse(row.brand) as WhiteLabelBrand : null,
       ...(evidence.length ? { visibilityEvidence: evidence.map(item => JSON.parse(item.payload) as PrivateVisibilityEvidence) } : {}) };
   }
 

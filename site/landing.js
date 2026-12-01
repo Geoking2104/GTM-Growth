@@ -8,6 +8,9 @@ import { requestPublicRead, auditStatusText } from "./audit-client.js";
 import { node as element, dashboardMetrics, categoryChart, outcomeChart, trendPanel, auditSeries, sitemapActivity } from "./read-dashboard.js";
 import { geoCheckTitle } from "./geo-check-titles.js";
 
+import { sourcePerformance } from "./console/report-metrics.js";
+import { renderReportInvitation } from "./console/report-invite.js";
+
 const language = document.documentElement.lang === "fr" ? "fr" : "en";
 const dict = dictFor(language);
 const L = (fr, en) => language === "fr" ? fr : en;
@@ -35,12 +38,10 @@ function renderSources(container, tables) {
   }
   for (const [id, group] of groups) {
     const section = panel(id, element("h3", "", labels[id]));
-    const rows = group.filter(t => !t.sample).flatMap(t => t.rows || []).filter(r => ["pass","warn","fail"].includes(r.status));
-    if (rows.length) {
-      const passed = rows.filter(r => r.status === "pass").length;
-      const pct = Math.round(100 * passed / rows.length);
-      const label = L(`${pct} % conformes · ${rows.length-passed}/${rows.length} signaux évalués à examiner`,
-        `${pct}% passed · ${rows.length-passed}/${rows.length} assessed signals to review`);
+    const {passed,total,percent:pct} = sourcePerformance(group);
+    if (total) {
+      const label = L(`${pct} % conformes · ${total-passed}/${total} signaux évalués à examiner`,
+        `${pct}% passed · ${total-passed}/${total} assessed signals to review`);
       const bar = element("progress", "read-meter");
       bar.max = 100; bar.value = pct; bar.setAttribute("aria-label", label);
       section.append(element("p", "read-source-stat", label), bar);
@@ -150,6 +151,8 @@ async function loadLiveRead(url, host, view, requestId) {
       item.append(evidence); list.append(item);
     }
     view.actions.append(list); view.actions.hidden = false;
+    const invitation = renderReportInvitation(payload.report360, language, payload.auditJob);
+    if (invitation) view.actions.after(invitation);
     renderSitemapMap(view.map, payload.sitemapMap, language);
     const activity = sitemapActivity(payload.sitemapMap, observedAt, language);
     if (activity) view.mapActivity.append(activity);

@@ -1,10 +1,12 @@
+import { capturePublicDetails } from "../freeread/report360.js";
 import type { Express, Request, Response } from "express";
 import { checkTarget, publicClientIp } from "../http/public-api.js";
 import type { AuditStore } from "../audit-jobs/store.js";
 import { runFreeRead } from "../freeread/index.js";
 import { fetchPublicPage } from "../http/public-fetch.js";
 import { renderReportMarkdown, renderReportPdf } from "./export.js";
-import { ReportAccessService, ReportAccessError, type MailSender, type ReportReader, type ReportLanguage } from "./service.js";
+import { archivedSamplePdf, openDpeSample } from "./archive.js";
+import { isArchivedSample, ReportAccessService, ReportAccessError, type MailSender, type ReportReader, type ReportLanguage } from "./service.js";
 import { parseBrand, brandSlug } from "./brand.js";
 import { parseFollowUpChoice } from "./follow-ups.js";
 import { createSmtpSender, smtpSettings } from "./mailer.js";
@@ -70,22 +72,26 @@ export function mountReportAccessApi(app: Express, deps: ReportAccessDependencie
     if (!sameOrigin(req, res)) return;
     if (JSON.stringify(req.body || {}).length > MAX_JSON_LENGTH) return res.status(413).json({ error: "payload_too_large" });
     const body = req.body || {};
-    if (typeof body.url !== "string" || typeof body.email !== "string" || !["fr", "en"].includes(body.language)) return res.status(400).json({ error: "invalid_request" });
+    const sample = body.sample === "opendpe";
+    if (body.sample !== undefined && (!sample || body.url !== undefined || body.auditId !== undefined || body.brand != null || body.followUp != null)) return res.status(400).json({ error: "invalid_sample" });
+    if ((!sample && typeof body.url !== "string") || typeof body.email !== "string" || !["fr", "en"].includes(body.language)) return res.status(400).json({ error: "invalid_request" });
     const brand = body.brand == null ? null : parseBrand(body.brand);
     if (body.brand != null && !brand) return res.status(400).json({ error: "invalid_brand" });
     const followUp = parseFollowUpChoice(body.followUp);
     if (followUp === null) return res.status(400).json({ error: "invalid_follow_up" });
-    const checked = await (deps.validateUrl ?? checkTarget)(body.url);
+    const checked = sample ? { ok: true, url: openDpeSample.sourceUrl } : await (deps.validateUrl ?? checkTarget)(body.url);
     if (!checked.ok || !checked.url) return res.status(400).json({ error: "invalid_url" });
     try {
       const snapshotReader: ReportReader = body.auditId !== undefined ? async () => {
         if (!deps.audits) throw new ReportAccessError(503, "audit_jobs_disabled");
         const job = await deps.audits.authorised(body.auditId, body.auditToken);
         if (job.status !== "completed" || !job.result) throw new ReportAccessError(409, "audit_not_ready");
-        return job.result.report360;
+        const result = job.result;
+        if (result.report360.publicDetails || !result.tables || !result.evidence) return result.report360;
+        return { ...result.report360, publicDetails: capturePublicDetails(result) };
       } : reader;
       const result = await service.invite({ email: body.email, url: checked.url, language: body.language as ReportLanguage,
-        ip: publicClientIp(req), requestKey: req.get("Idempotency-Key"), snapshotId: typeof body.auditId === "string" ? body.auditId : undefined, brand, followUp }, snapshotReader, sender);
+        ip: publicClientIp(req), requestKey: req.get("Idempotency-Key"), snapshotId: sample ? "archive:opendpe" : typeof body.auditId === "string" ? body.auditId : undefined, brand, followUp }, sample ? async () => openDpeSample : snapshotReader, sender);
       return res.status(201).json({ ok: true, id: result.id, expiresIn: result.expiresIn });
     } catch (error) { return apiError(res, error); }
   });
@@ -111,7 +117,9 @@ export function mountReportAccessApi(app: Express, deps: ReportAccessDependencie
   };
   app.get("/api/report-access/report", (req, res) => {
     const result = authorised(req, res, true);
-    if (result) res.json({ report360: result.report, language: result.language, brand: result.brand, visibilityEvidence: result.visibilityEvidence });
+    if (!result) return;
+    if (isArchivedSample(result.report)) return res.json({ sample: result.report.sample, language: result.language });
+    res.json({ report360: result.report, language: result.language, brand: result.brand, visibilityEvidence: result.visibilityEvidence });
   });
   // J+14/J+28 scheduled plan for a verified session: milestones and dispatch
   // state only; the recipient address itself never leaves the store.
@@ -126,6 +134,13 @@ export function mountReportAccessApi(app: Express, deps: ReportAccessDependencie
     if (!result) return;
     const format = req.query.format;
     if (format !== "md" && format !== "pdf") return res.status(400).json({ error: "invalid_format" });
+    if (isArchivedSample(result.report)) {
+      if (format !== "pdf") return res.status(400).json({ error: "invalid_format" });
+      try {
+        const pdf = await archivedSamplePdf();
+        return res.attachment("opendpe-geo-en.pdf").type("application/pdf").send(pdf);
+      } catch { return res.status(500).json({ error: "export_unavailable" }); }
+    }
     const name = result.brand ? `${brandSlug(result.brand.name)}-rapport-360-${result.language}` : `gtm-growth-report-360-${result.language}`;
     res.setHeader("Content-Disposition", `attachment; filename="${name}.${format}"`);
     if (format === "md") {
