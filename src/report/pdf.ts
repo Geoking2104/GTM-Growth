@@ -10,12 +10,14 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { drawReportHero, houseLogo, paper, registerReportFonts } from "./theme.js";
+import { drawChannelGantt, geoPlanActions } from "./gantt.js";
 import PDFDocument from "pdfkit";
 import type { GeoAuditResult } from "../geo/types.js";
 import type { PlatformReadiness } from "../geo/platforms.js";
 import type { CitabilityResult } from "../geo/citability.js";
 import {
+  CHART,
   citabilityHeight,
   drawBandLadder,
   drawCategoryBars,
@@ -34,7 +36,7 @@ export interface PdfReportInput {
   generatedAt?: Date;
   brandName?: string;
   contactUrl?: string;
-  /** PNG mark embedded on the cover; falls back to a drawn monogram. */
+  /** Optional client logo for the cover, otherwise use the brand wordmark. */
   logoPath?: string;
 }
 
@@ -48,21 +50,7 @@ const PAGE = { width: 595.28, height: 841.89 };
 const M = 46;
 const CONTENT = PAGE.width - M * 2;
 
-const C = {
-  ink: "#0B1220",
-  ink2: "#1B2637",
-  muted: "#5A6B83",
-  muted2: "#8494A9",
-  line: "#E2E8F2",
-  bg: "#F5F7FB",
-  white: "#FFFFFF",
-  brand: "#2563EB",
-  teal: "#0EA5B7",
-  green: "#12B76A",
-  amber: "#F79009",
-  red: "#D92D20",
-  violet: "#7C3AED",
-};
+const C = { ...CHART, ink2: paper.ink2, bg: paper.soft, white: paper.white };
 
 type Doc = PDFKit.PDFDocument;
 
@@ -154,10 +142,10 @@ function icon(doc: Doc, name: string, x: number, y: number, size: number, color:
 
 function heading(doc: Doc, y: number, eyebrow: string, title: string, iconName: string): number {
   icon(doc, iconName, M, y - 2, 16, C.brand);
-  doc.fillColor(C.brand).font("Helvetica-Bold").fontSize(8).text(eyebrow.toUpperCase(), M + 24, y + 1, {
+  doc.fillColor(C.brand).font("Inter-Bold").fontSize(8).text(eyebrow.toUpperCase(), M + 24, y + 1, {
     characterSpacing: 1.1,
   });
-  doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(19).text(title, M, y + 24, { width: CONTENT });
+  doc.fillColor(C.ink).font("Inter-Bold").fontSize(19).text(title, M, y + 24, { width: CONTENT });
   return y + 30 + doc.heightOfString(title, { width: CONTENT }) + 10;
 }
 
@@ -165,14 +153,14 @@ function paragraph(doc: Doc, text: string, y: number, options: { size?: number; 
   const size = options.size ?? 9.5;
   const width = options.width ?? CONTENT;
   const content = safe(text);
-  doc.font("Helvetica").fontSize(size).fillColor(options.color ?? C.ink2);
+  doc.font("Inter").fontSize(size).fillColor(options.color ?? C.ink2);
   const height = doc.heightOfString(content, { width, lineGap: 2 });
   doc.text(content, M, y, { width, lineGap: 2 });
   return y + height + 8;
 }
 
 function chip(doc: Doc, text: string, x: number, y: number, color: string, filled = true): number {
-  doc.font("Helvetica-Bold").fontSize(7.5);
+  doc.font("Inter-Bold").fontSize(7.5);
   const label = text.toUpperCase();
   // Drawn with characterSpacing 0.6: measure what is actually rendered.
   const w = doc.widthOfString(label) + label.length * 0.6 + 14;
@@ -207,7 +195,7 @@ function footer(doc: Doc, page: number, total: number, brand: string): void {
   doc.page.margins.bottom = 0;
   doc.save();
   doc.strokeColor(C.line).lineWidth(0.8).moveTo(M, PAGE.height - 40).lineTo(PAGE.width - M, PAGE.height - 40).stroke();
-  doc.font("Helvetica").fontSize(7.5).fillColor(C.muted2);
+  doc.font("Inter").fontSize(7.5).fillColor(C.muted2);
   doc.text(brand, M, PAGE.height - 32, { width: 300, lineBreak: false });
   doc.text(`Page ${page} of ${total}`, PAGE.width - M - 90, PAGE.height - 32, { width: 90, align: "right", lineBreak: false });
   doc.restore();
@@ -216,8 +204,8 @@ function footer(doc: Doc, page: number, total: number, brand: string): void {
 
 function metricCard(doc: Doc, x: number, y: number, w: number, label: string, value: string, color: string): void {
   card(doc, x, y, w, 58);
-  doc.fillColor(color).font("Helvetica-Bold").fontSize(18).text(value, x + 12, y + 10, { width: w - 24 });
-  doc.fillColor(C.muted).font("Helvetica").fontSize(7.5).text(label.toUpperCase(), x + 12, y + 36, {
+  doc.fillColor(color).font("Inter-Bold").fontSize(18).text(value, x + 12, y + 10, { width: w - 24 });
+  doc.fillColor(C.muted).font("Inter").fontSize(7.5).text(label.toUpperCase(), x + 12, y + 36, {
     width: w - 24,
     characterSpacing: 0.7,
   });
@@ -228,59 +216,38 @@ function cover(doc: Doc, input: PdfReportInput, generatedAt: Date): void {
   const brand = input.brandName ?? "GTM Growth";
   const host = new URL(audit.url).hostname.replace(/^www\./, "");
 
-  doc.rect(0, 0, PAGE.width, 318).fill(C.ink);
-  doc.save();
-  doc.circle(PAGE.width - 80, 40, 120).fill(C.brand);
-  doc.circle(PAGE.width - 20, 210, 70).fill(C.teal);
-  doc.restore();
-
-  // Logo mark: the shipped PNG when available, otherwise a drawn monogram.
-  const defaultLogo = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../assets/logo-128.png");
-  const logoPath = input.logoPath ?? defaultLogo;
-  if (fs.existsSync(logoPath)) {
-    doc.save();
-    doc.roundedRect(M, 40, 42, 42, 10).fill(C.white);
-    doc.image(logoPath, M + 5, 45, { fit: [32, 32] });
-    doc.restore();
-  } else {
-    doc.save();
-    doc.roundedRect(M, 44, 30, 30, 8).fill(C.brand);
-    doc.fillColor(C.white).font("Helvetica-Bold").fontSize(16).text("G", M + 8, 52);
-    doc.restore();
-  }
-
-  doc.fillColor(C.white).font("Helvetica-Bold").fontSize(28).text("GEO readiness report", M, 110, { width: 420 });
-  doc.fillColor("#B9C8E6").font("Helvetica").fontSize(11).text(host, M, 150, { width: 420 });
-  doc.fillColor("#93A6C9").fontSize(8.5).text(
-    `Snapshot ${generatedAt.toISOString().slice(0, 10)} · ${brand} · 8 categories · 100 points`,
-    M,
-    168,
-    { width: 420 }
+  const logo = input.logoPath ?? (brand === "GTM Growth" ? houseLogo : undefined);
+  doc.fillColor(C.ink);
+  drawReportHero(doc, 318, M, brand, logo && fs.existsSync(logo) ? logo : null);
+  doc.fillColor(C.ink).font("Inter-Bold").fontSize(28).text("GEO readiness report", M, 100, { width: CONTENT });
+  doc.fillColor(C.brand).font("Inter-Bold").fontSize(14).text(host, M, 146, { width: CONTENT });
+  doc.fillColor(C.muted).font("Inter").fontSize(9).text(
+    `Snapshot ${generatedAt.toISOString().slice(0, 10)} · 8 categories · 100 points`, M, 178, { width: CONTENT }
   );
 
   // Score card
   const cardY = 232;
   card(doc, M, cardY, CONTENT, 190);
-  doc.fillColor(C.muted).font("Helvetica-Bold").fontSize(8).text("OVERALL SCORE", M + 24, cardY + 24, {
+  doc.fillColor(C.muted).font("Inter-Bold").fontSize(8).text("OVERALL SCORE", M + 24, cardY + 24, {
     characterSpacing: 1,
   });
-  doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(56).text(String(audit.score), M + 20, cardY + 40, {
+  doc.fillColor(C.ink).font("Inter-Bold").fontSize(56).text(String(audit.score), M + 20, cardY + 40, {
     width: 160,
   });
-  doc.fillColor(C.muted).font("Helvetica").fontSize(9).text("out of 100", M + 24, cardY + 104);
+  doc.fillColor(C.muted).font("Inter").fontSize(9).text("out of 100", M + 24, cardY + 104);
 
   chip(doc, audit.band, M + 130, cardY + 48, bandColor(audit.score));
 
-  doc.fillColor(C.muted).font("Helvetica").fontSize(8).text("Projected after all fixes", M + 130, cardY + 78, {
+  doc.fillColor(C.muted).font("Inter").fontSize(8).text("Projected after all fixes", M + 130, cardY + 78, {
     width: 160,
   });
-  doc.fillColor(bandColor(audit.projectedScore)).font("Helvetica-Bold").fontSize(20).text(
+  doc.fillColor(bandColor(audit.projectedScore)).font("Inter-Bold").fontSize(20).text(
     `${audit.projectedScore}/100`,
     M + 130,
     cardY + 92,
     { width: 160 }
   );
-  doc.fillColor(C.muted).font("Helvetica").fontSize(8).text(`${audit.recoverablePoints} points recoverable`, M + 130, cardY + 120);
+  doc.fillColor(C.muted).font("Inter").fontSize(8).text(`${audit.recoverablePoints} points recoverable`, M + 130, cardY + 120);
 
   // Right side of the card: category mini bars
   const x = M + 290;
@@ -288,13 +255,13 @@ function cover(doc: Doc, input: PdfReportInput, generatedAt: Date): void {
   for (const key of Object.keys(audit.scoreBreakdown) as Array<keyof typeof audit.scoreBreakdown>) {
     const points = audit.scoreBreakdown[key];
     const max = audit.scoreMax[key];
-    doc.fillColor(C.muted).font("Helvetica").fontSize(7).text(key.replace("_", " "), x, y, { width: 76 });
+    doc.fillColor(C.muted).font("Inter").fontSize(7).text(key.replace("_", " "), x, y, { width: 76 });
     bar(doc, x + 80, y + 1, 84, max ? points / max : 0, pctColor(points, max), 5);
-    doc.fillColor(C.ink2).font("Helvetica-Bold").fontSize(7).text(`${points}/${max}`, x + 168, y, { width: 30, align: "right" });
+    doc.fillColor(C.ink2).font("Inter-Bold").fontSize(7).text(`${points}/${max}`, x + 168, y, { width: 30, align: "right" });
     y += 15;
   }
 
-  doc.fillColor(C.muted).font("Helvetica").fontSize(9).text(
+  doc.fillColor(C.muted).font("Inter").fontSize(9).text(
     "Prepared for the site owner. Public data only — no analytics credentials were used for this audit.",
     M,
     444,
@@ -308,15 +275,19 @@ function cover(doc: Doc, input: PdfReportInput, generatedAt: Date): void {
   const ready = input.platforms?.filter((p) => p.band === "ready").length ?? 0;
   metricCard(doc, M + (kpiW + 12) * 2, kpiY, kpiW, "Platforms ready", `${ready}/${input.platforms?.length ?? 0}`, C.teal);
 
-  doc.fillColor(C.muted).font("Helvetica").fontSize(8.5).text(
+  doc.fillColor(C.muted).font("Inter").fontSize(8.5).text(
     "What follows: the three findings that cost the most points, the category and platform tables, the citability method results, then the ordered fix plan with its projected score.",
     M,
     610,
     { width: CONTENT, lineGap: 2 }
   );
 
-  doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(10).text(brand, M, 760);
-  doc.fillColor(C.muted2).font("Helvetica").fontSize(8).text(input.contactUrl ?? "", M, 774, { width: CONTENT });
+  doc.roundedRect(M, 665, 178, 30, 7).fill(C.brand);
+  doc.fillColor(C.white).font("Inter-Bold").fontSize(10).text("Open the channel Gantt chart", M + 12, 673, { width: 156 });
+  doc.goTo(M, 665, 178, 30, "channel-gantt");
+
+  doc.fillColor(C.ink).font("Inter-Bold").fontSize(10).text(brand, M, 760);
+  doc.fillColor(C.muted2).font("Inter").fontSize(8).text(input.contactUrl ?? "", M, 774, { width: CONTENT });
 }
 
 function dashboardPage(doc: Doc, input: PdfReportInput): void {
@@ -404,17 +375,17 @@ function entityPage(doc: Doc, input: PdfReportInput): void {
       '  ]',
       '}',
     ].join("\n");
-    card(doc, M, y, CONTENT, 106, "#0B1220", "#0B1220");
+    card(doc, M, y, CONTENT, 106, C.ink, C.ink);
     doc
-      .fillColor("#93C5FD")
-      .font("Helvetica-Bold")
+      .fillColor("#D8B4FE")
+      .font("Inter-Bold")
       .fontSize(6.5)
       .text("THE ONE BLOCK THAT UNLOCKS THE RIGHT COLUMN", M + 14, y + 10, {
         width: CONTENT - 28,
         characterSpacing: 0.8,
       });
     doc
-      .fillColor("#E5EDFF")
+      .fillColor("#F2EAFF")
       .font("Courier")
       .fontSize(6.6)
       .text(snippet, M + 14, y + 24, { width: CONTENT - 28, lineGap: 0.6 });
@@ -428,16 +399,16 @@ function entityPage(doc: Doc, input: PdfReportInput): void {
   ];
   for (const [name, why, points] of gaps) {
     card(doc, M, y, CONTENT, 44);
-    doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(9).text(name, M + 14, y + 10, { width: 120 });
-    doc.fillColor(C.muted).font("Helvetica").fontSize(8).text(why, M + 138, y + 10, { width: CONTENT - 200, lineGap: 1.2 });
+    doc.fillColor(C.ink).font("Inter-Bold").fontSize(9).text(name, M + 14, y + 10, { width: 120 });
+    doc.fillColor(C.muted).font("Inter").fontSize(8).text(why, M + 138, y + 10, { width: CONTENT - 200, lineGap: 1.2 });
     chip(doc, `+${points} pts`, M + CONTENT - 66, y + 12, C.brand);
     y += 52;
   }
 
   y += 4;
   card(doc, M, y, CONTENT, 62, C.bg, C.line);
-  doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(8.5).text("Why this matters commercially", M + 14, y + 12);
-  doc.fillColor(C.muted).font("Helvetica").fontSize(8).text(
+  doc.fillColor(C.ink).font("Inter-Bold").fontSize(8.5).text("Why this matters commercially", M + 14, y + 12);
+  doc.fillColor(C.muted).font("Inter").fontSize(8).text(
     "Without a resolved entity, an assistant has to guess which company a passage belongs to — and it usually guesses by omitting the name. Entity work is what turns a quotable passage into an attributed one.",
     M + 14,
     y + 26,
@@ -445,7 +416,7 @@ function entityPage(doc: Doc, input: PdfReportInput): void {
   );
   y += 74;
 
-  doc.fillColor(C.brand).font("Helvetica-Bold").fontSize(7).text("PATH TO A RESOLVED ENTITY", M, y, {
+  doc.fillColor(C.brand).font("Inter-Bold").fontSize(7).text("PATH TO A RESOLVED ENTITY", M, y, {
     characterSpacing: 0.9,
   });
   y += 16;
@@ -458,8 +429,8 @@ function entityPage(doc: Doc, input: PdfReportInput): void {
   ];
   for (const [number, step] of steps) {
     doc.circle(M + 7, y + 5, 7).fill(C.brand);
-    doc.fillColor(C.white).font("Helvetica-Bold").fontSize(6.5).text(number, M + 2, y + 2.5, { width: 10, align: "center" });
-    doc.fillColor(C.ink2).font("Helvetica").fontSize(8).text(safe(step), M + 22, y, { width: CONTENT - 32, lineGap: 1.2 });
+    doc.fillColor(C.white).font("Inter-Bold").fontSize(6.5).text(number, M + 2, y + 2.5, { width: 10, align: "center" });
+    doc.fillColor(C.ink2).font("Inter").fontSize(8).text(safe(step), M + 22, y, { width: CONTENT - 32, lineGap: 1.2 });
     y += doc.heightOfString(safe(step), { width: CONTENT - 32, lineGap: 1.2 }) + 9;
   }
 }
@@ -481,13 +452,13 @@ function summaryPage(doc: Doc, input: PdfReportInput): void {
     const color = finding.priority === "critical" ? C.red : finding.priority === "high" ? C.amber : C.brand;
     card(doc, M, y, CONTENT, 64);
     icon(doc, finding.priority === "low" ? "check" : "alert", M + 14, y + 16, 16, color);
-    doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(9.5).text(
+    doc.fillColor(C.ink).font("Inter-Bold").fontSize(9.5).text(
       `${finding.checkId} · +${finding.points} points`,
       M + 40,
       y + 12,
       { width: CONTENT - 60 }
     );
-    doc.fillColor(C.muted).font("Helvetica").fontSize(8.5).text(safe(finding.action), M + 40, y + 26, {
+    doc.fillColor(C.muted).font("Inter").fontSize(8.5).text(safe(finding.action), M + 40, y + 26, {
       width: CONTENT - 60,
       lineGap: 1.5,
       height: 32,
@@ -509,14 +480,14 @@ function summaryPage(doc: Doc, input: PdfReportInput): void {
   ];
   for (const item of checked) {
     icon(doc, "check", M + 2, y + 2, 12, C.green);
-    doc.fillColor(C.ink2).font("Helvetica").fontSize(9).text(item, M + 22, y, { width: CONTENT - 30 });
+    doc.fillColor(C.ink2).font("Inter").fontSize(9).text(item, M + 22, y, { width: CONTENT - 30 });
     y += 18;
   }
 
   y += 8;
   card(doc, M, y, CONTENT, 52, C.bg, C.line);
   icon(doc, "shield", M + 14, y + 12, 18, C.teal);
-  doc.fillColor(C.ink2).font("Helvetica").fontSize(8.5).text(
+  doc.fillColor(C.ink2).font("Inter").fontSize(8.5).text(
     "Read-only audit: public URLs only. No Google credentials, no writes to the site, GA4 or GTM.",
     M + 42,
     y + 14,
@@ -548,10 +519,10 @@ function categoriesPage(doc: Doc, input: PdfReportInput): void {
     const points = input.audit.scoreBreakdown[key as keyof typeof input.audit.scoreBreakdown];
     const max = input.audit.scoreMax[key as keyof typeof input.audit.scoreMax];
     const color = pctColor(points, max);
-    doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(9).text(labels[key] ?? key, M, y, { width: 120 });
-    doc.fillColor(C.muted).font("Helvetica").fontSize(8).text(`${points}/${max}`, M + 122, y + 1, { width: 42 });
+    doc.fillColor(C.ink).font("Inter-Bold").fontSize(9).text(labels[key] ?? key, M, y, { width: 120 });
+    doc.fillColor(C.muted).font("Inter").fontSize(8).text(`${points}/${max}`, M + 122, y + 1, { width: 42 });
     bar(doc, M + 168, y + 2, 250, max ? points / max : 0, color, 8);
-    doc.fillColor(color).font("Helvetica-Bold").fontSize(7).text(
+    doc.fillColor(color).font("Inter-Bold").fontSize(7).text(
       points === max ? "complete" : points === 0 ? "missing" : "partial",
       M + 426,
       y,
@@ -571,8 +542,8 @@ function categoriesPage(doc: Doc, input: PdfReportInput): void {
     ["AI discovery", "Whether /.well-known/ai.txt and /ai/*.json exist for agent routing."],
   ];
   for (const [name, meaning] of notes) {
-    doc.fillColor(C.brand).font("Helvetica-Bold").fontSize(8.5).text(name, M, y, { width: 100 });
-    doc.fillColor(C.muted).font("Helvetica").fontSize(8.5).text(meaning, M + 106, y, { width: CONTENT - 110, lineGap: 1.5 });
+    doc.fillColor(C.brand).font("Inter-Bold").fontSize(8.5).text(name, M, y, { width: 100 });
+    doc.fillColor(C.muted).font("Inter").fontSize(8.5).text(meaning, M + 106, y, { width: CONTENT - 110, lineGap: 1.5 });
     y += 22;
   }
 }
@@ -591,15 +562,15 @@ function platformsPage(doc: Doc, input: PdfReportInput): void {
   for (const platform of input.platforms ?? []) {
     card(doc, M, y, CONTENT, 58);
     icon(doc, platform.id === "chatgpt" || platform.id === "copilot" ? "bot" : "search", M + 12, y + 16, 16, C.brand);
-    doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(10).text(platform.label, M + 38, y + 12, { width: 220 });
-    doc.fillColor(C.muted).font("Helvetica").fontSize(8).text(`Main gap: ${safe(platform.mainGap)}`, M + 38, y + 28, {
+    doc.fillColor(C.ink).font("Inter-Bold").fontSize(10).text(platform.label, M + 38, y + 12, { width: 220 });
+    doc.fillColor(C.muted).font("Inter").fontSize(8).text(`Main gap: ${safe(platform.mainGap)}`, M + 38, y + 28, {
       width: CONTENT - 160,
       lineGap: 1.2,
       height: 20,
       ellipsis: true,
     });
     bar(doc, M + 260, y + 20, 150, platform.score / 100, bandColor(platform.score), 8);
-    doc.fillColor(bandColor(platform.score)).font("Helvetica-Bold").fontSize(12).text(`${platform.score}`, M + 418, y + 16, {
+    doc.fillColor(bandColor(platform.score)).font("Inter-Bold").fontSize(12).text(`${platform.score}`, M + 418, y + 16, {
       width: 40,
       align: "right",
     });
@@ -626,13 +597,13 @@ function citabilityPage(doc: Doc, input: PdfReportInput): void {
 
   for (const method of cit.methods) {
     const color = pctColor(method.points, method.max);
-    doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(8.5).text(method.label, M, y, { width: 200 });
-    doc.fillColor(color).font("Helvetica-Bold").fontSize(7.5).text(`${method.points}/${method.max}`, M + 206, y, {
+    doc.fillColor(C.ink).font("Inter-Bold").fontSize(8.5).text(method.label, M, y, { width: 200 });
+    doc.fillColor(color).font("Inter-Bold").fontSize(7.5).text(`${method.points}/${method.max}`, M + 206, y, {
       width: 34,
       align: "right",
     });
     bar(doc, M, y + 12, 200, method.max ? method.points / method.max : 0, color, 5);
-    doc.fillColor(C.muted).font("Helvetica").fontSize(7).text(safe(method.evidence), M + 248, y + 1, {
+    doc.fillColor(C.muted).font("Inter").fontSize(7).text(safe(method.evidence), M + 248, y + 1, {
       width: CONTENT - 248,
       height: 20,
       ellipsis: true,
@@ -643,7 +614,7 @@ function citabilityPage(doc: Doc, input: PdfReportInput): void {
   y += 4;
   card(doc, M, y, CONTENT, 54, C.bg, C.line);
   icon(doc, "alert", M + 14, y + 14, 16, C.amber);
-  doc.fillColor(C.ink2).font("Helvetica").fontSize(8.5).text(
+  doc.fillColor(C.ink2).font("Inter").fontSize(8.5).text(
     `Biggest citability gaps: ${cit.gaps.slice(0, 4).join(", ")}. Fixing quotations, structure and question headings usually moves this score fastest.`,
     M + 40,
     y + 14,
@@ -664,7 +635,7 @@ function actionsPage(doc: Doc, input: PdfReportInput): void {
 
   const rows = input.audit.recommendations.slice(0, 12);
   const colX = [M, M + 20, M + 86, M + 216, M + 248];
-  doc.fillColor(C.muted2).font("Helvetica-Bold").fontSize(7).text("#", colX[0], y);
+  doc.fillColor(C.muted2).font("Inter-Bold").fontSize(7).text("#", colX[0], y);
   doc.text("PRIORITY", colX[1], y);
   doc.text("CHECK", colX[2], y);
   doc.text("+PTS", colX[3], y);
@@ -675,11 +646,11 @@ function actionsPage(doc: Doc, input: PdfReportInput): void {
 
   rows.forEach((row, index) => {
     const color = row.priority === "critical" ? C.red : row.priority === "high" ? C.amber : row.priority === "medium" ? C.brand : C.muted;
-    doc.fillColor(C.muted).font("Helvetica").fontSize(7.5).text(String(index + 1), colX[0], y + 1);
+    doc.fillColor(C.muted).font("Inter").fontSize(7.5).text(String(index + 1), colX[0], y + 1);
     chip(doc, row.priority, colX[1], y - 2, color);
-    doc.fillColor(C.ink2).font("Helvetica").fontSize(7.5).text(row.checkId, colX[2], y + 1, { width: 122 });
-    doc.fillColor(color).font("Helvetica-Bold").fontSize(8).text(String(row.points), colX[3], y + 1, { width: 26 });
-    doc.font("Helvetica").fontSize(7.5);
+    doc.fillColor(C.ink2).font("Inter").fontSize(7.5).text(row.checkId, colX[2], y + 1, { width: 122 });
+    doc.fillColor(color).font("Inter-Bold").fontSize(8).text(String(row.points), colX[3], y + 1, { width: 26 });
+    doc.font("Inter").fontSize(7.5);
     const actionText = safe(row.action);
     const actionHeight = doc.heightOfString(actionText, { width: CONTENT - 250, lineGap: 1 });
     doc.fillColor(C.ink2).text(actionText, colX[4], y, {
@@ -694,13 +665,13 @@ function actionsPage(doc: Doc, input: PdfReportInput): void {
   card(doc, M, y, CONTENT, 48, C.bg, C.line);
   icon(doc, "spark", M + 14, y + 12, 18, C.brand);
   const topSix = input.audit.recommendations.slice(0, 6).reduce((sum, row) => sum + row.points, 0);
-  doc.fillColor(C.ink2).font("Helvetica-Bold").fontSize(9).text(
+  doc.fillColor(C.ink2).font("Inter-Bold").fontSize(9).text(
     `Top six fixes: ${input.audit.score} to ${Math.min(100, input.audit.score + topSix)}/100. All fixes: ${input.audit.projectedScore}/100.`,
     M + 42,
     y + 14,
     { width: CONTENT - 60 }
   );
-  doc.fillColor(C.muted).font("Helvetica").fontSize(7.5).text(
+  doc.fillColor(C.muted).font("Inter").fontSize(7.5).text(
     "Deterministic score: re-running the same snapshot reproduces these numbers exactly.",
     M + 42,
     y + 28,
@@ -721,8 +692,8 @@ function closingPage(doc: Doc, input: PdfReportInput): void {
     ["Limits", "JavaScript-rendered content is not executed. Drift reads up to 20 sub-sitemaps. Positioning and mentions outside the page are out of scope."],
   ];
   for (const [name, text] of blocks) {
-    doc.fillColor(C.brand).font("Helvetica-Bold").fontSize(8.5).text(name.toUpperCase(), M, y, { width: 90, characterSpacing: 0.6 });
-    doc.font("Helvetica").fontSize(8.5);
+    doc.fillColor(C.brand).font("Inter-Bold").fontSize(8.5).text(name.toUpperCase(), M, y, { width: 90, characterSpacing: 0.6 });
+    doc.font("Inter").fontSize(8.5);
     const h = doc.heightOfString(text, { width: CONTENT - 104, lineGap: 2 });
     doc.fillColor(C.ink2).text(text, M + 100, y, { width: CONTENT - 104, lineGap: 2 });
     y += h + 14;
@@ -730,20 +701,20 @@ function closingPage(doc: Doc, input: PdfReportInput): void {
 
   y += 10;
   doc.roundedRect(M, y, CONTENT, 110, 12).fill(C.ink);
-  doc.fillColor(C.white).font("Helvetica-Bold").fontSize(13).text("Turn this report into a plan", M + 22, y + 20, {
+  doc.fillColor(C.white).font("Inter-Bold").fontSize(13).text("Turn this report into a plan", M + 22, y + 20, {
     width: CONTENT - 44,
   });
-  doc.fillColor("#B9C8E6").font("Helvetica").fontSize(9).text(
+  doc.fillColor("#DAD1E7").font("Inter").fontSize(9).text(
     "The same engine can re-audit after each fix, compare the score month over month, and audit the GTM container that measures the traffic.",
     M + 22,
     y + 42,
     { width: CONTENT - 44, lineGap: 2 }
   );
-  doc.fillColor("#93A6C9").font("Helvetica").fontSize(8).text(input.contactUrl ?? "", M + 22, y + 82, {
+  doc.fillColor("#C9BDD8").font("Inter").fontSize(8).text(input.contactUrl ?? "", M + 22, y + 82, {
     width: CONTENT - 44,
   });
 
-  doc.fillColor(C.muted2).font("Helvetica").fontSize(7.5).text(
+  doc.fillColor(C.muted2).font("Inter").fontSize(7.5).text(
     "Generated by gtm-growth. Not affiliated with Google. GEO rubric adapted from the MIT-licensed geo-optimizer-skill model.",
     M,
     PAGE.height - 80,
@@ -782,7 +753,7 @@ function consolePage(doc: Doc, input: PdfReportInput): void {
     const tx = M + i * tabW;
     if (i === 0) doc.rect(tx, top, tabW, 22).fill(C.white);
     doc.strokeColor(C.line).lineWidth(0.6).moveTo(tx, top).lineTo(tx, top + 22).stroke();
-    doc.fillColor(i === 0 ? C.ink : C.muted).font(i === 0 ? "Helvetica-Bold" : "Helvetica").fontSize(6.5).text(tabs[i], tx + 8, top + 8, { width: tabW - 12 });
+    doc.fillColor(i === 0 ? C.ink : C.muted).font(i === 0 ? "Inter-Bold" : "Inter").fontSize(6.5).text(tabs[i], tx + 8, top + 8, { width: tabW - 12 });
   }
   doc.restore();
 
@@ -791,13 +762,13 @@ function consolePage(doc: Doc, input: PdfReportInput): void {
   doc.save();
   doc.rect(M, top + 22, sideW, h - 22).fill("#FAFAFB");
   doc.strokeColor(C.line).lineWidth(0.6).moveTo(M + sideW, top + 22).lineTo(M + sideW, top + h).stroke();
-  doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(6.5).text("opendpe.net", M + 8, top + 32, { width: sideW - 16 });
-  doc.fillColor(C.muted).font("Helvetica").fontSize(5.6).text("Track", M + 8, top + 50);
+  doc.fillColor(C.ink).font("Inter-Bold").fontSize(6.5).text("opendpe.net", M + 8, top + 32, { width: sideW - 16 });
+  doc.fillColor(C.muted).font("Inter").fontSize(5.6).text("Track", M + 8, top + 50);
   const items = ["Overview", "GEO", "Citability", "IndexNow"];
   items.forEach((item, index) => {
     const iy = top + 60 + index * 11;
     if (index === 0) doc.roundedRect(M + 4, iy - 2, sideW - 8, 9, 2).fillAndStroke(C.white, C.line);
-    doc.fillColor(index === 0 ? C.ink : C.muted).font("Helvetica").fontSize(5.6).text(item, M + 8, iy, { width: sideW - 16 });
+    doc.fillColor(index === 0 ? C.ink : C.muted).font("Inter").fontSize(5.6).text(item, M + 8, iy, { width: sideW - 16 });
   });
   doc.restore();
 
@@ -816,9 +787,9 @@ function consolePage(doc: Doc, input: PdfReportInput): void {
   kpis.forEach(([label, value, unit], index) => {
     const kx = mainX + index * kpiW;
     if (index > 0) doc.strokeColor(C.line).lineWidth(0.5).moveTo(kx, top + 30).lineTo(kx, top + 64).stroke();
-    doc.fillColor(C.muted).font("Helvetica").fontSize(5.4).text(label, kx + 6, top + 35, { width: kpiW - 10 });
-    doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(11).text(value, kx + 6, top + 43, { width: kpiW - 10, continued: true });
-    doc.fillColor(C.muted).font("Helvetica").fontSize(5.5).text(unit, { continued: false });
+    doc.fillColor(C.muted).font("Inter").fontSize(5.4).text(label, kx + 6, top + 35, { width: kpiW - 10 });
+    doc.fillColor(C.ink).font("Inter-Bold").fontSize(11).text(value, kx + 6, top + 43, { width: kpiW - 10, continued: true });
+    doc.fillColor(C.muted).font("Inter").fontSize(5.5).text(unit, { continued: false });
   });
   doc.restore();
 
@@ -828,7 +799,7 @@ function consolePage(doc: Doc, input: PdfReportInput): void {
   const chartY = top + 72;
   doc.save();
   doc.roundedRect(mainX, chartY, chartW, chartH, 4).lineWidth(0.6).strokeColor(C.line).stroke();
-  doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(5.8).text("Score trajectory", mainX + 6, chartY + 6, { width: chartW - 12 });
+  doc.fillColor(C.ink).font("Inter-Bold").fontSize(5.8).text("Score trajectory", mainX + 6, chartY + 6, { width: chartW - 12 });
 
   const series: number[] = [];
   let running = audit.score;
@@ -856,7 +827,7 @@ function consolePage(doc: Doc, input: PdfReportInput): void {
   const rankW = mainW - chartW - 8;
   doc.save();
   doc.roundedRect(rankX, chartY, rankW, chartH, 4).lineWidth(0.6).strokeColor(C.line).stroke();
-  doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(5.8).text("Engine readiness", rankX + 6, chartY + 6, { width: rankW - 12 });
+  doc.fillColor(C.ink).font("Inter-Bold").fontSize(5.8).text("Engine readiness", rankX + 6, chartY + 6, { width: rankW - 12 });
   const engines: [string, number][] = [
     ["Google AIO", 100],
     ["ChatGPT", 100],
@@ -867,14 +838,14 @@ function consolePage(doc: Doc, input: PdfReportInput): void {
   engines.forEach(([name, score], index) => {
     const ry = chartY + 18 + index * 12;
     doc.fillColor(score === 100 ? C.green : C.ink).circle(rankX + 8, ry + 2, 1.6).fill();
-    doc.fillColor(C.ink2).font("Helvetica").fontSize(5.4).text(name, rankX + 13, ry - 2, { width: rankW - 40 });
-    doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(5.4).text(String(score), rankX + rankW - 22, ry - 2, { width: 14, align: "right" });
+    doc.fillColor(C.ink2).font("Inter").fontSize(5.4).text(name, rankX + 13, ry - 2, { width: rankW - 40 });
+    doc.fillColor(C.ink).font("Inter-Bold").fontSize(5.4).text(String(score), rankX + rankW - 22, ry - 2, { width: 14, align: "right" });
   });
   doc.restore();
 
   // Strip
   doc.save();
-  doc.fillColor(C.muted).font("Helvetica").fontSize(5.4).text("Where the points are — 8 categories", mainX, chartY + chartH + 8, { width: mainW });
+  doc.fillColor(C.muted).font("Inter").fontSize(5.4).text("Where the points are — 8 categories", mainX, chartY + chartH + 8, { width: mainW });
   doc.restore();
 
   y = top + h + 18;
@@ -887,14 +858,14 @@ function consolePage(doc: Doc, input: PdfReportInput): void {
     ["The strip and the tabs", "The strip ranks the eight GEO categories so you fix the cheapest first. The tabs carry the same data at full size: Search for demand, IndexNow for speed, Tracking for whether the numbers can be trusted."],
   ];
   for (const [title, body] of blocks) {
-    doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(8.5).text(title, M, y, { width: 96 });
-    doc.fillColor(C.muted).font("Helvetica").fontSize(7.8).text(safe(body), M + 104, y, { width: CONTENT - 108, lineGap: 1.4 });
+    doc.fillColor(C.ink).font("Inter-Bold").fontSize(8.5).text(title, M, y, { width: 96 });
+    doc.fillColor(C.muted).font("Inter").fontSize(7.8).text(safe(body), M + 104, y, { width: CONTENT - 108, lineGap: 1.4 });
     y += Math.max(20, doc.heightOfString(safe(body), { width: CONTENT - 108, lineGap: 1.4 }) + 10);
   }
 
   y += 14;
   card(doc, M, y, CONTENT, 92, C.bg, C.line);
-  doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(8.5).text("Where to start", M + 14, y + 12);
+  doc.fillColor(C.ink).font("Inter-Bold").fontSize(8.5).text("Where to start", M + 14, y + 12);
   const start = [
     ["Overview", "the four numbers and the plan order — this is the page a client reads."],
     ["GEO", "the eight categories, with the exact check behind every point."],
@@ -902,11 +873,11 @@ function consolePage(doc: Doc, input: PdfReportInput): void {
   ];
   let sy = y + 26;
   for (const [name, meaning] of start) {
-    doc.fillColor(C.brand).font("Helvetica-Bold").fontSize(7.6).text(name, M + 14, sy, { width: 120 });
-    doc.fillColor(C.muted).font("Helvetica").fontSize(7.8).text(safe(meaning), M + 138, sy, { width: CONTENT - 152, lineGap: 1.3 });
+    doc.fillColor(C.brand).font("Inter-Bold").fontSize(7.6).text(name, M + 14, sy, { width: 120 });
+    doc.fillColor(C.muted).font("Inter").fontSize(7.8).text(safe(meaning), M + 138, sy, { width: CONTENT - 152, lineGap: 1.3 });
     sy += 19;
   }
-  doc.fillColor(C.muted).font("Helvetica").fontSize(7.2).text(
+  doc.fillColor(C.muted).font("Inter").fontSize(7.2).text(
     "The console reads the same payload as the analysis_board MCP tool and the CLI: one audit, three surfaces, no second scoring engine.",
     M + 14,
     y + 74,
@@ -957,24 +928,24 @@ function marketingPage(doc: Doc, input: PdfReportInput): void {
   for (const play of plays) {
     const boxH = 128;
     card(doc, M, y, CONTENT, boxH);
-    doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(10).text(play.title, M + 14, y + 12, { width: CONTENT - 150 });
+    doc.fillColor(C.ink).font("Inter-Bold").fontSize(10).text(play.title, M + 14, y + 12, { width: CONTENT - 150 });
     // Right-anchor the chip on its measured width: a long label must not leave the card.
-    doc.font("Helvetica-Bold").fontSize(7.5);
+    doc.font("Inter-Bold").fontSize(7.5);
     const label = play.points.toUpperCase();
     const chipWidth = doc.widthOfString(label) + label.length * 0.6 + 14;
     chip(doc, play.points, M + CONTENT - 14 - chipWidth, y + 12, C.brand);
-    doc.fillColor(C.muted).font("Helvetica").fontSize(8).text(safe(play.state), M + 14, y + 30, { width: CONTENT - 28, lineGap: 1.5 });
-    doc.fillColor(C.ink2).font("Helvetica-Bold").fontSize(7.6).text("DO", M + 14, y + 68, { width: 24 });
-    doc.fillColor(C.ink2).font("Helvetica").fontSize(7.8).text(safe(play.do), M + 40, y + 68, { width: CONTENT - 54, lineGap: 1.4 });
-    doc.fillColor(C.ink2).font("Helvetica-Bold").fontSize(7.6).text("WATCH", M + 14, y + 98, { width: 34 });
-    doc.fillColor(C.muted).font("Helvetica").fontSize(7.8).text(safe(play.measure), M + 50, y + 98, { width: CONTENT - 64, lineGap: 1.4 });
+    doc.fillColor(C.muted).font("Inter").fontSize(8).text(safe(play.state), M + 14, y + 30, { width: CONTENT - 28, lineGap: 1.5 });
+    doc.fillColor(C.ink2).font("Inter-Bold").fontSize(7.6).text("DO", M + 14, y + 68, { width: 24 });
+    doc.fillColor(C.ink2).font("Inter").fontSize(7.8).text(safe(play.do), M + 40, y + 68, { width: CONTENT - 54, lineGap: 1.4 });
+    doc.fillColor(C.ink2).font("Inter-Bold").fontSize(7.6).text("WATCH", M + 14, y + 98, { width: 34 });
+    doc.fillColor(C.muted).font("Inter").fontSize(7.8).text(safe(play.measure), M + 50, y + 98, { width: CONTENT - 64, lineGap: 1.4 });
     y += boxH + 12;
   }
 
   y += 2;
   card(doc, M, y, CONTENT, 56, C.bg, C.line);
-  doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(8.5).text("The proof is the same audit, re-run", M + 14, y + 12);
-  doc.fillColor(C.muted).font("Helvetica").fontSize(8).text(
+  doc.fillColor(C.ink).font("Inter-Bold").fontSize(8.5).text("The proof is the same audit, re-run", M + 14, y + 12);
+  doc.fillColor(C.muted).font("Inter").fontSize(8).text(
     "In 30 days, run geo-audit on the same URL. The category vector moves or it does not — that is the whole report card. Nothing here needs a dashboard to be believed.",
     M + 14,
     y + 26,
@@ -1007,6 +978,7 @@ export async function writeGeoReportPdf(input: PdfReportInput): Promise<PdfRepor
   });
   doc.pipe(stream);
 
+  registerReportFonts(doc);
   cover(doc, input, generatedAt);
   dashboardPage(doc, input);
   consolePage(doc, input);
@@ -1018,6 +990,7 @@ export async function writeGeoReportPdf(input: PdfReportInput): Promise<PdfRepor
   actionsPage(doc, input);
   marketingPage(doc, input);
   closingPage(doc, input);
+  drawChannelGantt(doc, geoPlanActions(input.audit.recommendations), "en");
 
   const range = doc.bufferedPageRange();
   const total = range.count;

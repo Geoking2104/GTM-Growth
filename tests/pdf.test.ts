@@ -90,8 +90,8 @@ describe("PDF report", () => {
     });
 
     // cover, dashboard, console guide, summary, categories, platforms, entity graph,
-    // citability, plan, marketing plays, limits
-    expect(result.pages).toBe(11);
+    // citability, plan, marketing plays, limits, channel Gantt
+    expect(result.pages).toBe(12);
     expect(result.bytes).toBeGreaterThan(8000);
     const bytes = fs.readFileSync(out);
     expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");

@@ -31,6 +31,7 @@ RUN apk add --no-cache libstdc++ \
 
 COPY --from=builder /app/dist ./dist
 COPY assets/logo-128.png ./assets/logo-128.png
+COPY assets/inter ./assets/inter
 COPY site/console/customer-journey-model.js ./site/console/customer-journey-model.js
 
 # Create directory for secrets (optional volume)
