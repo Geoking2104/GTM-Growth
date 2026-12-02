@@ -4,6 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseHTML } from "linkedom";
+import { visibilityGuides } from "./visibility-guides.mjs";
+import { planMarkup } from "./plan-markup.mjs";
 import { visualHomeMarkup } from "./visual-home-markup.mjs";
 import { crmMarkup } from "./crm-markup.mjs";
 import { journeyMarkup } from "./journey-markup.mjs";
@@ -40,7 +42,28 @@ for (const locale of ["en", "fr"]) {
   const canonical = `https://gtm.kayroslab.com/${locale === "fr" ? "fr/" : ""}`;
   const guides = guideContent(locale);
   const guideLinks = ['marketing', 'technical'].map(track => `<a href="${guidePath(locale, track)}">${escape(guides[track].label)}</a>`).join('');
-  const config = { ...assets, ...visualHomeMarkup(locale), reading_tracks: readingTracks(locale), guide_links: guideLinks, crm_global: crmMarkup(locale), ...journeyMarkup(locale), locale, canonical, privacy: locale === "fr" ? "/fr/confidentialite.html" : "/privacy.html", active_en: locale === "en" ? 'aria-current="page"' : "", active_fr: locale === "fr" ? 'aria-current="page"' : "", about_url: aboutPath(locale), about_label: aboutLabel(locale) };
+  const plan = planMarkup(locale);
+  const articles = visibilityGuides(locale);
+  plan.articles = articles.map(g => `<p><a href="${g.path}">${escape(g.title)}</a></p>`).join("");
+  for (const article of articles) {
+    const target = path.join(root, "site", article.path, "index.html");
+    if (check) {
+      if (fs.readFileSync(target,"utf8") !== article.html) throw new Error("Stale guide " + target);
+    } else {
+      fs.mkdirSync(path.dirname(target),{recursive:true});
+      fs.writeFileSync(target,article.html);
+    }
+  }
+  if (locale === "en") {
+    const target = path.join(root, "site/reports/opendpe.html");
+    const source = fs.readFileSync(target, "utf8");
+    const slot = /<!-- PLAN START -->[\s\S]*?<!-- PLAN END -->/;
+    if (!slot.test(source)) throw new Error("Missing archived action plan");
+    const updated = source.replace(slot, () => "<!-- PLAN START -->" + plan.example_plan + "<!-- PLAN END -->");
+    if (check && updated !== source) throw new Error("Stale archived plan");
+    if (!check) fs.writeFileSync(target, updated);
+  }
+  const config = { ...plan, ...assets, ...visualHomeMarkup(locale), reading_tracks: readingTracks(locale), guide_links: guideLinks, crm_global: crmMarkup(locale), ...journeyMarkup(locale), locale, canonical, privacy: locale === "fr" ? "/fr/confidentialite.html" : "/privacy.html", active_en: locale === "en" ? 'aria-current="page"' : "", active_fr: locale === "fr" ? 'aria-current="page"' : "", about_url: aboutPath(locale), about_label: aboutLabel(locale) };
   let html = template.replace(/\{\{(\w+)\}\}/g, (_, key) => {
     if (key in copy) return escape(copy[key]);
     if (key in config) return config[key];

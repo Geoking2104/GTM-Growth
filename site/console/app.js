@@ -318,7 +318,8 @@ const SECTIONS = {
     { id: "crm", icon: "crm", build: () => custom("crm", [['timeline','Contacts et timeline','Contacts and timeline'],['connections','Connexions et accès','Connections and access']].map(([id,fr,en])=>({id,label:LANG==='fr'?fr:en,needsDomain:false,async:async()=>renderCrm({api,me:state.me,tab:id})}))) },
     { id: "social", icon: "social", build: () => custom("social", [['campaigns','Campagnes','Campaigns'],['posts','Contenus','Content'],['calendar','Calendrier','Calendar'],['approvals','Validations','Approvals'],['analytics','Résultats','Results'],['creators','Créateurs et contacts','Creators and outreach'],['connections','Comptes','Accounts'],['runs','Traitements','Runs']].map(([id,fr,en])=>({id,label:LANG==='fr'?fr:en,needsDomain:false,async:async()=>renderSocial({api,me:state.me,tab:id})}))) },
     { id: "apply_mode", icon: "fixes", build: () => custom("apply_mode", [
-      { id: "preview", label: LANG === "fr" ? "Correctifs GEO" : "GEO fixes", needsDomain: false, async: async () => renderApplyMode({ api, me: state.me, url: state.url }) }]) },
+      { id: "preview", label: LANG === "fr" ? "Correctifs GEO" : "GEO fixes", needsDomain: false, async: async () => renderApplyMode({ api, me: state.me, url: state.url }) },
+      { id: "plan", label: LANG === "fr" ? "Plan et suivi" : "Action plan", needsDomain: false, async: async () => (await import("./page-plan.js")).renderPagePlan({ api, me: state.me, url: state.url }) }]) },
     { id: "search", icon: "search", build: fromTool("search") },
     { id: "keywords", icon: "keywords", build: () => { const base = fromTool("keywords")(); base.tabs.push({ id: "tracked", label: LANG === "fr" ? "Requêtes suivies" : "Tracked queries", needsDomain: false, async: async () => renderTrackedQueries({ state, api, scope, saveSettings }) }); return base; } },
     { id: "tracking", icon: "tracking", build: () => custom("tracking", [

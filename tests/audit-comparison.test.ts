@@ -58,11 +58,25 @@ describe("Public audit snapshot comparison", () => {
     expect(comparison.status).toBe("compared");
     if (comparison.status !== "compared") return;
     const previousIds = new Set(before.report360.actions.map(a => a.id)), currentIds = new Set(after.report360.actions.map(a => a.id));
-    expect(comparison.actions.resolved.length).toBeGreaterThan(0);
+    expect(comparison.actions.resolved).toEqual([]);
+    const next = { ...before, report360: { ...before.report360, observedAt: new Date(Date.parse(after.report360.observedAt) + 1000).toISOString() } };
+    const improved = compareAuditSnapshots(after, next);
+    expect(compareAuditSnapshots(after, { ...next, report360: { ...next.report360, observedAt: after.report360.observedAt } })).toMatchObject({ actions: { resolved: [] } });
+    expect(improved.status === "compared" && improved.actions.resolved.length).toBeGreaterThan(0);
     expect(comparison.actions.new.length).toBeGreaterThan(0);
     expect(comparison.actions.resolved.every(id => !currentIds.has(id))).toBe(true);
     expect(comparison.actions.new.every(id => currentIds.has(id) && !previousIds.has(id))).toBe(true);
     expect(comparison.actions.unchanged).toBe(after.report360.actions.filter(a => previousIds.has(a.id)).length);
-    expect(comparison.actions.resolved.length + comparison.actions.new.length + comparison.actions.unchanged).toBe(new Set([...previousIds, ...currentIds]).size);
+    expect(comparison.actions.resolved.length + comparison.actions.new.length + comparison.actions.unconfirmed.length + comparison.actions.unchanged).toBe(new Set([...previousIds, ...currentIds]).size);
+  });
+
+  it("does not resolve truncated, unavailable or incomparable evidence", async () => {
+    const before = await snapshot(poor);
+    const current = structuredClone(before);
+    current.report360.actions = [];
+    const missing = compareAuditSnapshots(before, current);
+    expect(missing).toMatchObject({ actions: { resolved: [], unconfirmed: before.report360.actions.map(a => a.id) } });
+    current.geoV2.gridVersion += "-next";
+    expect(compareAuditSnapshots(before, current)).toMatchObject({ status: "not_comparable", reason: "grid_mismatch" });
   });
 });

@@ -112,6 +112,8 @@
 <meta property="article:published_time" content="2026-11-02">
 <meta name="author" content="Geoffroy de La Tournelle"><link rel="alternate" type="application/rss+xml" title="GTM Growth — guides and reports" href="/feed.xml">
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Report","@id":"https://gtm.kayroslab.com/reports/opendpe.html#report","headline":"Sample GEO report — opendpe.net (71/100) · GTM Growth","name":"Sample GEO report — opendpe.net (71/100) · GTM Growth","description":"A full, real GEO audit of www.opendpe.net: 71/100, category breakdown, platform readiness for five AI engines, critical findings and the prioritized fix plan with projected score.","url":"https://gtm.kayroslab.com/reports/opendpe.html","inLanguage":"en","datePublished":"2026-11-02","dateModified":"2026-11-02","author":{"@id":"https://gtm.kayroslab.com/#founder"},"publisher":{"@id":"https://gtm.kayroslab.com/#organization"},"about":{"@type":"WebSite","name":"OpenDPE"},"isPartOf":{"@type":"WebSite","@id":"https://gtm.kayroslab.com/#website","name":"GTM Growth","url":"https://gtm.kayroslab.com/"}},{"@type":"Organization","@id":"https://gtm.kayroslab.com/#organization","name":"KayrosLab","alternateName":"KayrosLab SASU (in formation)","url":"https://www.kayroslab.com/","logo":"https://gtm.kayroslab.com/fr/assets/logo-rocket.png","email":"contact@kayroslab.com","address":{"@type":"PostalAddress","streetAddress":"36, rue de l’Abbé Groult","postalCode":"75015","addressLocality":"Paris","addressCountry":"FR"},"contactPoint":{"@type":"ContactPoint","contactType":"customer support","email":"contact@kayroslab.com","availableLanguage":["en","fr"]},"founder":{"@id":"https://gtm.kayroslab.com/#founder"},"sameAs":["https://www.kayroslab.com/","https://github.com/Geoking2104/GTM-Growth","https://forum.gtmgrowth.kayroslab.com/"]},{"@type":"Person","@id":"https://gtm.kayroslab.com/#founder","name":"Geoffroy de La Tournelle","jobTitle":"Founder, publication director","worksFor":{"@id":"https://gtm.kayroslab.com/#organization"},"sameAs":["https://github.com/Geoking2104","https://www.linkedin.com/in/gdelatournelle/","https://x.com/gdelatournelle"]}]}</script>
+<link rel="stylesheet" href="/plan.css">
+<script type="module" src="/example-plan.js"></script>
 </head>
 <body>
 <header class="site-header">
@@ -140,7 +142,7 @@
       <div>
         <h1>opendpe.net — GEO audit</h1>
         <p class="report-url">https://www.opendpe.net</p>
-        <p class="report-meta">Snapshot 2 November 2026 · engine v0.22.0 · 8 categories, 100 points · page audited in French, report in English</p>
+        <p class="report-meta">GEO v1 archive · 2 November 2026 · engine v0.22.0 · 8 categories, 100 points · page audited in French, report in English</p>
       </div>
       <div class="report-score">
         <div class="score" id="score" style="--score:71" aria-label="GEO score 71 out of 100">
@@ -548,26 +550,124 @@
         </div>
       </section>
 
-      <section class="panel" data-card-art="apply_mode">
-        <h2>Action plan</h2>
-        <p class="sub">Ordered by the server's own logic: priority bucket, then recoverable points. Points are exact — they are the difference between what a check awards today and its maximum.</p>
-        <table class="report">
-          <thead><tr><th>#</th><th>Priority</th><th>Check</th><th class="num">+Points</th><th>Action</th></tr></thead>
-          <tbody>
-            <tr><td>1</td><td>high</td><td><code>robots.citation_bots</code></td><td class="num">3</td><td>Explicit Allow rules for the five citation bots.</td></tr>
-            <tr><td>2</td><td>medium</td><td><code>schema.article</code></td><td class="num">3</td><td>Add Article markup with author and dates.</td></tr>
-            <tr><td>3</td><td>medium</td><td><code>brand.kg_readiness</code></td><td class="num">3</td><td>Add <code>sameAs</code> to Wikipedia, Wikidata, LinkedIn, Crunchbase.</td></tr>
-            <tr><td>4</td><td>medium</td><td><code>llms.depth</code></td><td class="num">2</td><td>Expand llms.txt past 1,000 words with real sections.</td></tr>
-            <tr><td>5</td><td>medium</td><td><code>llms.depth_high</code></td><td class="num">2</td><td>Ship <code>/llms-full.txt</code> for the 5,000-word tier.</td></tr>
-            <tr><td>6</td><td>medium</td><td><code>llms.full</code></td><td class="num">2</td><td>Link the full reference from llms.txt.</td></tr>
-            <tr><td>7</td><td>medium</td><td><code>brand.name_coherence</code></td><td class="num">2</td><td>One brand name in title, og:title, H1 and schema.</td></tr>
-            <tr><td>8</td><td>medium</td><td><code>brand.desc_coherence</code></td><td class="num">1</td><td>Reuse the meta description as the schema description.</td></tr>
-            <tr><td>9</td><td>medium</td><td><code>brand.about_link</code></td><td class="num">1</td><td>Link a visible about/company page.</td></tr>
-            <tr><td>10</td><td>low</td><td><code>signals.rss</code></td><td class="num">2</td><td>Link an RSS/Atom feed in the head.</td></tr>
-          </tbody>
-        </table>
-        <p class="note" style="margin-top:.9rem">Top six fixes → <strong>86/100</strong>. Every failing check → <strong>100/100</strong> (29 points, capped). Scores are deterministic: re-running the same snapshot reproduces them exactly.</p>
-      </section>
+      <!-- PLAN START --><section class="example-plan" id="example-plan" data-example-plan="https://www.opendpe.net/ · GEO v1 · 2026-11-02T09:13:03.105Z">
+   <h2>Action plan · OpenDPE</h2>
+   <p>OpenDPE · GEO v1 · 2 November 2026 · https://www.opendpe.net/ · 41 checks</p>
+   <p><b>71/100 · +29 potential points</b> · Projected after 6 fixes <b>86/100</b> · after 16 <b>100/100</b></p>
+   <p>Ranked by priority then points. The proposed schedule starts at kickoff. Verify outcomes with a new audit.</p>
+   <ol><li data-check="robots.citation_bots" data-priority="high" data-type="Technical" data-channel="geo" data-status="partial">
+    <div><b>1. Clarify AI crawler access</b><small>robots.citation_bots · <span class="channel">GEO</span> · <span class="type">Technical</span> · <span class="priority">high</span> · <span class="status">Partial</span></small></div>
+    <strong>+3</strong><span class="plan-weeks"><span class="planned">W1 ●</span><span class="planned">W2 ●</span><span>W3</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (10/13) · <span lang="en">Citation bots are allowed only through the wildcard group — an explicit rule is safer</span></p>
+    <p>Add explicit User-agent rules for OAI-SearchBot, Claude-SearchBot, PerplexityBot, Googlebot, Applebot instead of relying on &quot;*&quot;.</p><p>Suggested lead · Technical team / Review · Site owner</p>
+    </details></li>
+<li data-check="schema.article" data-priority="medium" data-type="Entity" data-channel="geo" data-status="fail">
+    <div><b>2. Mark up editorial content</b><small>schema.article · <span class="channel">GEO</span> · <span class="type">Entity</span> · <span class="priority">medium</span> · <span class="status">To fix</span></small></div>
+    <strong>+3</strong><span class="plan-weeks"><span>W1</span><span class="planned">W2 ●</span><span class="planned">W3 ●</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/3) · <span lang="en">No Article/BlogPosting schema</span></p>
+    <p>Add Article or BlogPosting schema (headline, author, datePublished, dateModified) to editorial pages.</p><p>Suggested lead · Technical team / Review · Site owner</p>
+    </details></li>
+<li data-check="brand.kg_readiness" data-priority="medium" data-type="Entity" data-channel="geo" data-status="fail">
+    <div><b>3. Link official brand identities</b><small>brand.kg_readiness · <span class="channel">GEO</span> · <span class="type">Entity</span> · <span class="priority">medium</span> · <span class="status">To fix</span></small></div>
+    <strong>+3</strong><span class="plan-weeks"><span>W1</span><span class="planned">W2 ●</span><span class="planned">W3 ●</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/3) · <span lang="en">0/4 pillars linked</span></p>
+    <p>Add sameAs URLs to Wikipedia, Wikidata, LinkedIn and Crunchbase in Organization schema.</p><p>Suggested lead · Brand team / Review · Site owner</p>
+    </details></li>
+<li data-check="llms.depth" data-priority="medium" data-type="Content" data-channel="geo" data-status="fail">
+    <div><b>4. Enrich llms.txt context</b><small>llms.depth · <span class="channel">GEO</span> · <span class="type">Content</span> · <span class="priority">medium</span> · <span class="status">To fix</span></small></div>
+    <strong>+2</strong><span class="plan-weeks"><span>W1</span><span class="planned">W2 ●</span><span class="planned">W3 ●</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/2) · <span lang="en">818 words</span></p>
+    <p>Expand llms.txt with product, documentation and company sections — thin files carry little signal.</p><p>Suggested lead · Content team / Review · Site owner</p>
+    </details></li>
+<li data-check="llms.depth_high" data-priority="medium" data-type="Content" data-channel="geo" data-status="fail">
+    <div><b>5. Expand the AI reference</b><small>llms.depth_high · <span class="channel">GEO</span> · <span class="type">Content</span> · <span class="priority">medium</span> · <span class="status">To fix</span></small></div>
+    <strong>+2</strong><span class="plan-weeks"><span>W1</span><span class="planned">W2 ●</span><span class="planned">W3 ●</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/2) · <span lang="en">818 words</span></p>
+    <p>For a full reference, ship /llms-full.txt and link it from llms.txt.</p><p>Suggested lead · Content team / Review · Site owner</p>
+    </details></li>
+<li data-check="llms.full" data-priority="medium" data-type="Content" data-channel="geo" data-status="fail">
+    <div><b>6. Add llms-full.txt</b><small>llms.full · <span class="channel">GEO</span> · <span class="type">Content</span> · <span class="priority">medium</span> · <span class="status">To fix</span></small></div>
+    <strong>+2</strong><span class="plan-weeks"><span>W1</span><span class="planned">W2 ●</span><span class="planned">W3 ●</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/2) · <span lang="en">No /llms-full.txt</span></p>
+    <p>Publish /llms-full.txt with the expanded corpus and link it from llms.txt.</p><p>Suggested lead · Content team / Review · Site owner</p>
+    </details></li>
+<li data-check="brand.name_coherence" data-priority="medium" data-type="Entity" data-channel="geo" data-status="fail">
+    <div><b>7. Unify the brand name</b><small>brand.name_coherence · <span class="channel">GEO</span> · <span class="type">Entity</span> · <span class="priority">medium</span> · <span class="status">To fix</span></small></div>
+    <strong>+2</strong><span class="plan-weeks"><span>W1</span><span class="planned">W2 ●</span><span class="planned">W3 ●</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/2) · <span lang="en">Names found: Ne laissez plus le DPE faire décoter vos mandats · DPE d'un bien a vendre : le verifier avant le mandat · OpenDPE · OpenDPE — Simulateur DPE 3CL &amp; recherche ADEME</span></p>
+    <p>Use one brand name across &lt;title&gt;, og:title, H1 and Organization schema so the entity resolves cleanly.</p><p>Suggested lead · Brand team / Review · Site owner</p>
+    </details></li>
+<li data-check="brand.desc_coherence" data-priority="medium" data-type="Entity" data-channel="geo" data-status="fail">
+    <div><b>8. Align brand descriptions</b><small>brand.desc_coherence · <span class="channel">GEO</span> · <span class="type">Entity</span> · <span class="priority">medium</span> · <span class="status">To fix</span></small></div>
+    <strong>+1</strong><span class="plan-weeks"><span>W1</span><span class="planned">W2 ●</span><span class="planned">W3 ●</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/1) · <span lang="en">Schema and meta descriptions do not overlap</span></p>
+    <p>Reuse the same positioning sentence in Organization schema description and the meta description.</p><p>Suggested lead · Brand team / Review · Site owner</p>
+    </details></li>
+<li data-check="brand.about_link" data-priority="medium" data-type="Entity" data-channel="geo" data-status="fail">
+    <div><b>9. Make the company identifiable</b><small>brand.about_link · <span class="channel">GEO</span> · <span class="type">Entity</span> · <span class="priority">medium</span> · <span class="status">To fix</span></small></div>
+    <strong>+1</strong><span class="plan-weeks"><span>W1</span><span class="planned">W2 ●</span><span class="planned">W3 ●</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/1) · <span lang="en">No about/company link found</span></p>
+    <p>Link a visible /about or /company page from the homepage.</p><p>Suggested lead · Brand team / Review · Site owner</p>
+    </details></li>
+<li data-check="signals.rss" data-priority="low" data-type="Discovery" data-channel="seo" data-status="fail">
+    <div><b>10. Expose a content feed</b><small>signals.rss · <span class="channel">SEO</span> · <span class="type">Discovery</span> · <span class="priority">low</span> · <span class="status">To fix</span></small></div>
+    <strong>+2</strong><span class="plan-weeks"><span>W1</span><span>W2</span><span class="planned">W3 ●</span><span class="planned">W4 ●</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/2) · <span lang="en">No feed link in &lt;head&gt;</span></p>
+    <p>Add &lt;link rel=&quot;alternate&quot; type=&quot;application/rss+xml&quot; href=&quot;/feed.xml&quot;&gt; so agents can discover new pages.</p><p>Suggested lead · SEO team / Review · Site owner</p>
+    </details></li>
+<li data-check="ai_discovery.well_known" data-priority="low" data-type="Discovery" data-channel="ai" data-status="fail">
+    <div><b>11. Add an AI discovery entry</b><small>ai_discovery.well_known · <span class="channel">AI</span> · <span class="type">Discovery</span> · <span class="priority">low</span> · <span class="status">To fix</span></small></div>
+    <strong>+2</strong><span class="plan-weeks"><span>W1</span><span>W2</span><span class="planned">W3 ●</span><span class="planned">W4 ●</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/2) · <span lang="en">HTTP 404</span></p>
+    <p>Publish /.well-known/ai.txt describing crawler permissions and key resources.</p><p>Suggested lead · Technical team / Review · Marketing lead</p>
+    </details></li>
+<li data-check="ai_discovery.summary" data-priority="low" data-type="Discovery" data-channel="ai" data-status="fail">
+    <div><b>12. Write a machine-readable summary</b><small>ai_discovery.summary · <span class="channel">AI</span> · <span class="type">Discovery</span> · <span class="priority">low</span> · <span class="status">To fix</span></small></div>
+    <strong>+2</strong><span class="plan-weeks"><span>W1</span><span>W2</span><span class="planned">W3 ●</span><span class="planned">W4 ●</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/2) · <span lang="en">HTTP 404</span></p>
+    <p>Publish /ai/summary.json with {&quot;name&quot;: &quot;...&quot;, &quot;description&quot;: &quot;...&quot;} (description ≥ 20 chars).</p><p>Suggested lead · Technical team / Review · Marketing lead</p>
+    </details></li>
+<li data-check="content.links" data-priority="low" data-type="Citability" data-channel="geo" data-status="fail">
+    <div><b>13. Cite reliable sources</b><small>content.links · <span class="channel">GEO</span> · <span class="type">Citability</span> · <span class="priority">low</span> · <span class="status">To fix</span></small></div>
+    <strong>+1</strong><span class="plan-weeks"><span>W1</span><span>W2</span><span class="planned">W3 ●</span><span class="planned">W4 ●</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/1) · <span lang="en">0 external link(s)</span></p>
+    <p>Cite authoritative external sources — it raises perceived credibility.</p><p>Suggested lead · Content team / Review · Site owner</p>
+    </details></li>
+<li data-check="signals.freshness" data-priority="low" data-type="Citability" data-channel="seo" data-status="fail">
+    <div><b>14. Signal content freshness</b><small>signals.freshness · <span class="channel">SEO</span> · <span class="type">Citability</span> · <span class="priority">low</span> · <span class="status">To fix</span></small></div>
+    <strong>+1</strong><span class="plan-weeks"><span>W1</span><span>W2</span><span class="planned">W3 ●</span><span class="planned">W4 ●</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/1) · <span lang="en">No dateModified, datePublished or article:modified_time</span></p>
+    <p>Publish dateModified in Article/WebPage schema — AI search favors recently updated content.</p><p>Suggested lead · SEO team / Review · Site owner</p>
+    </details></li>
+<li data-check="ai_discovery.faq" data-priority="low" data-type="Discovery" data-channel="ai" data-status="fail">
+    <div><b>15. Structure AI answers</b><small>ai_discovery.faq · <span class="channel">AI</span> · <span class="type">Discovery</span> · <span class="priority">low</span> · <span class="status">To fix</span></small></div>
+    <strong>+1</strong><span class="plan-weeks"><span>W1</span><span>W2</span><span class="planned">W3 ●</span><span class="planned">W4 ●</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/1) · <span lang="en">HTTP 404</span></p>
+    <p>Publish /ai/faq.json with question/answer pairs an assistant can quote.</p><p>Suggested lead · Technical team / Review · Marketing lead</p>
+    </details></li>
+<li data-check="ai_discovery.service" data-priority="low" data-type="Discovery" data-channel="ai" data-status="fail">
+    <div><b>16. Describe services</b><small>ai_discovery.service · <span class="channel">AI</span> · <span class="type">Discovery</span> · <span class="priority">low</span> · <span class="status">To fix</span></small></div>
+    <strong>+1</strong><span class="plan-weeks"><span>W1</span><span>W2</span><span class="planned">W3 ●</span><span class="planned">W4 ●</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/1) · <span lang="en">HTTP 404</span></p>
+    <p>Publish /ai/service.json with {&quot;name&quot;: &quot;...&quot;, &quot;capabilities&quot;: [...]} for agent discovery.</p><p>Suggested lead · Technical team / Review · Marketing lead</p>
+    </details></li></ol><p>SMS · If SMS is selected, check opt-ins and approve the pilot message. CRM team / Privacy lead <span class="plan-weeks"><span>W1</span><span>W2</span><span class="planned">W3 ●</span><span class="planned">W4 ●</span></span></p>
+   <a href="/reports/opendpe.json">Original data</a> · <a href="/report/?sample=opendpe&amp;lang=en">PDF with verified email</a></section><!-- PLAN END -->
     </div>
 
     <aside>

@@ -1,3 +1,5 @@
+import { rankedActions, reviewers, smsOption } from "./action-plan.js";
+import { enhancePlan, planType, schedule } from "../plan-controls.js";
 import { GUIDES } from "./report-guides.js";
 /** Five-pillar public report. All target-originated text is inserted as textContent. */
 import { explainRecommendation, normalisePublicUrl } from "./public-read-model.js";
@@ -126,7 +128,7 @@ const V2_GUIDES = {
 
 const v2Title = geoCheckTitle;
 
-const PRIO = { critical: 0, high: 1, medium: 2, low: 3 };
+
 
 function el(tag, className = "", value) {
   const node = document.createElement(tag);
@@ -417,7 +419,7 @@ export function renderFreeReport360(report, language = "fr", { invitationId = nu
   if (preview) section.append(preview);
   const v2Grid = renderV2Grid(report, lang, copy);
   if (v2Grid) section.append(v2Grid);
-  const observed = report.actions.filter(a => a.kind === "observed_fix").sort((a, b) => (PRIO[a.priority] ?? 5) - (PRIO[b.priority] ?? 5));
+  const observed = rankedActions(report.actions.filter(a => a.kind === "observed_fix"));
   const highlights = observed.length ? observed.slice(0, 3) : report.actions.slice(0, 3);
   const highlightBox = el("div", "report360-highlights");
   highlightBox.append(el("h3", "", copy.top));
@@ -425,22 +427,7 @@ export function renderFreeReport360(report, language = "fr", { invitationId = nu
   for (const a of highlights) { const info = guide(a, lang); if (info) highlightList.append(el("li", "", `${labelFor(a.pillar, lang)} · ${info.title}`)); }
   highlightBox.append(highlightList); section.append(highlightBox);
 
-  const plan = el("section", "report360-plan"); plan.id = "c-report360-plan";
-  plan.append(el("p", "report360-eyebrow", copy.planEyebrow), el("h2", "", copy.planTitle), el("p", "report360-subtitle", copy.planIntro));
-  const controls = el("div", "report360-controls"); controls.setAttribute("role", "group"); controls.setAttribute("aria-label", copy.planTitle);
-  const cards = el("div", "report360-actions");
-  const sorted = report.actions.slice().sort((a, b) => (PRIO[a.priority] ?? 5) - (PRIO[b.priority] ?? 5));
-  for (const [index, action] of sorted.entries()) { const card = actionCard(action, lang, copy, index); if (card) cards.append(card); }
-  function filterBy(selected) {
-    for (const button of controls.children) button.setAttribute("aria-pressed", String(button.dataset.pillar === selected));
-    for (const card of cards.children) card.hidden = selected !== "all" && card.dataset.pillar !== selected;
-  }
-  for (const id of ["all", ...PILLARS.map(p => p.id)]) {
-    const button = el("button", "report360-filter", id === "all" ? copy.all : labelFor(id, lang));
-    button.type = "button"; button.dataset.pillar = id;
-    button.onclick = () => filterBy(id); controls.append(button);
-  }
-  filterBy("all"); plan.append(controls, cards); section.append(plan, renderConnections(lang, copy));
+  section.append(renderActionPlan(report, lang), renderConnections(lang, copy));
 
   const footer = el("footer", "report360-footer");
   const download = el("a", "report360-print", lang === "fr" ? "Télécharger le rapport PDF" : "Download the PDF report");
@@ -450,4 +437,130 @@ export function renderFreeReport360(report, language = "fr", { invitationId = nu
   footer.append(el("p", "report360-warning", copy.approve), el("p", "report360-method", `${copy.method} : ${report.method} · ${copy.disclaimer}`));
   section.append(footer);
   return section;
+}
+
+export function renderActionPlan(report, lang, onChoose) {
+  const copy = UI[lang],
+    fr = lang === "fr";
+  const plan = el("section", "report360-plan");
+  plan.id = "c-report360-plan";
+  plan.append(
+    el("p", "report360-eyebrow", copy.planEyebrow),
+    el("h2", "", copy.planTitle),
+    el("p", "report360-subtitle", copy.planIntro),
+  );
+  const controls = el("div", "report360-controls"),
+    cards = el("div", "report360-actions");
+  controls.setAttribute("role", "group");
+  controls.setAttribute("aria-label", copy.planTitle);
+  const sorted = rankedActions(report.actions);
+  const question = el("input");
+  question.type = "search";
+  question.maxLength = 400;
+  const ask = el(
+    "label",
+    "plan-question",
+    fr ? "Quelle correction cherchez-vous ?" : "Which fix are you looking for?",
+  );
+  question.placeholder = fr ? "Ex. Quels robots sont bloqués ?" : "E.g. Which crawlers are blocked?";
+  ask.append(question);
+  plan.append(
+    ask,
+    el(
+      "p",
+      "",
+      fr
+        ? "Recherche dans les constats et les consignes de cette page. Aucune requête IA."
+        : "Search this page’s findings and instructions. No AI requests.",
+    ),
+  );
+  plan.append(controls, cards);
+  for (const [index, action] of sorted.entries()) {
+    const card = actionCard(action, lang, copy, index);
+    if (!card) continue;
+    Object.assign(card.dataset, {
+      channel: action.pillar,
+      priority: copy[action.priority],
+      status: action.kind === "observed_fix" ? copy.observed : copy.conditional,
+      type: planType(action, lang),
+      action: action.id,
+    });
+    const review = el(
+      "p",
+      "",
+      (fr ? "Validation proposée · " : "Suggested reviewer · ") + reviewers[action.pillar][lang],
+    );
+    card.append(review, schedule(action, lang));
+    if (action.kind === "observed_fix") {
+      if (onChoose) {
+        const button = el("button", "plan-copy", fr ? "Suivre cette correction" : "Track this fix");
+        button.type = "button";
+        button.onclick = () => onChoose(action, question.value);
+        card.append(button);
+      } else {
+        const link = el("a", "report360-workspace", fr ? "Suivre dans la console" : "Track in workspace");
+        link.href = "/console/?lang=" + lang + "#apply_mode/plan";
+        link.onclick = () => {
+          try {
+            sessionStorage.setItem("gtm-plan-page", JSON.stringify({ url: report.sourceUrl, action: action.id }));
+          } catch {}
+        };
+        card.append(link);
+      }
+    }
+    cards.append(card);
+  }
+  const filter = enhancePlan(plan, [...cards.children], lang, false, question);
+  function filterBy(selected) {
+    for (const button of controls.children)
+      button.setAttribute("aria-pressed", String(button.dataset.pillar === selected));
+    filter(selected === "all" ? "" : selected);
+  }
+  for (const id of ["all", ...PILLARS.map((p) => p.id)]) {
+    const button = el("button", "report360-filter", id === "all" ? copy.all : labelFor(id, lang));
+    button.type = "button";
+    button.dataset.pillar = id;
+    button.onclick = () => filterBy(id);
+    controls.append(button);
+  }
+  filterBy("all");
+  const sms = smsOption(fr);
+  const note = el("p", "plan-sms", sms.title + " · " + sms.owner + " / " + reviewers.sms[lang] + " ");
+  note.append(schedule(sms, lang));
+  plan.append(note);
+  const sources = new Map();
+  for (const check of report.geoV2?.controls ?? []) {
+    const url = check.proof?.url;
+    if (!url || check.status !== "measured") continue;
+    const ids = sources.get(url) ?? [];
+    ids.push(check.controlId);
+    sources.set(url, ids);
+  }
+  if (sources.size) {
+    const details = el("details", "plan-sources");
+    details.append(
+      el("summary", "", (fr ? "Sources des contrôles GEO" : "GEO evidence sources") + " · " + sources.size),
+    );
+    details.append(
+      el(
+        "p",
+        "",
+        formatDate(report.observedAt, lang) +
+          " · " +
+          (fr
+            ? "Une ligne par URL de preuve. Les citations des moteurs se consultent dans les réponses IA datées."
+            : "One row per evidence URL. See dated AI answers for engine citations."),
+      ),
+    );
+    for (const [url, ids] of sources) {
+      const row = el("p", "", ids.join(", ") + " · ");
+      row.append(safeLink(url, url));
+      details.append(row);
+    }
+    const link = el("a", "", fr ? "Consulter les réponses IA" : "View AI answers");
+    link.href = "/console/?lang=" + lang + "#ai_visibility";
+    details.append(link);
+    plan.append(details);
+  }
+  return plan;
 }

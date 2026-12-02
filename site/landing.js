@@ -1,3 +1,4 @@
+import { renderActionPlan } from "./console/report360.js";
 /** Shared FR/EN landing behavior; locale changes copy, never the workflow. */
 import { auditUrlShape, normalizeTarget } from "./preview.js";
 import { dictFor } from "./i18n.js";
@@ -110,6 +111,7 @@ function renderInitialResult(url, report) {
 
 async function loadLiveRead(url, host, view, requestId) {
   try {
+    window.dispatchEvent?.(new window.Event("audit_started"));
     const payload = await requestPublicRead(url, { endpoint: "/api/free-read", onStatus: status => {
       if (requestId === generation) view.note.textContent = auditStatusText(status, language);
     } });
@@ -151,6 +153,13 @@ async function loadLiveRead(url, host, view, requestId) {
       item.append(evidence); list.append(item);
     }
     view.actions.append(list); view.actions.hidden = false;
+    if (payload.report360?.actions?.length) {
+      const full = element("details", "live-plan");
+      if (payload.geoV2?.status !== "failed") window.dispatchEvent?.(new window.Event("audit_completed"));
+      full.addEventListener("toggle", () => { if (full.open) window.dispatchEvent?.(new window.Event("live_plan_open")); });
+      full.append(element("summary", "", L("Ouvrir le plan complet", "Open the full plan") + " · " + payload.report360.actions.length), renderActionPlan(payload.report360, language));
+      view.actions.append(full);
+    }
     const invitation = renderReportInvitation(payload.report360, language, payload.auditJob);
     if (invitation) view.actions.after(invitation);
     renderSitemapMap(view.map, payload.sitemapMap, language);

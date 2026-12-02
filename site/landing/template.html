@@ -17,6 +17,8 @@
 <meta content="https://gtm.kayroslab.com" name="gg-api"><link href="{{styles_url}}" rel="stylesheet"><link href="{{sitemap_styles_url}}" rel="stylesheet"><link href="{{landing_styles_url}}" rel="stylesheet"><link href="{{reading_styles_url}}" rel="stylesheet"><link href="{{local_styles_url}}" rel="stylesheet"><link type="image/png" href="/fr/assets/logo-rocket.png?v=8d3870ff" rel="icon"><link rel="stylesheet" href="{{crm_styles_url}}">
 <link rel="stylesheet" href="{{visual_styles_url}}">
 <link rel="stylesheet" href="{{card_styles_url}}">
+<link rel="stylesheet" href="{{plan_style}}">
+<script type="module" src="{{plan_script}}"></script>
 </head>
 <body class="shared-landing growth-home"><a href="#main" class="skip-link">{{t002}}</a>
 
@@ -42,9 +44,11 @@
 <p class="lede hero-sub">{{t038}}</p>
 <form class="check-form" id="url-form" data-clarity-mask="true" novalidate><label for="url-input" class="journey-url-label">{{t041}}</label><input id="url-input" aria-describedby="form-msg" aria-label="{{t041}}" type="text" inputmode="url" placeholder="{{t042}}" autocomplete="url"><button class="btn" type="submit">{{t043}} <span aria-hidden="true">↗</span></button></form>
 <p class="form-msg" id="form-msg" data-clarity-mask="true" role="status" aria-live="polite"></p><p class="vh-free-note">{{t364}}</p>
-<a class="vh-text-link" href="#console">{{t044}} <span aria-hidden="true">↓</span></a>
-</div></div><span class="vh-hero-orbit" aria-hidden="true"></span></header>
+<a class="vh-text-link" href="#example-plan">{{plan_cta}} <span aria-hidden="true">↓</span></a>
+</div>{{example_hero}}</div><span class="vh-hero-orbit" aria-hidden="true"></span></header>
 <div class="wrap"><section id="read-result" data-clarity-mask="true" class="gg-free-result" aria-label="{{t049}}" aria-live="polite" hidden></section></div>
+<div class="wrap">{{plan_steps}}
+<details class="vh-disclosure"><summary>OpenDPE · {{plan_cta}}</summary>{{example_plan}}<p><a href="/reports/opendpe.html">{{example_link}}</a></p></details></div>
 {{visual_product}}
 {{visual_path}}
 {{visual_depth}}
@@ -81,6 +85,7 @@
     </div>
   </div>
 </div></section>
+<section class="wrap"><h2>{{agent_title}}</h2>{{agent_cards}}</section>
 <section class="block section section-alt" id="offres"><div class="wrap">
   <span class="kicker">{{t020}}</span>
   <h2 class="title">{{t275}}</h2>
@@ -98,7 +103,7 @@
       </ul>
       <a class="btn-primary btn" href="#url-form">{{t288}}</a>
     </div>
-    <div class="plan hot" data-card-art="billing">
+    <div class="plan hot" data-pilot="solo" data-card-art="billing">
       <div class="pl-name">{{t289}}</div>
       <span class="pl-flag">{{t394}}</span>
       <div class="pl-price">39&#160;€ <small>{{t290}}</small></div>
@@ -110,7 +115,7 @@
       </ul>
       <a class="btn-primary btn" href="#contact">{{t296}}</a>
     </div>
-    <div class="plan" data-card-art="overview">
+    <div class="plan" data-pilot="agency" data-card-art="overview">
       <div class="pl-name">{{t297}}</div>
       <span class="pl-flag">{{t395}}</span>
       <div class="pl-price">149&#160;€ <small>{{t290}}</small></div>
@@ -144,96 +149,7 @@
   <h2 class="title">{{t067}}</h2>
   <p class="lede">{{t068}} <b>{{t069}}</b> {{t070}}</p>
 
-  <figure class="journey-audit-image"><img loading="lazy" src="/assets/screens/geo-board-{{locale}}.svg" width="1400" height="880" alt="{{t047}}"><figcaption>{{t048}}</figcaption></figure><div class="audit-grid">
-    <!-- gauge panel -->
-    <div class="panel" data-card-art="geo">
-      <h4>{{t071}}</h4>
-      <div class="gauge-wrap">
-        <div class="gauge" role="img" aria-label="{{t072}}">
-          <svg width="220" height="220" viewBox="0 0 220 220">
-            <defs>
-              <lineargradient id="gfill" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#7c3aed" />
-                <stop offset="100%" stop-color="#ec4899" />
-              </lineargradient>
-            </defs>
-            <circle cx="110" cy="110" r="92" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="16" />
-            <circle cx="110" cy="110" r="92" fill="none" stroke="url(#gfill)" stroke-width="16" stroke-linecap="round" stroke-dasharray="408.4" stroke-dashoffset="118.4" />
-          </svg>
-          <div class="gauge-center">
-            <div class="gauge-n">71</div>
-            <div class="gauge-d">/ 100</div>
-          </div>
-        </div>
-        <p class="gauge-note">↑ <b>{{t073}}</b> {{t074}}<br>{{t075}}</p>
-      </div>
-    </div>
-
-    <!-- categories panel -->
-    <div class="panel" data-card-art="overview">
-      <h4>{{t076}}</h4>
-      <div class="cat-row"><span class="cat-name">{{t077}}</span><span class="cat-track"><span class="cat-fill" style="width:83%"></span></span><span class="cat-val">15/18</span></div>
-      <div class="cat-row"><span class="cat-name">{{t078}}</span><span class="cat-track"><span class="cat-fill" style="width:67%"></span></span><span class="cat-val">12/18</span></div>
-      <div class="cat-row"><span class="cat-name">{{t079}}</span><span class="cat-track"><span class="cat-fill" style="width:81%"></span></span><span class="cat-val">13/16</span></div>
-      <div class="cat-row"><span class="cat-name">{{t080}}</span><span class="cat-track"><span class="cat-fill" style="width:93%"></span></span><span class="cat-val">13/14</span></div>
-      <div class="cat-row"><span class="cat-name">{{t081}} &amp; {{t082}}</span><span class="cat-track"><span class="cat-fill low" style="width:30%"></span></span><span class="cat-val">3/10</span></div>
-      <div class="cat-row"><span class="cat-name">{{t083}}</span><span class="cat-track"><span class="cat-fill zero" style="width:2%"></span></span><span class="cat-val">0/6</span></div>
-      <div class="radar-wrap" style="margin-top:24px">
-        <svg width="240" height="200" viewBox="0 0 210 190" role="img" aria-label="{{t084}}">
-          <defs>
-            <lineargradient id="rfill" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#7c3aed" stop-opacity=".30" />
-              <stop offset="100%" stop-color="#ec4899" stop-opacity=".30" />
-            </lineargradient>
-            <lineargradient id="rstroke" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#7c3aed" />
-              <stop offset="100%" stop-color="#ec4899" />
-            </lineargradient>
-          </defs>
-          <!-- grid pentagon (r=75, c=105,95) -->
-          <polygon points="105,20 176.1,71.6 148.9,155.4 61.1,155.4 33.9,71.6" fill="none" stroke="rgba(255,255,255,.09)" />
-          <polygon points="105,45 148.5,76.6 131.9,127.7 78.1,127.7 61.5,76.6" fill="none" stroke="rgba(255,255,255,.09)" />
-          <polygon points="105,70 120.9,81.6 114.9,100 95.1,100 89.1,81.6" fill="none" stroke="rgba(255,255,255,.09)" />
-          <!-- data polygon: AIO 100, ChatGPT 100, Copilot 80, Perplexity 65, Gemini 60 -->
-          <polygon points="105,20 176.1,71.6 140,133.3 76.1,131.3 62.2,81.1" fill="url(#rfill)" stroke="url(#rstroke)" stroke-width="2" />
-          <!-- vertex dots -->
-          <circle cx="105" cy="20" r="3.5" fill="#a78bfa" />
-          <circle cx="176.1" cy="71.6" r="3.5" fill="#c084fc" />
-          <circle cx="140" cy="133.3" r="3.5" fill="#ec4899" />
-          <circle cx="76.1" cy="131.3" r="3.5" fill="#f472b6" />
-          <circle cx="62.2" cy="81.1" r="3.5" fill="#f9a8d4" />
-        </svg>
-        <div class="radar-legend">
-          <span><b>{{t085}}</b> 100</span><span><b>{{t086}}</b> 100</span><span><b>{{t087}}</b> 80</span><span><b>{{t029}}</b> 65</span><span><b>{{t088}}</b> 60</span>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- before / after -->
-  <div class="ba-grid">
-    <div class="panel" data-card-art="audit">
-      <h4>{{t089}}</h4>
-      <div class="ba-row"><span class="ba-name">{{t077}}</span><span class="ba-track"><span class="ba-before" style="width:2%"></span></span><span class="ba-val">0/18</span></div>
-      <div class="ba-row"><span class="ba-name">{{t078}}</span><span class="ba-track"><span class="ba-before" style="width:2%"></span></span><span class="ba-val">0/18</span></div>
-      <div class="ba-row"><span class="ba-name">{{t090}}</span><span class="ba-track"><span class="ba-before" style="width:2%"></span></span><span class="ba-val">0/16</span></div>
-      <div class="ba-row"><span class="ba-name">{{t080}}</span><span class="ba-track"><span class="ba-before" style="width:36%"></span></span><span class="ba-val">5/14</span></div>
-      <div class="ba-row"><span class="ba-name">{{t091}}</span><span class="ba-track"><span class="ba-before" style="width:17%"></span></span><span class="ba-val">2/12</span></div>
-      <div class="ba-row"><span class="ba-name">{{t081}}</span><span class="ba-track"><span class="ba-before" style="width:20%"></span></span><span class="ba-val">2/10</span></div>
-      <div class="ba-total"><span class="lab">{{t092}}</span><span class="nums">9 <span style="color:var(--faint)">/100</span></span></div>
-    </div>
-    <div class="panel" data-card-art="performance">
-      <h4>{{t093}}</h4>
-      <div class="ba-row"><span class="ba-name">{{t077}}</span><span class="ba-track"><span class="ba-after" style="width:100%"></span></span><span class="ba-val">18/18</span></div>
-      <div class="ba-row"><span class="ba-name">{{t078}}</span><span class="ba-track"><span class="ba-after" style="width:78%"></span></span><span class="ba-val">14/18</span></div>
-      <div class="ba-row"><span class="ba-name">{{t090}}</span><span class="ba-track"><span class="ba-after" style="width:100%"></span></span><span class="ba-val">16/16</span></div>
-      <div class="ba-row"><span class="ba-name">{{t080}}</span><span class="ba-track"><span class="ba-after" style="width:100%"></span></span><span class="ba-val">14/14</span></div>
-      <div class="ba-row"><span class="ba-name">{{t091}}</span><span class="ba-track"><span class="ba-after" style="width:100%"></span></span><span class="ba-val">12/12</span></div>
-      <div class="ba-row"><span class="ba-name">{{t081}}</span><span class="ba-track"><span class="ba-after" style="width:100%"></span></span><span class="ba-val">10/10</span></div>
-      <div class="ba-total"><span class="lab">{{t092}}</span><span class="nums">9 <span class="to">→ 96</span> <span style="color:var(--faint)">/100</span></span></div>
-    </div>
-  </div>
-  <p class="note-inline">{{t094}} <code style="font-family:ui-monospace,Consolas,monospace;font-size:11.5px">pnpm run build &amp;&amp; pnpm run demo:geo</code> {{t095}}</p>
+  <figure class="journey-audit-image"><img loading="lazy" src="/assets/screens/geo-board-{{locale}}.svg" width="1400" height="880" alt="{{t047}}"><figcaption>{{t048}}</figcaption></figure><a href="#example-plan">{{plan_cta}}</a>
 </div></section>
 
 </details><details class="journey-detail"><summary class="wrap">{{t368}}</summary>
@@ -484,6 +400,7 @@
 <section class="block section section-alt" id="faq"><div class="wrap">
   <span class="kicker">{{t018}}</span>
   <h2 class="title">{{t325}}</h2>
+{{articles}}
   <div class="faq" style="margin-top:36px">
     <details>
       <summary>{{t326}}&#160;?</summary>

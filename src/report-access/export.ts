@@ -1,3 +1,4 @@
+import { rankedActions } from "../../site/console/action-plan.js";
 import { GUIDES } from "../../site/console/report-guides.js";
 /** A4 PDF and plain Markdown exports from the exact saved public snapshot. */
 import PDFDocument from "pdfkit";
@@ -343,8 +344,7 @@ export async function renderReportPdf(report: FreeReport360, language: ReportLan
     pdf.font("Inter").fontSize(8).text(fr ? "Canaux, pilotes et validations" : "Channels, leads and approvals", x + 13, y + 57, { width: w - 24 });
     pdf.goTo(x, y, w, 88, "channel-gantt");
   }
-  const ranks = {critical:0, high:1, medium:2, low:3};
-  const ordered = report.actions.slice().sort((a,b) => ranks[a.priority] - ranks[b.priority]);
+  const ordered = rankedActions(report.actions);
   const fixes = ordered.filter(a => a.kind === "observed_fix");
   const priorities = (fixes.length ? fixes : report.actions).slice(0,3);
   pdf.fillColor(paper.ink).font("Inter-Bold").fontSize(14).text(fr ? "Actions prioritaires" : "Priority actions", left, 579);
@@ -494,7 +494,7 @@ export async function renderReportPdf(report: FreeReport360, language: ReportLan
     ? "Source : lecture HTTP d'une page et 42 contrôles de visibilité IA, les contrôles à vérifier étant distingués. L'aperçu est reconstitué, sans capture d'écran réelle. Aucune citation IA, conversion CRM, backlink entrant ni amélioration avant/après n'est déduite. La note sur 100 n'est calculée qu'une fois les 42 contrôles faits, avec l'accord du propriétaire du site."
     : "Source: one HTTP page read and 42 AI visibility checks, with checks still to verify kept separate. The preview is reconstructed, not an actual screenshot. No AI citation, CRM conversion, inbound backlink or before/after improvement is inferred. The score out of 100 is only calculated once all 42 checks are done, with the site owner's consent.", left, y + 40, { width: usable, lineGap: 3 });
 
-  drawChannelGantt(pdf, report.actions.map(action => ({
+  drawChannelGantt(pdf, ordered.map(action => ({
     channel: action.pillar,
     title: action.code === "geo_v2_check" && action.checkId && V2_ACTION_LABELS[action.checkId]
       ? `${action.checkId} · ${at(V2_ACTION_LABELS[action.checkId], language)}` : pdfActionGuide(action, language).title,

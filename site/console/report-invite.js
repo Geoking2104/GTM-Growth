@@ -50,6 +50,7 @@ export function renderReportInvitation(report, language = "fr", auditJob = null,
         signal: AbortSignal.timeout(30_000),
       });
       if (!response.ok) { status.textContent = response.status === 429 ? copy.limit : copy.error; return; }
+      window.dispatchEvent?.(new window.Event("report_code_requested"));
       const result = await response.json();
       if (!/^[0-9a-f-]{36}$/.test(result.id || "")) throw new Error("Invalid invitation");
       try { sessionStorage.setItem("gtm-report-email", input.value.trim()); } catch { /* Optional convenience only. */ }

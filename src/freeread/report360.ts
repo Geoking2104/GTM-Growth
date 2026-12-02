@@ -159,7 +159,7 @@ export function buildFreeReport360(input: ReportInput): FreeReport360 {
         format: "html_observation" as const,
       },
     }];
-  }).sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]).slice(0, 8);
+  }).sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]);
 
   const v2 = input.geoV2;
   // Only failed *measured* v2 checks become observed corrections. Unknown is
@@ -167,7 +167,7 @@ export function buildFreeReport360(input: ReportInput): FreeReport360 {
   const failingV2 = (v2?.controls ?? []).filter(control =>
     control.status === "measured" && control.earned !== null && control.earned < control.maxPoints
   ).sort((a, b) => (b.maxPoints - (b.earned ?? 0)) - (a.maxPoints - (a.earned ?? 0)));
-  const geoActions: ReportAction[] = failingV2.slice(0, 8).map(control => ({
+  const geoActions: ReportAction[] = failingV2.map(control => ({
     id: `geo.v2.${control.controlId}`, pillar: "geo", kind: "observed_fix", code: "geo_v2_check",
     checkId: control.controlId, title: control.title,
     priority: control.category === "robots" || control.category === "rendering" ? "high" : "medium",

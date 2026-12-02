@@ -8,6 +8,7 @@
  * tables afterwards.
  */
 
+import { rankedActions, projectedScore } from "../../site/console/action-plan.js";
 import fs from "node:fs";
 import path from "node:path";
 import { drawArtBand, drawReportHero, houseLogo, paper, registerReportFonts } from "./theme.js";
@@ -231,7 +232,7 @@ function cover(doc: Doc, input: PdfReportInput, generatedAt: Date): void {
   doc.fillColor(C.ink).font("Inter-Bold").fontSize(28).text("GEO readiness report", M, 100, { width: CONTENT });
   doc.fillColor(C.brand).font("Inter-Bold").fontSize(14).text(host, M, 146, { width: CONTENT });
   doc.fillColor(C.muted).font("Inter").fontSize(9).text(
-    `Snapshot ${generatedAt.toISOString().slice(0, 10)} · 8 categories · 100 points`, M, 178, { width: CONTENT }
+    `GEO v1 · ${generatedAt.toISOString().slice(0, 10)} · 8 categories · 100 points`, M, 178, { width: CONTENT }
   );
 
   // Score card
@@ -642,40 +643,49 @@ function actionsPage(doc: Doc, input: PdfReportInput): void {
     { size: 8.5, color: C.muted }
   );
 
-  const rows = input.audit.recommendations.slice(0, 12);
+  const rows = input.audit.recommendations;
   const colX = [M, M + 20, M + 86, M + 216, M + 248];
-  doc.fillColor(C.muted2).font("Inter-Bold").fontSize(7).text("#", colX[0], y);
-  doc.text("PRIORITY", colX[1], y);
-  doc.text("CHECK", colX[2], y);
-  doc.text("+PTS", colX[3], y);
-  doc.text("ACTION", colX[4], y);
-  y += 14;
-  doc.strokeColor(C.line).lineWidth(0.6).moveTo(M, y).lineTo(M + CONTENT, y).stroke();
-  y += 6;
-
+  const header = () => {
+    doc.fillColor(C.muted2).font("Inter-Bold").fontSize(7).text("#", colX[0], y);
+    doc.text("PRIORITY", colX[1], y);
+    doc.text("CHECK", colX[2], y);
+    doc.text("+PTS", colX[3], y);
+    doc.text("ACTION", colX[4], y);
+    y += 14;
+    doc.strokeColor(C.line).lineWidth(0.6).moveTo(M, y).lineTo(M + CONTENT, y).stroke();
+    y += 6;
+  };
+  header();
   rows.forEach((row, index) => {
+    doc.font("Inter").fontSize(7.5);
+    const actionText = safe(row.action);
+    const actionHeight = doc.heightOfString(actionText, { width: CONTENT - 250, lineGap: 1 });
+    const rowHeight = Math.max(24, actionHeight + 9, doc.heightOfString(row.checkId, { width: 122 }) + 9);
+    if (y + rowHeight + (index === rows.length - 1 ? 56 : 0) > 760) {
+      doc.addPage();
+      y = heading(doc, M, "Action plan", "Ranked corrections · continued", "list");
+      header();
+    }
     const color = row.priority === "critical" ? C.red : row.priority === "high" ? C.amber : row.priority === "medium" ? C.brand : C.muted;
     doc.fillColor(C.muted).font("Inter").fontSize(7.5).text(String(index + 1), colX[0], y + 1);
     chip(doc, row.priority, colX[1], y - 2, color);
     doc.fillColor(C.ink2).font("Inter").fontSize(7.5).text(row.checkId, colX[2], y + 1, { width: 122 });
     doc.fillColor(color).font("Inter-Bold").fontSize(8).text(String(row.points), colX[3], y + 1, { width: 26 });
     doc.font("Inter").fontSize(7.5);
-    const actionText = safe(row.action);
-    const actionHeight = doc.heightOfString(actionText, { width: CONTENT - 250, lineGap: 1 });
     doc.fillColor(C.ink2).text(actionText, colX[4], y, {
       width: CONTENT - 250,
       lineGap: 1,
     });
-    y += Math.max(20, actionHeight + 8);
+    y += rowHeight;
     doc.strokeColor(C.line).lineWidth(0.5).moveTo(M, y - 4).lineTo(M + CONTENT, y - 4).stroke();
   });
 
   y += 8;
   card(doc, M, y, CONTENT, 48, C.bg, C.line);
   icon(doc, "spark", M + 14, y + 12, 18, C.brand);
-  const topSix = input.audit.recommendations.slice(0, 6).reduce((sum, row) => sum + row.points, 0);
+  const topSix = projectedScore(input.audit, 6);
   doc.fillColor(C.ink2).font("Inter-Bold").fontSize(9).text(
-    `Top six fixes: ${input.audit.score} to ${Math.min(100, input.audit.score + topSix)}/100. All fixes: ${input.audit.projectedScore}/100.`,
+    `Projection · Top six fixes: ${input.audit.score} to ${topSix}/100. All fixes: ${input.audit.projectedScore}/100.`,
     M + 42,
     y + 14,
     { width: CONTENT - 60 }
@@ -1014,6 +1024,7 @@ function marketingPage(doc: Doc, input: PdfReportInput): void {
 }
 
 export async function writeGeoReportPdf(input: PdfReportInput): Promise<PdfReportResult> {
+  input = { ...input, audit: { ...input.audit, recommendations: rankedActions(input.audit.recommendations) } };
   const generatedAt = input.generatedAt ?? new Date();
   const brand = input.brandName ?? "GTM Growth";
 

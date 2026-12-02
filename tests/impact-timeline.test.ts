@@ -89,7 +89,7 @@ describe("Impact timeline per scope", () => {
     if (timeline.status !== "timeline") return;
     expect(timeline.steps[0].confidence).toBe("low");
     expect(timeline.steps[0].confidenceReasons).toContain("grid_version_changed");
-    expect(timeline.steps[0].comparison.status).toBe("compared");
+    expect(timeline.steps[0].comparison).toMatchObject({ status: "not_comparable", reason: "grid_mismatch" });
   });
 
   it("keeps a non-comparable pair in the timeline with an explicit reason, never guessing impact", async () => {

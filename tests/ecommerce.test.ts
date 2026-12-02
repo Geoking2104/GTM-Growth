@@ -212,7 +212,7 @@ describe("commerce console routes", () => {
     expect(raw).toContain("credentialsSealed");
     expect(raw).not.toContain("shpat_test");
     // Dashboard sees orders ingested through the normalized path.
-    ingestOrder({ tenantId: "acme", provider: "shopify", storeId: connected.store.id, eventId: "w-1", customerId: "c1", pseudonymSecret: secret, order: order({ id: `${connected.store.id}:1001`, storeId: connected.store.id }), signals: { referrer: "https://chatgpt.com/" } });
+    ingestOrder({ tenantId: "acme", provider: "shopify", storeId: connected.store.id, eventId: "w-1", customerId: "c1", pseudonymSecret: secret, order: order({ createdAt: new Date(Date.now() - 86400000).toISOString(), id: `${connected.store.id}:1001`, storeId: connected.store.id }), signals: { referrer: "https://chatgpt.com/" } });
     const dashboard = commerceRoutes.find((r) => r.path === "/commerce/dashboard")!;
     const result = await dashboard.handler(ctx({ days: 30 })) as { revenueByChannel: Array<{ channel: string; revenue: number }>; aiRevenueShare: number };
     expect(result.revenueByChannel.find((r) => r.channel === "ai_assistant")?.revenue).toBe(120);
