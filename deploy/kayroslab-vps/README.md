@@ -144,6 +144,15 @@ La clé n'est jamais générée par le dépôt ni par le déploiement. Le géné
 3. Console → IndexNow → « Vérifier » (ou outil MCP `indexnow_verify`), puis soumettre les URL modifiées.
 4. Bing Webmaster Tools : vérifier le site (balise `msvalidate.01` ou DNS) pour le quota et les rapports.
 
+
+## Clé Google PageSpeed / CrUX (`GOOGLE_API_KEY`)
+
+La clé n'est jamais écrite dans le dépôt. Pour la poser sur le VPS :
+
+1. Créer une clé API dans le projet `gtm-growth-513720`, limitée aux API PageSpeed Insights et Chrome UX Report.
+2. La coller comme secret `GOOGLE_API_KEY` de l'environnement GitHub `production` (Settings → Environments → production). Elle ne transite pas par le chat.
+3. Lancer le workflow `Deploy GTM Growth to KayrosLab VPS` sur `main` avec `confirmation=DEPLOY` et `sync_google_api_key=true`. Le secret est envoyé uniquement sur l'entrée standard SSH ; le script `sync-google-api-key.sh` met à jour `.env.local` (écriture atomique, mode 600), recrée le service `gtm-growth` et n'affiche que `GOOGLE_API_KEY updated`. Si le secret est vide, le run s'arrête avant toute connexion et `.env.local` n'est pas modifié.
+
 ## Keycloak (SSO de la console)
 
 Services ajoutés au compose : `keycloak` (Keycloak 26, `start --import-realm`, mode
