@@ -99,7 +99,7 @@ are not implemented by this release.
 | --- | --- | --- |
 | Core | Node ≥24, TypeScript, Express, Zod | Public API, authenticated console API, MCP and CLI |
 | UI | Static FR/EN HTML/CSS and JavaScript modules in `site/` | Shared landing generation, console navigation and source-aware states |
-| Billing | Dedicated Mollie GTM profile; `src/billing/` and isolated SQLite | Verified payments, paid/grace/read-only policy, explicit enrollment and atomic quotas; disabled by default. [Activation runbook](../billing/MOLLIE-SUBSCRIPTIONS-IMPLEMENTATION.md) |
+| Billing | Dedicated Mollie GTM profile; `src/billing/` and isolated SQLite | Reviewed offer/consent evidence, server payment verification, paid/grace/read-only policy, explicit enrollment and atomic quotas; disabled by default. [Operator EN](../billing/MOLLIE-SUBSCRIPTIONS-IMPLEMENTATION.md), [FR](../billing/MOLLIE-SUBSCRIPTIONS-OPERATIONS-FR.md), [customer EN/FR](../billing/CUSTOMER-GUIDE.md) |
 | Identity | Keycloak; PostgreSQL for Keycloak | OIDC/JWKS validation, tenant membership and resource scope |
 | Application state | Module SQLite stores on the local persistent volume | Tenant registry, observations, approvals, CRM events and workflow state |
 | Public audit jobs | Dedicated PostgreSQL + BullMQ + separate Redis | Durable admission/outbox, bounded workers and immutable completed snapshots |
