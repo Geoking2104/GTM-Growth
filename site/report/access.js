@@ -1,3 +1,4 @@
+import { renderActionBrief, renderReportReturn } from "./action-brief.js";
 import { renderFreeReport360 } from "../console/report360.js";
 
 import { renderReportInvitation } from "../console/report-invite.js";
@@ -10,7 +11,7 @@ const API = "/api/report-access";
 const L = (fr, en) => lang === "fr" ? fr : en;
 
 const copy = {
-  "report-brand-label": L("Rapport personnel", "Personal report"),
+  "report-brand-label": L("Espace client · Mon rapport", "Customer area · My report"),
   "report-back": L("Retour au site", "Back to website"),
   "report-eyebrow": L("RAPPORT GTM GROWTH", "GTM GROWTH REPORT"),
   "report-title": L("Accédez à votre rapport 360°", "Access your 360° report"),
@@ -19,12 +20,14 @@ const copy = {
   "report-email-label": L("Adresse e-mail", "Email address"),
   "report-code-label": L("Code à six chiffres", "Six-digit code"),
   "report-verify": L("Vérifier et ouvrir le rapport", "Verify and open report"),
-  "report-code-hint": L("Le code expire après 15 minutes. Il n'est pas inclus dans le lien e-mail.", "The code expires in 15 minutes and is not included in the email link."),
+  "report-request-code": L("Recevoir un nouveau code pour ce rapport", "Email me a new code for this report"),
+  "report-code-hint": L("Le code est valable 15 minutes. Vous pouvez rouvrir cet audit avec l’adresse destinataire pendant les sept jours suivant la demande initiale.", "The code is valid for 15 minutes. You can reopen this audit with the original recipient address for seven days after the initial request."),
   "report-ready-label": L("RAPPORT DÉBLOQUÉ", "REPORT UNLOCKED"),
   "report-ready-title": L("Votre rapport est prêt", "Your report is ready"),
   "report-ready-desc": L("Consultez-le ici ou conservez les fichiers.", "Read it here or download a copy."),
   "report-download-pdf": L("Télécharger le PDF", "Download PDF"),
-  "report-download-md": L("Télécharger le Markdown", "Download Markdown"),
+  "report-download-md": L("Rapport complet (.md)", "Full report (.md)"),
+  "report-print-pdf": L("Ouvrir le PDF pour impression", "Open print-ready PDF"),
 };
 
 document.documentElement.lang = lang;
@@ -89,9 +92,34 @@ async function loadReport() {
   const uri = `${API}/download?id=${encodeURIComponent(id)}`;
   document.getElementById("report-download-pdf").href = `${uri}&format=pdf`;
   document.getElementById("report-download-md").href = `${uri}&format=md`;
+  document.getElementById("report-print-pdf").href = `${uri}&format=pdf&disposition=inline`;
+  const appendix = document.getElementById("report-appendix");
+  appendix.replaceChildren(renderActionBrief(`${uri}&format=actions-md`, lang));
+  if (payload.workspaceQr && payload.workspaceUrl) appendix.append(renderReportReturn(payload, lang));
   gate.hidden = true; ready.hidden = false;
   return true;
 }
+
+const renew = document.getElementById("report-request-code");
+renew.disabled = !id;
+renew.addEventListener("click", async () => {
+  if (!id || !emailInput.reportValidity()) return;
+  renew.disabled = true;
+  feedback.textContent = L("Envoi de la demande…", "Requesting a code…");
+  try {
+    const response = await fetch(`${API}/request-code`, {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, email: emailInput.value.trim() }), signal: AbortSignal.timeout(15_000),
+    });
+    if (response.status === 429) feedback.textContent = L("Trop de demandes. Réessayez plus tard.", "Too many requests. Please try again later.");
+    else if (!response.ok) throw new Error("request_failed");
+    else {
+      feedback.textContent = L("Si le rapport est encore disponible pour cette adresse, consultez votre messagerie pour obtenir votre code.", "If this report is still available for this address, check your inbox for your code.");
+      codeInput.focus();
+    }
+  } catch { feedback.textContent = L("Service momentanément indisponible. Réessayez.", "Service temporarily unavailable. Please retry."); }
+  finally { renew.disabled = false; }
+});
 
 form.addEventListener("submit", async event => {
   event.preventDefault(); if (!form.reportValidity() || !id) return;
@@ -104,7 +132,7 @@ form.addEventListener("submit", async event => {
       body: JSON.stringify({ id, email: emailInput.value.trim(), code: codeInput.value.trim() }),
       signal: AbortSignal.timeout(15_000),
     });
-    if (!response.ok) { feedback.textContent = L("Code incorrect, expiré ou déjà utilisé. Demandez un nouveau rapport si besoin.", "The code is invalid, expired or already used. Request another report if needed."); return; }
+    if (!response.ok) { feedback.textContent = L("Code incorrect, expiré ou déjà utilisé. Demandez un nouveau code pour ce rapport.", "The code is invalid, expired or already used. Request a new code for this report."); return; }
     codeInput.value = "";
     if (!await loadReport()) feedback.textContent = L("Votre session a expiré. Demandez un nouveau code.", "Your session expired. Request a new code.");
   } catch { feedback.textContent = L("Service momentanément indisponible. Réessayez.", "Service temporarily unavailable. Please retry."); }

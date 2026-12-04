@@ -103,6 +103,20 @@ describe("bilingual free 360 report", () => {
     expect(button?.textContent).toBe("Action copied");
   });
 
+  it.each(["fr", "en"] as const)("keeps the audit identity and complete Gantt in the printable overview (%s)", lang => {
+    const { document, window, tree } = render(lang);
+    document.title = "Console";
+    expect(tree.querySelector(".report360-brand img").getAttribute("src")).toBe("/assets/logo-128.png");
+    expect(tree.querySelector(".report360-meta time").textContent).toContain("10:20 UTC");
+    expect(tree.querySelectorAll(".report360-gantt tbody tr:not(:first-child)")).toHaveLength(baseReport.actions.length + 1);
+    expect(tree.querySelectorAll(".report360-gantt [data-channel=sms] td.planned")).toHaveLength(2);
+    expect(tree.querySelector(".report360-gantt [data-channel=sms]").textContent).toContain(lang === "fr" ? "Étape conditionnelle" : "Conditional next step");
+    window.dispatchEvent(new window.Event("beforeprint"));
+    expect(document.title).toContain("example.com-2026-11-16");
+    window.dispatchEvent(new window.Event("afterprint"));
+    expect(document.title).toBe("Console");
+  });
+
   it("sends a public PDF request to email verification", () => {
     const { tree } = render("en");
     expect(tree.querySelector(".report360-print")?.getAttribute("href")).toBe("#report-invitation");

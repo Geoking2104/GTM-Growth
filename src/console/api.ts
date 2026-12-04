@@ -302,7 +302,7 @@ export function buildConsoleRouter(routes: ConsoleRoute[], options: ConsoleOptio
     if (!verifiedReportEmail(user)) return reportEmailRequired(res);
     res.setHeader("Cache-Control", "private, no-store");
     if (!tenancy?.tenant) return fail(res, 400, "Sélectionnez un tenant.");
-    try { return res.type("application/pdf").send(readTenantReport(tenancy.tenant.id, req.params.file)); } catch { return fail(res, 404, "Rapport introuvable."); }
+    try { const pdf = readTenantReport(tenancy.tenant.id, req.params.file); return res.attachment(req.params.file).send(pdf); } catch { return fail(res, 404, "Rapport introuvable."); }
   });
 
   // Tenant administration (tenant-admin of this tenant, or platform super-admin).
@@ -399,7 +399,10 @@ export function buildConsoleRouter(routes: ConsoleRoute[], options: ConsoleOptio
             catch { logger.warn('[console] Campaign evidence snapshot was not saved; returning the live overview.'); }
           }
         }
-        if (Buffer.isBuffer(data)) return res.type("application/pdf").setHeader("Content-Disposition", "attachment; filename=rapport-geo.pdf").send(data);
+        if (route.path === "/report/pdf" && data && typeof data === "object" &&
+            "pdf" in data && Buffer.isBuffer(data.pdf) && "filename" in data && typeof data.filename === "string") {
+          return res.attachment(data.filename).send(data.pdf);
+        }
         return res.json(data);
       } catch (error) {
         logger.info(`[console] ${route.path} failed: ${(error as Error).message}`);

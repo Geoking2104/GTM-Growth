@@ -4,7 +4,8 @@ import { GUIDES } from "../../site/console/report-guides.js";
 import PDFDocument from "pdfkit";
 import { categoryKeys, drawMetrics, drawPublicDetails } from "./metrics-pdf.js";
 import { channels, drawArtBand, pillarArt, drawReportHero, houseLogo, paper, registerReportFonts } from "../report/theme.js";
-import { drawChannelGantt } from "../report/gantt.js";
+import { drawChannelGantt, type PlanAction } from "../report/gantt.js";
+import { actionPlanMarkdown, drawActionAppendix } from "../report/action-appendix.js";
 import type { FreeReport360, ReportAction, ReportPillarId } from "../freeread/report360.js";
 import type { ReportLanguage } from "./service.js";
 import { readableOn, type WhiteLabelBrand } from "./brand.js";
@@ -12,6 +13,8 @@ import { readableOn, type WhiteLabelBrand } from "./brand.js";
 export interface ExportOptions {
   /** Per-client white-label branding; null keeps the house GTM Growth identity. */
   brand?: WhiteLabelBrand | null;
+  /** Absolute URL of this saved report, supplied by its authenticated export route. */
+  workspaceUrl?: string;
 }
 
 /** Without metric summing: an export is always ONE snapshot in ONE language. */
@@ -132,7 +135,7 @@ const V2_ACTION_LABELS: Record<string, [string, string]> = {
   L04: ["Organiser les liens de documentation", "Organise documentation links"],
   L05: ["Développer les rubriques utiles de llms.txt", "Expand useful sections of llms.txt"],
   L06: ["Structurer la documentation approfondie", "Structure the extended documentation"],
-  J01: ["Corriger la syntaxe JSON-LD", "Repair the JSON-LD syntax"],
+  J01: ["Fournir un bloc JSON-LD lisible", "Provide a readable JSON-LD block"],
   J02: ["Déclarer l’entreprise dans le JSON-LD", "Identify the business in JSON-LD"],
   J03: ["Harmoniser les identifiants des entités", "Align entity identifiers"],
   J04: ["Relier les entités du site et de ses pages", "Link website and page entities"],
@@ -188,6 +191,15 @@ export function actionGuide(action: ReportAction, lang: ReportLanguage): { title
     : ACTION_TITLES[action.code] ? at(ACTION_TITLES[action.code], lang)
       : (fr ? `Examiner le contrôle ${clean(action.checkId, 80)}` : `Review control ${clean(action.checkId, 80)}`);
   if (action.code === "geo_v2_check" && action.checkId) {
+    if (action.checkId === "J01" && /JSON-LD scripts 0\b/.test(action.proof?.value ?? "")) {
+      return {
+        title,
+        why: fr ? "Aucun bloc JSON-LD n’a été relevé dans le HTML." : "The HTML contained no JSON-LD block.",
+        steps: fr ? ["Identifiez les entités que décrit la page.", "Préparez un bloc JSON-LD limité aux faits visibles et faites-le valider.", "Vérifiez qu’un objet JSON-LD est présent et lisible dans le HTML publié."]
+          : ["Identify the entities described by the page.", "Draft a JSON-LD block using visible facts and obtain approval.", "Check that the published HTML contains a parseable JSON-LD object."],
+        verify: fr ? "Relancez J01 sur la même page et vérifiez le nombre de blocs, d’objets et d’erreurs." : "Rerun J01 on the same page and check the block, object and error counts.",
+      };
+    }
     const steps = V2_STEPS[action.checkId[0]]?.[fr ? 0 : 1];
     if (steps) return {
       title,
@@ -294,13 +306,33 @@ function pdfActionGuide(action: ReportAction, lang: ReportLanguage): ReturnType<
   return { title, why, steps: [first, second, third], verify };
 }
 
+function snapshotPlanActions(ordered: ReportAction[], language: ReportLanguage): PlanAction[] {
+  return ordered.map(action => {
+    const guide = pdfActionGuide(action, language);
+    const label = action.code === "geo_v2_check" && action.checkId ? V2_ACTION_LABELS[action.checkId] : undefined;
+    return {
+      channel: action.pillar, title: label ? `${action.checkId} · ${at(label, language)}` : guide.title,
+      owner: OWNERS[action.owner] ? at(OWNERS[action.owner], language) : (language === "fr" ? "À désigner" : "To assign"),
+      priority: action.priority, effort: action.effort, conditional: action.kind === "next_step",
+      evidence: action.kind === "observed_fix" && action.proof ? [action.proof.value, action.proof.note].filter(Boolean).join(" · ") : undefined,
+      steps: guide.steps, verify: guide.verify,
+    };
+  });
+}
+
+export function renderActionPlanMarkdown(report: FreeReport360, language: ReportLanguage): string {
+  singleSnapshot(report);
+  return actionPlanMarkdown(report, snapshotPlanActions(rankedActions(report.actions), language), language);
+}
+
 export async function renderReportPdf(report: FreeReport360, language: ReportLanguage, options: ExportOptions = {}): Promise<Buffer> {
   singleSnapshot(report);
   const brand = options.brand ?? null;
   const fr = language === "fr";
   const name = brand?.name ?? "GTM Growth";
   const bandColor = brand?.accentColor ?? undefined;
-  const pdf = new PDFDocument({ size: "A4", margin: 42, bufferPages: true, info: { Title: `${name} - ${fr ? "Rapport" : "Report"} 360`, Subject: "Public page evidence and reviewed actions", Creator: name } });
+  const hostname = new URL(report.sourceUrl).hostname;
+  const pdf = new PDFDocument({ size: "A4", margin: 42, bufferPages: true, info: { Title: `${name} - ${fr ? "Rapport" : "Report"} 360° - ${hostname} - ${new Date(report.observedAt).toISOString().slice(0, 10)}`, Subject: "Public page evidence and reviewed actions", Creator: name } });
   registerReportFonts(pdf);
   const pieces: Buffer[] = [];
   pdf.on("data", (part: Buffer) => pieces.push(part));
@@ -316,10 +348,12 @@ export async function renderReportPdf(report: FreeReport360, language: ReportLan
   pdf.fillColor(heroInk).font("Inter-Bold").fontSize(29)
     .text(fr ? "Rapport gratuit 360°" : "Free 360° report", left, 73, { width: usable - 155 });
   const subtitle = brand?.tagline ?? (fr ? "Visibilité, acquisition et parcours client" : "Visibility, acquisition and the customer journey");
-  pdf.fillColor(bandColor ? heroInk : paper.muted).font("Inter").fontSize(10).text(subtitle, left, 119, { width: usable - 150 });
+  pdf.fillColor(bandColor ? heroInk : paper.accent).font("Inter-Bold").fontSize(13)
+    .text(hostname, left, 116, { width: usable - 150, height: 17, ellipsis: true });
+  pdf.fillColor(bandColor ? heroInk : paper.muted).font("Inter").fontSize(9).text(subtitle, left, 140, { width: usable - 150, height: 25, ellipsis: true });
   pdf.fillColor(paper.muted).font("Inter").fontSize(9);
   drawText(`${fr ? "Page source" : "Source URL"} · ${text(report.sourceUrl, 300)}`, left, 181, { height: 34, ellipsis: true, link: report.sourceUrl });
-  drawText(`${fr ? "Relevé" : "Observed"} · ${date(report.observedAt, language)}    |    ${fr ? "Une page analysée" : "Single-page analysis"}`, left, 220);
+  drawText(`${fr ? "Exécution de l’audit" : "Audit execution"} · ${date(report.observedAt, language)}    |    ${fr ? "Une page analysée" : "Single-page analysis"}`, left, 220);
   pdf.fillColor(paper.ink).font("Inter-Bold").fontSize(15);
   drawText(fr ? "Les cinq leviers" : "Five channels", left, 250);
 
@@ -494,13 +528,9 @@ export async function renderReportPdf(report: FreeReport360, language: ReportLan
     ? "Source : lecture HTTP d'une page et 42 contrôles de visibilité IA, les contrôles à vérifier étant distingués. L'aperçu est reconstitué, sans capture d'écran réelle. Aucune citation IA, conversion CRM, backlink entrant ni amélioration avant/après n'est déduite. La note sur 100 n'est calculée qu'une fois les 42 contrôles faits, avec l'accord du propriétaire du site."
     : "Source: one HTTP page read and 42 AI visibility checks, with checks still to verify kept separate. The preview is reconstructed, not an actual screenshot. No AI citation, CRM conversion, inbound backlink or before/after improvement is inferred. The score out of 100 is only calculated once all 42 checks are done, with the site owner's consent.", left, y + 40, { width: usable, lineGap: 3 });
 
-  drawChannelGantt(pdf, ordered.map(action => ({
-    channel: action.pillar,
-    title: action.code === "geo_v2_check" && action.checkId && V2_ACTION_LABELS[action.checkId]
-      ? `${action.checkId} · ${at(V2_ACTION_LABELS[action.checkId], language)}` : pdfActionGuide(action, language).title,
-    owner: OWNERS[action.owner] ? at(OWNERS[action.owner], language) : (fr ? "À désigner" : "To assign"), priority: action.priority, effort: action.effort,
-    conditional: action.kind === "next_step",
-  })), language);
+  const actions = snapshotPlanActions(ordered, language);
+  drawChannelGantt(pdf, actions, language);
+  drawActionAppendix(pdf, actionPlanMarkdown(report, actions, language), language, options.workspaceUrl);
 
   const pages = pdf.bufferedPageRange();
   for (let i = 0; i < pages.count; i++) {

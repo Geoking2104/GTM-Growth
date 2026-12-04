@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { ReportAccessService, ReportAccessError, normaliseReportEmail, type ReportInvitation } from "../src/report-access/service.js";
-import { renderReportMarkdown, renderReportPdf } from "../src/report-access/export.js";
+import { renderActionPlanMarkdown, renderReportMarkdown, renderReportPdf } from "../src/report-access/export.js";
 import { smtpSettings } from "../src/report-access/mailer.js";
 import type { FreeReport360 } from "../src/freeread/report360.js";
 import { approvedV2Grid } from "../src/geo/score/v2/approved-grid.js";
@@ -94,6 +94,44 @@ describe("report email-code access", () => {
     service.close();
   });
 
+  it("reopens only the original snapshot with a fresh single-use code during its original retention period", async () => {
+    let now = Date.UTC(2026, 10, 16);
+    const store = new ReportAccessService({ ...opts, now: () => now });
+    const { mail } = await invitation(store);
+    const { token } = store.verify(mail);
+    now += 2 * 3_600_000;
+    expect(() => store.authorisedReport(mail.id, token)).toThrow();
+    const input = { id: mail.id, email: mail.email, ip: "new-device" };
+    const outbox: ReportInvitation[] = [], send = async (message: ReportInvitation) => { outbox.push(message); };
+    await store.renewCode({ ...input, email: "other@example.com" }, send);
+    await store.renewCode({ ...input, id: "ee8f37c7-d422-4eee-90da-be775482f33a" }, send);
+    expect(outbox).toHaveLength(0);
+    await Promise.all([store.renewCode(input, send), store.renewCode(input, send)]);
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0]).toMatchObject({ id: mail.id, email: mail.email, url: report.sourceUrl });
+    expect(() => store.verify(mail)).toThrow();
+    const renewed = store.verify(outbox[0]);
+    expect(store.authorisedReport(mail.id, renewed.token).report).toEqual(report);
+    expect(() => store.verify(outbox[0])).toThrow();
+    now += 7 * 86_400_000;
+    await store.renewCode(input, send);
+    expect(outbox).toHaveLength(1);
+    expect(() => store.authorisedReport(mail.id, renewed.token)).toThrow();
+    store.close();
+  });
+
+  it("preserves the original challenge on failed renewal delivery and throttles repeated requests", async () => {
+    const store = new ReportAccessService(opts), { mail } = await invitation(store);
+    const input = { id: mail.id, email: mail.email, ip: "new-device" };
+    await store.renewCode(input, async () => { throw new Error("delivery failed"); });
+    expect(store.authorisedReport(mail.id, store.verify(mail).token).report).toEqual(report);
+    const send = vi.fn();
+    for (let i = 0; i < 7; i++) await store.renewCode(input, send);
+    await expect(store.renewCode(input, send)).rejects.toMatchObject({ status: 429 });
+    expect(send).not.toHaveBeenCalled();
+    store.close();
+  });
+
   it("expires codes, caps guesses and limits repeated mail sends", async () => {
     let time = 1_800_000_000_000;
     const service = new ReportAccessService({ ...opts, now: () => time });
@@ -144,6 +182,18 @@ describe("report downloads", () => {
     expect(md).toContain("https://example.com/");
     expect(md).toContain("\\<script\\>"); // untrusted evidence is Markdown-escaped
     expect(md).not.toContain("CRM: 0/100");
+  });
+
+  it("uses observed facts for a missing JSON-LD block in the independent action brief", () => {
+    const original = report.actions[1];
+    const proof = { ...original.proof!, value: "JSON-LD scripts 0; parse errors 0; objects 0" };
+    const single = { ...report, actions: [{ ...original, checkId: "J01", proof }] };
+    const md = renderActionPlanMarkdown(single, "en");
+    expect(md).toContain("Provide a readable JSON-LD block");
+    expect(md).toContain("Observed evidence — ` JSON-LD scripts 0; parse errors 0; objects 0");
+    expect(md).toContain("Draft a JSON-LD block using visible facts");
+    expect(md).toContain("Rerun J01 on the same page");
+    expect(md).not.toContain("Repair the JSON-LD syntax");
   });
 
   it("generates a real vector A4 PDF with a source and action pages", async () => {

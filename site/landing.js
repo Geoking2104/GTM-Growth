@@ -160,7 +160,7 @@ async function loadLiveRead(url, host, view, requestId) {
       full.append(element("summary", "", L("Ouvrir le plan complet", "Open the full plan") + " · " + payload.report360.actions.length), renderActionPlan(payload.report360, language));
       view.actions.append(full);
     }
-    const invitation = renderReportInvitation(payload.report360, language, payload.auditJob);
+    const invitation = renderReportInvitation(payload.report360, language, payload.auditJob, null, payload.reportSnapshot);
     if (invitation) view.actions.after(invitation);
     renderSitemapMap(view.map, payload.sitemapMap, language);
     const activity = sitemapActivity(payload.sitemapMap, observedAt, language);

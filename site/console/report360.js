@@ -1,4 +1,4 @@
-import { rankedActions, reviewers, smsOption } from "./action-plan.js";
+import { channelPlanGroups, proposedWindow, rankedActions, reviewers, smsOption } from "./action-plan.js";
 import { enhancePlan, planType, schedule } from "../plan-controls.js";
 import { GUIDES } from "./report-guides.js";
 /** Five-pillar public report. All target-originated text is inserted as textContent. */
@@ -247,7 +247,7 @@ function actionCard(action, lang, copy, idx) {
 }
 function formatDate(value, lang) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString(lang === "fr" ? "fr-FR" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString(lang === "fr" ? "fr-FR" : "en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC";
 }
 
 /** A styled illustration made only from observed HTML text, never a screenshot. */
@@ -401,15 +401,97 @@ function renderConnections(lang, copy) {
   section.append(grid); return section;
 }
 
+// One pair of handlers per page. A second audit replaces the report in the DOM.
+const printWindows = new WeakSet();
+function prepareBrowserPrint() {
+  if (printWindows.has(window)) return;
+  printWindows.add(window);
+  let restore;
+  window.addEventListener("beforeprint", () => {
+    const report = document.getElementById("c-free-report360");
+    if (restore || !report || report.closest("[hidden]")) return;
+    const originalTitle = document.title;
+    const collapsed = [...report.querySelectorAll("details:not([open])")];
+    collapsed.forEach(details => { details.open = true; });
+    document.title = report.dataset.printTitle;
+    restore = () => {
+      collapsed.forEach(details => { details.open = false; });
+      document.title = originalTitle;
+    };
+  });
+  window.addEventListener("afterprint", () => { restore?.(); restore = null; });
+}
+
+function renderChannelGantt(report, lang) {
+  const fr = lang === "fr", copy = UI[lang];
+  const section = el("section", "report360-gantt");
+  const heading = el("h2", "", fr ? "Gantt par canal" : "Channel Gantt chart");
+  const note = el("p", "", fr
+    ? "Quatre semaines à compter du lancement. Le pilote et le responsable de validation sont proposés pour chaque action."
+    : "Four weeks from kickoff. Each action has a proposed lead and reviewer.");
+  const scroll = el("div", "report360-gantt-scroll");
+  const table = el("table");
+  const header = el("tr");
+  const weeks = [1, 2, 3, 4];
+  for (const label of ["Action", fr ? "Pilote / validation" : "Lead / approval", ...weeks.map(w => (fr ? "S" : "W") + w)]) {
+    const th = el("th", "", label); th.scope = "col"; header.append(th);
+  }
+  const head = el("thead"); head.append(header); table.append(head);
+  const actions = rankedActions(report.actions).map(action => ({
+    ...action, channel: action.pillar,
+    title: guide(action, lang)?.title || action.title || action.checkId || action.id,
+    owner: copy[`owner${action.owner[0].toUpperCase()}${action.owner.slice(1)}`],
+    conditional: action.kind !== "observed_fix",
+  }));
+  if (!actions.length) section.append(heading, note, el("p", "", fr ? "Aucune action issue de cet audit." : "This audit contains no actions."));
+  else section.append(heading, note);
+  for (const { channel, rows } of channelPlanGroups(actions, lang)) {
+    const body = el("tbody"); body.dataset.channel = channel;
+    const channelRow = el("tr");
+    const label = el("th", "report360-channel-label", channel === "sms" ? "SMS" : labelFor(channel, lang));
+    label.scope = "rowgroup"; label.colSpan = 6; channelRow.append(label); body.append(channelRow);
+    for (const action of rows) {
+      const row = el("tr");
+      const name = el("th", "", action.title); name.scope = "row";
+      if (action.conditional) name.append(el("small", "", copy.conditional));
+      const people = el("td", "", action.owner);
+      people.append(el("small", "", reviewers[channel][lang]));
+      row.append(name, people);
+      const [start, end] = proposedWindow(action);
+      for (const week of weeks) {
+        const scheduled = week >= start && week <= end;
+        const cell = el("td", scheduled ? "report360-week planned" : "report360-week", scheduled ? "●" : "–");
+        cell.setAttribute("aria-label", scheduled ? (fr ? "Prévu" : "Scheduled") : (fr ? "Libre" : "Unscheduled"));
+        row.append(cell);
+      }
+      body.append(row);
+    }
+    table.append(body);
+  }
+  scroll.append(table); section.append(scroll);
+  return section;
+}
+
 /** Renders the approved overview, action list and proof-backed tutorial. */
 export function renderFreeReport360(report, language = "fr", { invitationId = null } = {}) {
   if (report?.schemaVersion !== 1 || !Array.isArray(report.pillars) || !Array.isArray(report.actions)) return null;
   const lang = language === "en" ? "en" : "fr", copy = UI[lang];
   const section = el("section", "free-report360"); section.id = "c-free-report360";
+  const source = normalisePublicUrl(report.sourceUrl);
+  const host = source ? new URL(source).hostname : "site";
+  const run = new Date(report.observedAt);
+  const stamp = Number.isFinite(run.getTime()) ? run.toISOString().slice(0, 10) : "";
+  section.dataset.printTitle = ["gtm-growth", host, stamp, "360", lang].filter(Boolean).join("-");
+  prepareBrowserPrint();
   const lead = el("header", "report360-lead");
+  const brand = el("div", "report360-brand");
+  const logo = el("img"); logo.src = "/assets/logo-128.png"; logo.alt = ""; logo.width = 42; logo.height = 42;
+  brand.append(logo, el("strong", "", "GTM Growth")); lead.append(brand);
   lead.append(el("p", "report360-eyebrow", copy.eyebrow), el("h2", "", copy.title), el("p", "report360-subtitle", copy.subtitle));
   const meta = el("div", "report360-meta");
-  meta.append(el("span", "", `${copy.date} ${formatDate(report.observedAt, lang)}`), el("span", "", copy.scope));
+  const date = el("time", "", (lang === "fr" ? "Audit exécuté le " : "Audit run on ") + formatDate(report.observedAt, lang));
+  date.dateTime = report.observedAt;
+  meta.append(date, el("span", "", copy.scope));
   meta.append(safeLink(report.sourceUrl, report.sourceUrl, "report360-source")); lead.append(meta); section.append(lead);
 
   const pillars = el("div", "report360-pillars");
@@ -433,9 +515,14 @@ export function renderFreeReport360(report, language = "fr", { invitationId = nu
   const download = el("a", "report360-print", lang === "fr" ? "Télécharger le rapport PDF" : "Download the PDF report");
   download.href = invitationId ? `/api/report-access/download?id=${encodeURIComponent(invitationId)}&format=pdf` : "#report-invitation";
   footer.append(download);
+  lead.append(download.cloneNode(true));
+  const printHelp = el("p", "report360-print-help", invitationId
+    ? (lang === "fr" ? "Pour imprimer le dossier complet, ouvrez la version PDF depuis votre rapport." : "To print the full report, open the print-ready PDF from your report page.")
+    : (lang === "fr" ? "Pour obtenir le dossier PDF et son plan d’action en Markdown, choisissez « Télécharger le rapport PDF » et confirmez votre adresse e-mail." : "To get the PDF and Markdown action plan, choose “Download the PDF report” and verify your email address."));
+  lead.append(printHelp);
   const cta = el("a", "report360-workspace", copy.signIn); cta.href = "#c-login-form"; footer.append(cta);
   footer.append(el("p", "report360-warning", copy.approve), el("p", "report360-method", `${copy.method} : ${report.method} · ${copy.disclaimer}`));
-  section.append(footer);
+  section.append(footer, renderChannelGantt(report, lang));
   return section;
 }
 

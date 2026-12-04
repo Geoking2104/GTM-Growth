@@ -1,6 +1,6 @@
 import type { ReportPriority } from "../freeread/report360.js";
-import { reviewers, proposedWindow, smsOption } from "../../site/console/action-plan.js";
-export { geoPlanActions, proposedWindow } from "../../site/console/action-plan.js";
+import { reviewers, proposedWindow, channelPlanGroups } from "../../site/console/action-plan.js";
+export { channelPlanGroups, geoPlanActions, proposedWindow } from "../../site/console/action-plan.js";
 import type { ReportLanguage } from "../report-access/service.js";
 import { channels, drawArtBand, paper } from "./theme.js";
 
@@ -12,6 +12,9 @@ export interface PlanAction {
   priority: ReportPriority;
   effort: "low" | "medium" | "high";
   conditional: boolean;
+  evidence?: string;
+  steps?: string[];
+  verify?: string;
 }
 
 export function drawChannelGantt(doc: PDFKit.PDFDocument, actions: PlanAction[], language: ReportLanguage): void {
@@ -25,7 +28,6 @@ export function drawChannelGantt(doc: PDFKit.PDFDocument, actions: PlanAction[],
   const rolesWidth = timeline - roles - 8;
   const bottom = doc.page.height - 89;
   const axis = fr ? "S" : "W";
-  const rows = [...actions, smsOption(fr)];
   const label = (value: string, x: number, y: number, w: number) => doc.text(value, x, y, { width: w });
   function newPage(): number {
     doc.addPage();
@@ -66,11 +68,8 @@ export function drawChannelGantt(doc: PDFKit.PDFDocument, actions: PlanAction[],
     label(fr ? "Aucune action issue de l’audit dans ce relevé." : "This snapshot contains no audit actions.", left, y, width);
     y = doc.y + 12;
   }
-  for (const id of Object.keys(channels) as PlanChannel[]) {
-    const group = rows.filter(row => row.channel === id)
-      .sort((a, b) => proposedWindow(a)[0] - proposedWindow(b)[0])
-      .map(measureRow);
-    if (!group.length) continue;
+  for (const { channel: id, rows } of channelPlanGroups(actions, language)) {
+    const group = rows.map(measureRow);
     const style = channels[id];
     const groupHeight = 21 + group.reduce((height, item) => height + item.rowHeight, 0);
     // Keep an entire channel together when it fits on a fresh page.

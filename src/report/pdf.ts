@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { drawArtBand, drawReportHero, houseLogo, paper, registerReportFonts } from "./theme.js";
 import { drawChannelGantt, geoPlanActions } from "./gantt.js";
+import { actionPlanMarkdown, drawActionAppendix } from "./action-appendix.js";
 import PDFDocument from "pdfkit";
 import type { GeoAuditResult } from "../geo/types.js";
 import type { PlatformReadiness } from "../geo/platforms.js";
@@ -44,6 +45,8 @@ export interface PdfReportInput {
   generatedAt?: Date;
   brandName?: string;
   contactUrl?: string;
+  /** Only supplied when this report can be reopened in a workspace. */
+  workspaceUrl?: string;
   /** Optional client logo for the cover, otherwise use the brand wordmark. */
   logoPath?: string;
 }
@@ -232,7 +235,7 @@ function cover(doc: Doc, input: PdfReportInput, generatedAt: Date): void {
   doc.fillColor(C.ink).font("Inter-Bold").fontSize(28).text("GEO readiness report", M, 100, { width: CONTENT });
   doc.fillColor(C.brand).font("Inter-Bold").fontSize(14).text(host, M, 146, { width: CONTENT });
   doc.fillColor(C.muted).font("Inter").fontSize(9).text(
-    `GEO v1 · ${generatedAt.toISOString().slice(0, 10)} · 8 categories · 100 points`, M, 178, { width: CONTENT }
+    `Audit execution · ${generatedAt.toISOString().slice(0, 16).replace("T", " ")} UTC  |  GEO v1 · 8 categories · 100 points`, M, 178, { width: CONTENT }
   );
 
   // Score card
@@ -1035,7 +1038,7 @@ export async function writeGeoReportPdf(input: PdfReportInput): Promise<PdfRepor
     margins: { top: M, bottom: M, left: M, right: M },
     bufferPages: true,
     info: {
-      Title: `GEO readiness report — ${input.audit.url}`,
+      Title: `GEO readiness report — ${input.audit.url} — ${generatedAt.toISOString().slice(0, 10)}`,
       Author: brand,
       Subject: "GEO / AI-search readiness audit",
       Keywords: "GEO, AEO, llms.txt, schema, GTM, AI search",
@@ -1062,7 +1065,11 @@ export async function writeGeoReportPdf(input: PdfReportInput): Promise<PdfRepor
   marketingPage(doc, input);
   measurementsPages(doc, input);
   closingPage(doc, input);
-  drawChannelGantt(doc, geoPlanActions(input.audit.recommendations), "en");
+  const actions = geoPlanActions(input.audit.recommendations, input.audit.checks);
+  drawChannelGantt(doc, actions, "en");
+  drawActionAppendix(doc, actionPlanMarkdown({
+    sourceUrl: input.audit.url, observedAt: generatedAt.toISOString(), method: "GEO v1",
+  }, actions, "en"), "en", input.workspaceUrl);
 
   const range = doc.bufferedPageRange();
   const total = range.count;

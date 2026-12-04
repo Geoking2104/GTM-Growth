@@ -21,6 +21,7 @@ PORT=3111 LEADS_PATH=./data/leads.jsonl SITE_ORIGINS=https://example.com \
 | `/api/lead` | `POST` | Contact request, stored as JSONL, optionally forwarded |
 | `/api/report-access/status` | `GET` | `{ "enabled": false }` until Node SMTP, secret and opt-in are configured |
 | `/api/report-access/invite` | `POST` | Request email OTP and persist one public `report360` snapshot (Node only) |
+| `/api/report-access/request-code` | `POST` | Request a replacement OTP for the original recipient of an existing snapshot (Node only) |
 | `/api/report-access/verify` | `POST` | Validate recipient email + six-digit code and set report-scoped session cookie (Node only) |
 | `/api/report-access/report` | `GET` | Protected saved report JSON (Node only) |
 | `/api/report-access/download` | `GET` | Protected saved A4 `.pdf` or `.md` (Node only) |
@@ -95,8 +96,8 @@ points, earned totals, score ranges and any publishable score until owner
 consent. The *deprecated* top-level `score`, `band`, `projectedScore`,
 `recoverablePoints`, `topFixes`, and `opportunities` are **GEO v1 only** and must
 not be used for a v2 score or action plan. The [source contract](product/FREE-REPORT-360.md) defines each
-status. Browser printing is an A4 Save as PDF route independent of SMTP;
-the optional report delivery routes below generate a direct server-side PDF.
+status. Browser printing can capture the public view. The download button leads to
+the email-verified PDF of the saved audit, including its report-specific QR code.
 
 ## Optional report delivery (Node server only)
 
@@ -112,6 +113,8 @@ copy and its downloads**, not private tenant/CRM data or every public finding.
    { "url": "https://example.com/", "email": "owner@example.com", "language": "fr" }
    ```
 
+   Pass the `snapshotRef` supplied by a synchronous public read, or the completed
+   job’s `auditId` and `auditToken`, to export the original observation.
    `201` returns `{ "ok": true, "id": "<UUID>", "expiresIn": 900 }`.
    A TLS SMTP email separately contains a one-time six-digit code and the
    return link `/report/?id=<UUID>&lang=fr`. No code or token appears in JSON or URL.
@@ -125,16 +128,26 @@ copy and its downloads**, not private tenant/CRM data or every public finding.
    HttpOnly, Secure, SameSite=Strict cookie scoped to `/api/report-access`.
 4. With that same-origin cookie, `GET /api/report-access/report?id=<UUID>`
    returns `{ "report360": {...}, "language": "fr" }`.
-   `GET /api/report-access/download?id=<UUID>&format=pdf|md` returns a
-   downloadable snapshot in the report's language. Any other report ID or
-   missing/expired session returns `401`.
+   `GET /api/report-access/download?id=<UUID>&format=pdf|md|actions-md` returns a
+   downloadable PDF, full Markdown report, or standalone Markdown action list.
+   The OpenDPE archive supports `pdf` and `actions-md` in English. Add
+   `disposition=inline` to the PDF request to open the print-ready file. Any
+   other report ID or missing/expired session returns `401`.
+5. Scanning the QR on another device opens the same personal report. A recipient
+   can post `{"id":"<UUID>","email":"owner@example.com"}` to
+   `/api/report-access/request-code` to request a new code within seven days of
+   the original invitation. Validly formed requests receive the same `202`
+   response for unavailable snapshots and recipient mismatches. Renewal is
+   limited to four deliveries per report per day, at least one minute apart,
+   and eight requests per IP per hour. The audit and its retention date stay
+   tied to the initial invitation.
 
 The code lasts 15 minutes, is single-use and permits at most five guesses;
 invites are limited to 4/email/day and 8/IP/hour. Email/IP and session
 tokens are HMAC digests in a dedicated persistent local SQLite database; raw
 source HTML, credentials and private account details are not saved. Records
 are lazily cleared after seven days. All report endpoints send no-store and
-no-referrer headers. SMTP failures return a generic `503`; disabled delivery
+no-referrer headers. Initial invitation SMTP failures return a generic `503`; disabled delivery
 returns `503 mail_not_configured`. Same-origin checks apply to POSTs.
 
 Configuration is in the [OVH runbook](../deploy/kayroslab-vps/README.md#optional-report-delivery).

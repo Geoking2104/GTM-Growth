@@ -1,4 +1,5 @@
 /** Strict TLS SMTP sender for the one-time report code (no third-party tracker). */
+import { invitationWorkspaceUrl } from "../report/identity.js";
 import nodemailer from "nodemailer";
 import { isIP } from "node:net";
 import type { ReportInvitation, MailSender } from "./service.js";
@@ -26,7 +27,7 @@ export function createSmtpSender(settings: SmtpSettings): MailSender {
     tls: { minVersion: "TLSv1.2", rejectUnauthorized: true },
   });
   return async (invite: ReportInvitation): Promise<void> => {
-    const link = new URL(`/report/?id=${encodeURIComponent(invite.id)}&lang=${invite.language}`, settings.publicOrigin).href;
+    const link = invitationWorkspaceUrl(settings.publicOrigin, invite.id, invite.language);
     const fr = invite.language === "fr";
     const subject = fr ? "GTM Growth - votre code d'accès au rapport" : "GTM Growth - your report access code";
     const message = fr

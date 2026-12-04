@@ -87,14 +87,19 @@ describe("PDF report", () => {
       citability: citability as never,
       outPath: out,
       contactUrl: "https://example.com/contact",
+      workspaceUrl: "https://workspace.example/console/?report=42",
     });
 
     // cover, dashboard, console guide, summary, categories, platforms, entity graph,
-    // citability, plan, marketing plays, limits, channel Gantt
-    expect(result.pages).toBe(12);
+    // citability, plan, marketing plays, limits, channel Gantt, action brief and QR
+    expect(result.pages).toBe(13);
     expect(result.bytes).toBeGreaterThan(8000);
     const bytes = fs.readFileSync(out);
     expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
+    const objects = bytes.toString("latin1");
+    expect(objects).toContain("/EmbeddedFiles");
+    expect(objects).toContain("(action-plan.md)");
+    expect(objects).toContain("https://workspace.example/console/?report=42");
 
     fs.unlinkSync(out);
   });

@@ -3,6 +3,7 @@ import { rankedActions, projectedScore } from "../site/console/action-plan.js";
 import { describe, expect, it, vi } from "vitest";
 import PDFDocument from "pdfkit";
 import { drawChannelGantt, geoPlanActions, proposedWindow, type PlanAction } from "../src/report/gantt.js";
+import { actionPlanMarkdown, drawActionAppendix } from "../src/report/action-appendix.js";
 import { registerReportFonts } from "../src/report/theme.js";
 
 const action: PlanAction = { channel: "seo", title: "Review indexing", owner: "SEO lead", priority: "critical", effort: "medium", conditional: false };
@@ -50,6 +51,39 @@ describe("PDF channel Gantt", () => {
     expect(labels.filter(label => label === action.owner)).toHaveLength(rows.length);
     expect(labels).toContain("SMS");
     expect(labels).toContain(language === "fr" ? "Étape conditionnelle" : "Conditional step");
+    doc.end();
+  });
+});
+
+describe("standalone action brief", () => {
+  it.each(["fr", "en"] as const)("embeds the same complete %s Markdown and draws the exact report link last", language => {
+    const context = { sourceUrl: "https://example.com/store", observedAt: "2026-02-03T08:11:00Z", method: "geo-v2-public-evidence" };
+    const actions = Array.from({ length: 25 }, (_, i) => ({ ...action, title: `Check ${i + 1}`, evidence: "JSON-LD scripts 0; parse errors 0; objects 0", verify: "Read the same URL again." }));
+    const md = actionPlanMarkdown(context, actions, language);
+    expect(md).toContain(context.sourceUrl);
+    expect(md).toContain(context.observedAt);
+    expect(md).toContain(language === "fr" ? "S1–S2" : "W1–W2");
+    expect(md.match(/^- \[ \]/gm)).toHaveLength(26); // 25 audit actions and the conditional SMS pilot
+    for (const row of actions) expect(md).toContain("- [ ] " + row.title + "\n");
+    expect(md).toContain(language === "fr" ? "Constat relevé" : "Observed evidence");
+    expect(md).toContain("JSON-LD scripts 0; parse errors 0; objects 0");
+    expect(md).toContain("## SMS");
+    expect(md).toContain(language === "fr" ? "Étape conditionnelle" : "Conditional step");
+
+    const doc = new PDFDocument({ size: "A4", margin: 42, bufferPages: true });
+    registerReportFonts(doc);
+    const embedded = vi.spyOn(doc, "file");
+    const text = vi.spyOn(doc, "text");
+    const link = vi.spyOn(doc, "link");
+    const url = `https://workspace.example/report/?id=saved&lang=${language}`;
+    drawActionAppendix(doc, md, language, url);
+    expect(embedded.mock.calls[0][0]).toEqual(Buffer.from(md, "utf8"));
+    expect(embedded.mock.calls[0][1]?.type).toBe("text/markdown");
+    const drawn = text.mock.calls.map(args => args[0]);
+    for (const block of md.trimEnd().split("\n\n")) expect(drawn).toContain(block);
+    expect(drawn.at(-1)).toBe(url);
+    expect(link.mock.calls.some(args => args[4] === url)).toBe(true);
+    expect(doc.bufferedPageRange().count).toBeGreaterThan(2);
     doc.end();
   });
 });

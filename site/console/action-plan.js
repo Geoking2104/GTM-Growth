@@ -40,13 +40,15 @@ const geoRoles = {
   ai_discovery: ["ai", "Technical team"],
 };
 
-export function geoPlanActions(recommendations) {
+export function geoPlanActions(recommendations, checks = []) {
+  const evidence = new Map(checks.map(check => [check.id, check.evidence]));
   return rankedActions(recommendations).map((row) => {
     const [channel, owner] = geoRoles[row.category];
     return {
       channel,
       owner,
       title: row.checkId + " · " + row.action,
+      evidence: evidence.get(row.checkId),
       priority: row.priority,
       effort: "medium",
       conditional: false,
@@ -67,4 +69,14 @@ export function smsOption(fr) {
       ? "Si le SMS est retenu, vérifier les consentements et faire valider le message pilote."
       : "If SMS is selected, check opt-ins and approve the pilot message.",
   };
+}
+
+/** Shared channel and week order for the online calendar, PDF and Markdown. */
+export function channelPlanGroups(actions, language) {
+  const rows = [...actions, smsOption(language === "fr")];
+  return Object.keys(reviewers).map(channel => ({
+    channel,
+    rows: rows.filter(row => row.channel === channel)
+      .sort((a, b) => proposedWindow(a)[0] - proposedWindow(b)[0]),
+  })).filter(group => group.rows.length);
 }

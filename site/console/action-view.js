@@ -29,7 +29,15 @@ export function renderAction(action, { state, api, automaticRoutes }) {
     if (/^\/(search|keywords)\//.test(action.route) && !state.property) { out.replaceChildren(renderDataGuide("gsc")); return; }
     btn.disabled = true; out.replaceChildren(el("p", "c-loading", t("running")));
     try {
-      if (action.download) { const blob = await api(action.route, body, { binary: true }); const a = el("a", "btn btn-small", t("download")); a.href = URL.createObjectURL(blob); a.download = action.download; out.replaceChildren(a); a.click(); return; }
+      if (action.download) {
+        const { blob, filename } = await api(action.route, { ...body, language: LANG }, { binary: true });
+        const link = el("a", "btn btn-small", t("download"));
+        link.href = URL.createObjectURL(blob);
+        link.download = filename || "gtm-growth.pdf";
+        out.replaceChildren(link);
+        link.click();
+        return;
+      }
       const data = await api(action.route, body);
       if (data.problem) { out.replaceChildren(renderDataGuide(action.route, { error: data.problem.message, retry: run })); return; }
       out.replaceChildren(...[action.render ? action.render(data, body) : []].flat(), raw(data));
