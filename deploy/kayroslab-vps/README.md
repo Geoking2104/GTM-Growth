@@ -17,6 +17,15 @@ GTM Growth utilise son propre répertoire (`/opt/gtm-growth`), Docker Compose,
 le port local `4300` et les volumes Docker `gtm_growth_*`. Il ne touche donc ni
 aux processus PM2 ni aux ports des deux applications existantes.
 
+## Publier une mise à jour depuis GitHub Actions
+
+1. Vérifier que la CI du commit sur `main` est verte.
+2. Ouvrir [Deploy GTM Growth to KayrosLab VPS](https://github.com/Geoking2104/GTM-Growth/actions/workflows/deploy-kayroslab-vps.yml), choisir `main` et saisir `DEPLOY` dans le champ de confirmation. Pour une mise à jour standard, laisser toutes les cases décochées.
+3. Depuis la page du run, approuver le déploiement dans l’environnement GitHub `production` via **Review deployments**. Le job attend cette approbation avant de démarrer.
+4. Après le succès du run, vérifier [la santé du service](https://gtm.kayroslab.com/health) et ouvrir la page concernée pour confirmer que le changement est visible.
+
+L’option `pap_readiness_only` lance un diagnostic sans reconstruire l’application. Utiliser un run dédié avec les autres cases décochées. Activer `sync_google_api_key` uniquement pour synchroniser la clé PageSpeed / CrUX et après avoir renseigné le secret décrit ci-dessous.
+
 ## Première installation
 
 1. Créer un enregistrement DNS `A` : `gtm.kayroslab.com` -> `51.210.9.71`.
