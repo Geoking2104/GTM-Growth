@@ -109,7 +109,7 @@ function renderInitialResult(url, report) {
 
 async function loadLiveRead(url, host, view, requestId) {
   try {
-    const payload = await requestPublicRead(url, { endpoint: "/api/free-read", onStatus: status => {
+    const payload = await requestPublicRead(url, { endpoint: "/api/free-read", fresh: true, onStatus: status => {
       if (requestId === generation) view.note.textContent = auditStatusText(status, language);
     } });
     if (requestId !== generation) return;

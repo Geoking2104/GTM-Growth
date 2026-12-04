@@ -250,7 +250,7 @@ export function mountPublicRead({ initialUrl = "", language = "fr", endpoint = "
   const box = document.querySelector("#c-public-read");
   if (!form || !input || !error || !box) return;
   let generation = 0;
-  async function run(raw) {
+  async function run(raw, fresh = true) {
     const url = normalisePublicUrl(raw);
     error.textContent = "";
     if (!url) { error.textContent = copy.invalid; input.focus(); return; }
@@ -260,7 +260,7 @@ export function mountPublicRead({ initialUrl = "", language = "fr", endpoint = "
     box.replaceChildren(el("p", "public-panel c-loading", copy.loading));
     const button = form.querySelector("button[type=submit]"); if (button) button.disabled = true;
     try {
-      const data = await requestPublicRead(url, { endpoint, onStatus: status => {
+      const data = await requestPublicRead(url, { endpoint, fresh, onStatus: status => {
         if (id === generation) box.firstChild.textContent = auditStatusText(status, lang);
       } });
       if (id !== generation) return;
@@ -271,6 +271,7 @@ export function mountPublicRead({ initialUrl = "", language = "fr", endpoint = "
     } finally { if (id === generation && button) button.disabled = false; }
   }
   form.addEventListener("submit", (event) => { event.preventDefault(); void run(input.value); });
-  if (initialUrl) { input.value = initialUrl; void run(initialUrl); }
+  // Auto-run on load only reattaches to the saved analysis; an explicit submit always re-measures.
+  if (initialUrl) { input.value = initialUrl; void run(initialUrl, false); }
 }
 import { renderPublicAgent } from "./data-agent.js";
