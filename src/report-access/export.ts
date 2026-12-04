@@ -304,19 +304,19 @@ export function renderReportMarkdown(report: FreeReport360, language: ReportLang
     if (!group.actions.length) continue;
     out.push(`### ${group.title}`, "");
     for (const action of group.actions) {
-    const guide = pdfActionGuide(action, language);
-    out.push(`#### ${++i}. ${channelName(action.pillar, language)} - ${markdownClean(guide.title, 150)}`);
-    out.push(`- ${fr ? "Type" : "Type"}: ${action.kind === "observed_fix" ? (fr ? "constat observé" : "observed finding") : (fr ? "étape conditionnelle" : "conditional next step")}`);
-    out.push(`- ${fr ? "Priorité" : "Priority"}: ${at(PRIORITIES[action.priority] || PRIORITIES.medium, language)}; ${fr ? "effort" : "effort"}: ${action.effort}; ${fr ? "risque" : "change risk"}: ${action.risk}; ${fr ? "responsable" : "owner"}: ${at(OWNERS[action.owner] || OWNERS.technical, language)}`);
-    out.push(`- ${actionDates(report,action,language)} · ${impactLabel(report,action,language)}`);
-    out.push(`- ${fr ? "Pourquoi" : "Why"}: ${markdownClean(guide.why)}`);
-    if (action.proof) {
-      out.push(`- ${fr ? "Preuve" : "Evidence"}: ${markdownClean(proofLabel(action, language), 100)} - ${markdownClean(action.proof.value)} (${date(action.proof.observedAt, language)})`);
-      out.push(`- ${fr ? "Source" : "Source"}: ${markdownUrl(action.proof.sourceUrl)}`);
-    } else out.push(`- ${fr ? "Preuve" : "Evidence"}: ${fr ? "aucun échec observé; connexion à autoriser" : "no measured failure; optional connection"}`);
-    out.push("", ...guide.steps.map((step, index) => `${index + 1}. ${markdownClean(step, 400)}`));
-    out.push("", `**${fr ? "Vérifier" : "Verify"}:** ${markdownClean(guide.verify)}`, "");
-  }
+      const guide = pdfActionGuide(action, language);
+      out.push(`#### ${++i}. ${channelName(action.pillar, language)} - ${markdownClean(guide.title, 150)}`);
+      out.push(`- ${fr ? "Type" : "Type"}: ${action.kind === "observed_fix" ? (fr ? "constat observé" : "observed finding") : (fr ? "étape conditionnelle" : "conditional next step")}`);
+      out.push(`- ${fr ? "Priorité" : "Priority"}: ${at(PRIORITIES[action.priority] || PRIORITIES.medium, language)}; effort: ${fr ? RISK_FR[action.effort] : action.effort}; ${fr ? "risque" : "change risk"}: ${fr ? RISK_FR[action.risk] : action.risk}; ${fr ? "responsable" : "owner"}: ${at(OWNERS[action.owner] || OWNERS.technical, language)}`);
+      out.push(`- ${actionDates(report,action,language)} · ${impactLabel(report,action,language)}`);
+      out.push(`- ${fr ? "Pourquoi" : "Why"}: ${markdownClean(guide.why)}`);
+      if (action.proof) {
+        out.push(`- ${fr ? "Preuve" : "Evidence"}: ${markdownClean(proofLabel(action, language), 100)} - ${markdownClean(action.proof.value)} (${date(action.proof.observedAt, language)})`);
+        out.push(`- ${fr ? "Source" : "Source"}: ${markdownUrl(action.proof.sourceUrl)}`);
+      } else out.push(`- ${fr ? "Preuve" : "Evidence"}: ${fr ? "aucun échec observé; connexion à autoriser" : "no measured failure; optional connection"}`);
+      out.push("", ...guide.steps.map((step, index) => `${index + 1}. ${markdownClean(step, 400)}`));
+      out.push("", `**${fr ? "Vérifier" : "Verify"}:** ${markdownClean(guide.verify)}`, "");
+    }
   }
   out.push(`## ${fr ? "Prochaines étapes datées" : "Dated next steps"}`, "");
   for (const step of brief.schedule) out.push(`- ${step.from} – ${step.to} · ${step.phase} · ${step.owner} · ${step.task} (${step.access})`);
