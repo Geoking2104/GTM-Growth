@@ -19,7 +19,7 @@ const UI = {
     top: "Les 3 priorités à examiner", seePlan: "Voir le plan complet", next: "Étape de connexion",
     print: "Imprimer / enregistrer en PDF", printing: "Le navigateur permet d'enregistrer un PDF A4.",
     planEyebrow: "PLAN D'ACTION 360°", planTitle: "Un plan à transmettre, puis à vérifier",
-    planIntro: "Filtrez par levier. Chaque carte distingue un constat démontré d'une prochaine étape qui nécessite vos données.",
+    planIntro: "Filtrez par levier. Les constats sont regroupés en chantiers ; chaque carte distingue un constat démontré d'une prochaine étape qui nécessite vos données.",
     all: "Tous", priority: "Priorité", effort: "Effort", risk: "Risque", owner: "Responsable", proof: "Preuve", noProof: "Aucune preuve d'échec : étape proposée pour compléter les mesures.",
     why: "Pourquoi agir ?", how: "Comment agir, en 3 étapes", verify: "Comment vérifier ?",
     observed: "Constat observé", conditional: "Étape conditionnelle", readDetails: "Afficher les étapes et la preuve",
@@ -33,6 +33,8 @@ const UI = {
     generalApprove: "Faites relire le changement par le responsable du site avant publication.",
     v2Checks: "contrôles observés / 42", v2Grid: "Visibilité IA de la page · 42 contrôles prouvés", v2Eyebrow: "VISIBILITÉ IA (GEO)",
     v2Intro: "Chaque contrôle est soit observé (conforme ou à corriger), soit à vérifier faute de preuve, soit non applicable avec justification. Un contrôle à vérifier ne compte jamais comme un échec.",
+    v2ScopeNote: "Périmètre de cette lecture publique : les 42 contrôles ci-dessous. La citabilité du contenu, les risques de contenu et la préparation par moteur se mesurent avec les données autorisées de votre espace.",
+    v2Compliance: "Conformité des observés",
     v2Measured: "Observé", v2Unknown: "À vérifier", v2Excluded: "Non applicable", v2Status: "Statut", v2Pass: "Conformes", v2Review: "À corriger", v2Category: "Catégorie", v2ObservedCol: "Contrôles observés",
     v2Summary: "Contrôles de visibilité IA", v2Completion: "Contrôles observés", v2Method: "Référentiel de contrôle GEO",
     v2ScoreTitle: "Note de visibilité IA sur 100 : pas encore calculée", v2ScoreDoneTitle: "Les 42 contrôles sont faits", v2ScoreFailedTitle: "Analyse incomplète : aucune note calculée",
@@ -40,7 +42,7 @@ const UI = {
     v2ScoreMissing: "Restent à vérifier :", v2ScoreHow: "Ces contrôles demandent des éléments qu’une lecture publique ne voit pas, par exemple le rendu complet de la page, qui nécessite de prouver que vous êtes propriétaire du site. Complétez-les dans votre espace : la note sur 100 s’y affichera.",
     v2ScoreDone: "La note sur 100 s’affiche dans votre espace, une fois que vous avez confirmé être propriétaire du site. Elle n’apparaît jamais dans un rapport public sans votre accord.",
     v2ScoreFailed: "La page n’a pas pu être lue entièrement. Relancez l’analyse ; aucune note n’est calculée sur des preuves partielles.", v2ScoreCta: "Compléter l’analyse dans mon espace",
-    visualTitle: "La page, illustrée à partir des éléments lus", visualLabel: "APERÇU RECONSTITUÉ · PAS UNE CAPTURE D’ÉCRAN",
+    visualTitle: "La page, illustrée à partir des éléments lus", visualLabel: "APERÇU RECONSTITUÉ · PAS UNE CAPTURE D'ÉCRAN",
     visualNote: "Titre, description et titres de section proviennent de la réponse HTML. La mise en page d'origine n'a pas été capturée. Pour une capture authentique, vérifiez la propriété du domaine et autorisez un rendu isolé.",
     visualSnippet: "Aperçu du résultat de recherche", visualOutline: "Titres observés sur la page", visualMissing: "Non trouvé dans le HTML",
     connectionsTitle: "Compléter les mesures dans votre espace sécurisé", connectionsIntro: "Ces données ne sont pas déductibles d'une lecture publique. Activez uniquement les sources qui vous appartiennent.",
@@ -48,6 +50,20 @@ const UI = {
     connectionAiNote: "Compte API autorisé ou import de réponses horodatées. Une requête moteur peut être facturée ; validation requise.",
     connectionCrmNote: "Événements GA4/CRM et identités explicites, avec accès cloisonné par client et consentement.",
     connectionSocialNote: "Profils déclarés, analytics autorisées et sources de liens entrants indépendantes à fournir ou connecter.",
+    connectionAiUnlocks: "Débloque : réponses réelles des moteurs, citations observées, part de voix.",
+    connectionCrmUnlocks: "Débloque : conversions GA4/CRM, parcours clients, attribution.",
+    connectionSocialUnlocks: "Débloque : liens entrants, engagement, signaux de provenance.",
+    summaryEyebrow: "SYNTHÈSE", summaryTitle: "L'essentiel en une page",
+    summaryProgress: (done, passed, review, todo) => `${done} contrôles sur 42 prouvés · ${passed} conformes · ${review} à corriger · ${todo} en attente de preuve`,
+    summaryScore: "Aucune note sur 100 n'est affichée tant que tous les contrôles ne sont pas faits.",
+    tocTitle: "Sommaire", tocVisual: "La page, illustrée", tocV2: "Visibilité IA · 42 contrôles", tocPlan: "Plan d'action par chantier", tocNext: "Pour compléter la mesure",
+    nextStepsTitle: "Prochaines étapes",
+    nextSteps: [
+      "Prouvez que vous êtes propriétaire du domaine : cela débloque les contrôles en attente de preuve, la note sur 100 et une capture authentique de la page.",
+      "Ouvrez uniquement les sources qui vous appartiennent : Search Console, moteur IA, GA4/CRM, réseaux sociaux.",
+      "Relancez la même lecture sur la même URL : la comparaison conserve la date et la méthode, sans avant/après inventé.",
+    ],
+    printFooter: "GTM Growth · gtm.kayroslab.com",
   },
   en: {
     eyebrow: "FREE 360° DIAGNOSTIC", title: "Your visibility, made understandable",
@@ -64,7 +80,7 @@ const UI = {
     top: "Top 3 priorities to review", seePlan: "View the full action plan", next: "Connection step",
     print: "Print / save as PDF", printing: "Your browser can save an A4 PDF.",
     planEyebrow: "360° ACTION PLAN", planTitle: "A plan you can hand off and verify",
-    planIntro: "Filter by channel. Every card distinguishes a proven observation from a next step requiring your own data.",
+    planIntro: "Filter by channel. Findings are grouped into workstreams; every card distinguishes a proven observation from a next step requiring your own data.",
     all: "All", priority: "Priority", effort: "Effort", risk: "Risk", owner: "Owner", proof: "Evidence", noProof: "No failure observed: this step would complete the measurement.",
     why: "Why does this matter?", how: "How to act in 3 steps", verify: "How to verify",
     observed: "Observed finding", conditional: "Conditional next step", readDetails: "View instructions and evidence",
@@ -78,6 +94,8 @@ const UI = {
     generalApprove: "Have the website owner review the change before it is published.",
     v2Checks: "observed / 42 controls", v2Grid: "AI visibility of this page · 42 proven checks", v2Eyebrow: "AI VISIBILITY (GEO)",
     v2Intro: "Every check is either observed (passed or to fix), still to verify for lack of proof, or not applicable with a reason. A check still to verify never counts as a failure.",
+    v2ScopeNote: "Scope of this public read: the 42 controls below. Content citability, content risks and per-engine readiness are measured with the authorised data of your workspace.",
+    v2Compliance: "Compliance among observed",
     v2Measured: "Observed", v2Unknown: "To verify", v2Excluded: "Not applicable", v2Status: "Status", v2Pass: "Passed", v2Review: "To fix", v2Category: "Category", v2ObservedCol: "Checks observed",
     v2Summary: "AI visibility checks", v2Completion: "Checks observed", v2Method: "GEO check framework",
     v2ScoreTitle: "AI visibility score out of 100: not calculated yet", v2ScoreDoneTitle: "All 42 checks are done", v2ScoreFailedTitle: "Incomplete analysis: no score calculated",
@@ -93,6 +111,20 @@ const UI = {
     connectionAiNote: "Authorised API account or dated answer import. A model request may incur costs and requires confirmation.",
     connectionCrmNote: "GA4/CRM events and explicitly linked identities, with tenant isolation and consent.",
     connectionSocialNote: "Declared profiles, authorised analytics and independent inbound-link sources to supply or connect.",
+    connectionAiUnlocks: "Unlocks: real engine answers, observed citations, share of voice.",
+    connectionCrmUnlocks: "Unlocks: GA4/CRM conversions, customer journeys, attribution.",
+    connectionSocialUnlocks: "Unlocks: inbound links, engagement, referral signals.",
+    summaryEyebrow: "EXECUTIVE SUMMARY", summaryTitle: "The essentials on one page",
+    summaryProgress: (done, passed, review, todo) => `${done} of 42 controls proven · ${passed} passed · ${review} to fix · ${todo} awaiting evidence`,
+    summaryScore: "No score out of 100 is shown until every check is done.",
+    tocTitle: "Contents", tocVisual: "The page, illustrated", tocV2: "AI visibility · 42 checks", tocPlan: "Action plan by workstream", tocNext: "To complete the measurement",
+    nextStepsTitle: "Next steps",
+    nextSteps: [
+      "Prove you own the domain: this unlocks the checks awaiting evidence, the score out of 100 and an authentic page capture.",
+      "Open only the sources you own: Search Console, AI engine, GA4/CRM, social networks.",
+      "Run the same read on the same URL again: the comparison keeps the date and the method, with no invented before/after.",
+    ],
+    printFooter: "GTM Growth · gtm.kayroslab.com",
   },
 };
 
@@ -122,6 +154,30 @@ const V2_GUIDES = {
 };
 
 const v2Title = geoCheckTitle;
+
+/* Observed fixes are grouped into reviewable workstreams; conditional steps stay separate. */
+const CHANTIER_LABELS = {
+  meta: ["Adresse et métadonnées", "Address and metadata"],
+  content: ["Contenu", "Content"],
+  jsonld: ["Données structurées", "Structured data"],
+  llms: ["Documentation IA", "AI documentation"],
+  brand: ["Identité de marque", "Brand identity"],
+  discovery: ["Découverte IA", "AI discovery"],
+  robots: ["Robots et sitemap", "Robots and sitemap"],
+  rendering: ["Rendu vérifié", "Verified rendering"],
+  conditional: ["Pour compléter la mesure", "To complete the measurement"],
+};
+const CHANTIER_ORDER = ["meta", "content", "jsonld", "llms", "brand", "discovery", "robots", "rendering", "conditional"];
+function chantierFor(action) {
+  if (action.kind !== "observed_fix") return "conditional";
+  if (action.pillar === "geo" && action.checkId) {
+    const prefix = action.checkId[0];
+    return ({ R: "robots", L: "llms", J: "jsonld", M: "meta", C: "content", B: "brand", D: "discovery", P: "rendering" })[prefix] || "meta";
+  }
+  if (["title", "description", "canonical", "open_graph", "robots", "x_robots", "lang"].includes(action.code)) return "meta";
+  if (["jsonld", "schema"].includes(action.code)) return "jsonld";
+  return "content";
+}
 
 /* Editorial instructions are reviewed suggestions, never mutations. */
 const GUIDES = {
@@ -316,6 +372,46 @@ function formatDate(value, lang) {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString(lang === "fr" ? "fr-FR" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
 }
 
+/** One-page executive summary: honest progress, top priorities, table of contents. */
+function renderExecutiveSummary(report, lang, copy, { hasVisual, hasV2 }) {
+  const box = el("div", "report360-summary"); box.id = "c-report360-summary";
+  box.setAttribute("role", "region"); box.setAttribute("aria-label", copy.summaryTitle);
+  box.append(el("p", "report360-eyebrow", copy.summaryEyebrow), el("h2", "", copy.summaryTitle));
+  const v2 = report.geoV2;
+  if (v2 && Array.isArray(v2.controls) && v2.controls.length) {
+    const measured = v2.controls.filter(c => c.status === "measured").length;
+    const passed = v2.controls.filter(c => c.status === "measured" && c.outcome === "pass").length;
+    const review = measured - passed;
+    const unknown = v2.controls.filter(c => c.status === "unknown").length;
+    box.append(el("p", "report360-summary-progress", copy.summaryProgress(measured, passed, review, unknown)));
+    box.append(el("p", "report360-summary-note", copy.summaryScore));
+  }
+  const fixes = report.actions.filter(a => a.kind === "observed_fix").sort((a, b) => (PRIO[a.priority] ?? 5) - (PRIO[b.priority] ?? 5));
+  const highlights = fixes.length ? fixes.slice(0, 3) : report.actions.slice(0, 3);
+  if (highlights.length) {
+    box.append(el("h3", "", copy.top));
+    const highlightList = el("ol", "report360-highlight-list");
+    for (const a of highlights) { const info = guide(a, lang); if (info) highlightList.append(el("li", "", `${labelFor(a.pillar, lang)} · ${info.title}`)); }
+    box.append(highlightList);
+  }
+  const toc = el("nav", "report360-toc"); toc.setAttribute("aria-label", copy.tocTitle);
+  toc.append(el("p", "report360-toc-title", copy.tocTitle));
+  const tocList = el("ul", "");
+  const entries = [];
+  if (hasVisual) entries.push([copy.tocVisual, "#c-report360-visual"]);
+  if (hasV2) entries.push([copy.tocV2, "#c-report360-v2-grid"]);
+  entries.push([copy.tocPlan, "#c-report360-plan"], [copy.tocNext, "#c-report360-connections"]);
+  for (const [label, href] of entries) {
+    const item = el("li", "");
+    const link = el("a", "", label); link.href = href;
+    item.append(link); tocList.append(item);
+  }
+  toc.append(tocList); box.append(toc);
+  const planLink = el("a", "report360-workspace report360-see-plan", copy.seePlan); planLink.href = "#c-report360-plan";
+  box.append(planLink);
+  return box;
+}
+
 /** A styled illustration made only from observed HTML text, never a screenshot. */
 function renderSourcePreview(report, lang, copy) {
   const model = report.sourcePreview;
@@ -330,7 +426,6 @@ function renderSourcePreview(report, lang, copy) {
   chrome.append(span("report360-browser-dots", "● ● ●"), span("report360-browser-url", report.sourceUrl));
   browserFrame.append(chrome);
   const snippet = el("div", "report360-search-result");
-  snippet.append(el("small", "", report.sourceUrl));
   snippet.append(el("strong", "report360-search-title", model.title || copy.visualMissing));
   snippet.append(el("p", "", model.description || copy.visualMissing));
   browserFrame.append(snippet); search.append(browserFrame);
@@ -353,6 +448,7 @@ function renderV2Grid(report, lang, copy) {
   if (!v2 || !Array.isArray(v2.controls)) return null;
   const section = el("section", "report360-v2-grid"); section.id = "c-report360-v2-grid";
   section.append(el("p", "report360-eyebrow", copy.v2Eyebrow), el("h2", "", copy.v2Grid), el("p", "report360-subtitle", copy.v2Intro));
+  section.append(el("p", "report360-v2-scope", copy.v2ScopeNote));
   const measured = v2.controls.filter(c => c.status === "measured").length;
   const passed = v2.controls.filter(c => c.status === "measured" && c.outcome === "pass").length;
   const review = measured - passed;
@@ -385,9 +481,18 @@ function renderV2Grid(report, lang, copy) {
     name.append(renderCategoryIcon(category), span("", labels[lang === "fr" ? 0 : 1]));
     const progress = span("report360-v2-category-progress");
     progress.append(renderCompletionDonut(stats, lang), span("report360-v2-category-count", `${stats.observed}/${stats.total} ${lang === "fr" ? "observés" : "observed"}`));
-    const results = span("report360-v2-results");
     const groupPass = group.filter(c => c.status === "measured" && c.outcome === "pass").length;
     const groupReview = group.filter(c => c.status === "measured" && c.outcome !== "pass").length;
+    // Second, clearly separate gauge: compliance among the proven controls only.
+    // It is never read as a failure when nothing is measured yet.
+    const groupProven = groupPass + groupReview;
+    const compliancePct = groupProven ? Math.round(100 * groupPass / groupProven) : null;
+    const compliance = span("report360-v2-compliance");
+    compliance.setAttribute("role", "img");
+    compliance.setAttribute("aria-label", `${copy.v2Compliance} : ${compliancePct === null ? (lang === "fr" ? "aucun contrôle observé" : "no observed check") : `${compliancePct} % (${groupPass}/${groupProven})`}`);
+    compliance.append(span("report360-v2-compliance-value", compliancePct === null ? "—" : (lang === "fr" ? `${compliancePct}\u00a0%` : `${compliancePct}%`)), span("report360-v2-compliance-label", copy.v2Compliance));
+    progress.append(compliance);
+    const results = span("report360-v2-results");
     for (const [value, label, key] of [[groupPass, copy.v2Pass, "pass"], [groupReview, copy.v2Review, "review"], [stats.unknown, copy.v2Unknown, "unknown"]]) {
       const cell = span(`report360-v2-cell report360-v2-cell-${key}${value ? "" : " is-zero"}`);
       cell.dataset.label = label; cell.setAttribute("aria-label", `${label} : ${value}`);
@@ -449,22 +554,31 @@ function renderScoreStatus(v2, lang, copy, { measured, excluded, unknown }) {
   return box;
 }
 
-function renderConnections(lang, copy) {
-  const section = el("section", "report360-connections");
+function renderConnections(report, lang, copy) {
+  const section = el("section", "report360-connections"); section.id = "c-report360-connections";
   section.append(el("p", "report360-eyebrow", copy.next), el("h2", "", copy.connectionsTitle), el("p", "report360-subtitle", copy.connectionsIntro));
   const items = [
-    ["ai", copy.connectionAi, copy.connectionAiNote],
-    ["crm", copy.connectionCrm, copy.connectionCrmNote],
-    ["social", copy.connectionSocial, copy.connectionSocialNote],
+    ["ai", copy.connectionAi, copy.connectionAiNote, copy.connectionAiUnlocks],
+    ["crm", copy.connectionCrm, copy.connectionCrmNote, copy.connectionCrmUnlocks],
+    ["social", copy.connectionSocial, copy.connectionSocialNote, copy.connectionSocialUnlocks],
   ];
   const grid = el("div", "report360-connection-grid");
-  for (const [id, label, note] of items) {
+  for (const [id, label, note, unlocks] of items) {
     const card = el("article", `report360-connection report360-connection-${id}`);
     const pillar = PILLARS.find(p => p.id === id);
     card.append(span("report360-glyph", pillar?.symbol || "↗"), el("h3", "", label), el("p", "", note));
+    card.append(el("p", "report360-connection-unlocks", unlocks));
     card.append(pillarLink(pillar, lang, copy)); grid.append(card);
   }
-  section.append(grid); return section;
+  section.append(grid);
+  // Dated next steps: what opening each access actually unlocks, in order.
+  const nextSteps = el("div", "report360-next-steps");
+  nextSteps.append(el("h3", "", copy.nextStepsTitle));
+  const list = el("ol", "report360-next-steps-list");
+  for (const step of copy.nextSteps) list.append(el("li", "", step));
+  nextSteps.append(list);
+  section.append(nextSteps);
+  return section;
 }
 
 /** Renders the approved overview, action list and proof-backed tutorial. */
@@ -478,37 +592,60 @@ export function renderFreeReport360(report, language = "fr") {
   meta.append(el("span", "", `${copy.date} ${formatDate(report.observedAt, lang)}`), el("span", "", copy.scope));
   meta.append(safeLink(report.sourceUrl, report.sourceUrl, "report360-source")); lead.append(meta); section.append(lead);
 
+  const preview = renderSourcePreview(report, lang, copy);
+  const v2Grid = renderV2Grid(report, lang, copy);
+  section.append(renderExecutiveSummary(report, lang, copy, { hasVisual: Boolean(preview), hasV2: Boolean(v2Grid) }));
+
   const pillars = el("div", "report360-pillars");
   for (const p of PILLARS) { const model = report.pillars.find(item => item.id === p.id); if (model) { const card = pillarCard(model, lang, copy); if (card) pillars.append(card); } }
   section.append(pillars);
-  const preview = renderSourcePreview(report, lang, copy);
   if (preview) section.append(preview);
-  const v2Grid = renderV2Grid(report, lang, copy);
   if (v2Grid) section.append(v2Grid);
-  const observed = report.actions.filter(a => a.kind === "observed_fix").sort((a, b) => (PRIO[a.priority] ?? 5) - (PRIO[b.priority] ?? 5));
-  const highlights = observed.length ? observed.slice(0, 3) : report.actions.slice(0, 3);
-  const highlightBox = el("div", "report360-highlights");
-  highlightBox.append(el("h3", "", copy.top));
-  const highlightList = el("ol", "report360-highlight-list");
-  for (const a of highlights) { const info = guide(a, lang); if (info) highlightList.append(el("li", "", `${labelFor(a.pillar, lang)} · ${info.title}`)); }
-  highlightBox.append(highlightList); section.append(highlightBox);
 
   const plan = el("section", "report360-plan"); plan.id = "c-report360-plan";
   plan.append(el("p", "report360-eyebrow", copy.planEyebrow), el("h2", "", copy.planTitle), el("p", "report360-subtitle", copy.planIntro));
   const controls = el("div", "report360-controls"); controls.setAttribute("role", "group"); controls.setAttribute("aria-label", copy.planTitle);
   const cards = el("div", "report360-actions");
+  // Observed fixes are grouped into reviewable workstreams; conditional steps
+  // always come last, in their own clearly labelled group.
   const sorted = report.actions.slice().sort((a, b) => (PRIO[a.priority] ?? 5) - (PRIO[b.priority] ?? 5));
-  for (const [index, action] of sorted.entries()) { const card = actionCard(action, lang, copy, index); if (card) cards.append(card); }
+  const grouped = new Map();
+  for (const action of sorted) {
+    const key = chantierFor(action);
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key).push(action);
+  }
+  let index = 0;
+  for (const key of CHANTIER_ORDER) {
+    const items = grouped.get(key);
+    if (!items?.length) continue;
+    const group = el("section", `report360-chantier report360-chantier-${key}`);
+    group.dataset.chantier = key;
+    const head = el("div", "report360-chantier-head");
+    head.append(
+      el("h3", "report360-chantier-title", `${CHANTIER_LABELS[key][lang === "fr" ? 0 : 1]} (${items.length})`),
+      el("p", "report360-chantier-kind", items[0].kind === "observed_fix" ? copy.observed : copy.conditional),
+    );
+    group.append(head);
+    const list = el("div", "report360-chantier-list");
+    for (const action of items) { const card = actionCard(action, lang, copy, index++); if (card) list.append(card); }
+    group.append(list);
+    cards.append(group);
+  }
   function filterBy(selected) {
     for (const button of controls.children) button.setAttribute("aria-pressed", String(button.dataset.pillar === selected));
-    for (const card of cards.children) card.hidden = selected !== "all" && card.dataset.pillar !== selected;
+    for (const card of cards.querySelectorAll(".report360-action")) card.hidden = selected !== "all" && card.dataset.pillar !== selected;
+    for (const group of cards.querySelectorAll(".report360-chantier")) {
+      const visible = [...group.querySelectorAll(".report360-action")].some(card => !card.hidden);
+      group.hidden = selected !== "all" && !visible;
+    }
   }
   for (const id of ["all", ...PILLARS.map(p => p.id)]) {
     const button = el("button", "report360-filter", id === "all" ? copy.all : labelFor(id, lang));
     button.type = "button"; button.dataset.pillar = id;
     button.onclick = () => filterBy(id); controls.append(button);
   }
-  filterBy("all"); plan.append(controls, cards); section.append(plan, renderConnections(lang, copy));
+  filterBy("all"); plan.append(controls, cards); section.append(plan, renderConnections(report, lang, copy));
 
   const footer = el("footer", "report360-footer");
   let printState = null;
@@ -539,6 +676,8 @@ export function renderFreeReport360(report, language = "fr") {
   footer.append(printButton, el("span", "", copy.printing));
   const cta = el("a", "report360-workspace", copy.signIn); cta.href = "#c-login-form"; footer.append(cta);
   footer.append(el("p", "report360-warning", copy.approve), el("p", "report360-method", `${copy.method} : ${report.method} · ${copy.disclaimer}`));
+  // Constant product footer, visible on paper only (see report360-print.css).
+  footer.append(el("p", "report360-print-footer", `${copy.printFooter} · ${report.method} · ${formatDate(report.observedAt, lang)}`));
   section.append(footer);
   return section;
 }
