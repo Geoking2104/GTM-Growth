@@ -7,7 +7,7 @@ Date : 4 décembre 2026 · Statut : décision de cadrage · Propriétaire : Kayr
 Deux surfaces du même produit mesurent la visibilité IA d'une page :
 
 - **La console publique** (rapport 360° gratuit) : cadre **GEO v2.0.0**, 42 contrôles, 8 catégories, note sur 100 **refusée** tant que tous les contrôles ne sont pas prouvés.
-- **Le connecteur** (geo_audit dans le serveur MCP) : cadre **v1**, 43 contrôles, 8 catégories, note sur 100 **calculée** sur les seuls contrôles exécutables sans preuve de propriété.
+- **Le connecteur** (`geo_audit` dans le serveur MCP) : cadre **v1**, 43 contrôles, 8 catégories, note sur 100 **calculée** sur les seuls contrôles exécutables sans preuve de propriété.
 
 Un client peut recevoir les deux livrables (rapport public exporté, audit connecteur). Ils doivent se lire comme **deux profondeurs de mesure du même référentiel**, jamais comme deux produits qui se contredisent (une note contre un refus de note).
 
@@ -27,11 +27,11 @@ Un client peut recevoir les deux livrables (rapport public exporté, audit conne
 
 ## Décisions
 
-1. **Règle du titre descriptif** : un titre conforme fait **20 à 60 caractères** et décrit le sujet de la page. La lecture publique (table SEO) classe déjà les titres trop courts comme à corriger. Le contrôle v1 meta.title du connecteur accepte aujourd'hui un titre très court : à aligner dans un changement ultérieur, livré avec ses tests. Le rapport public affiche la règle (visée 20-60) dans les cartes concernées.
-2. **Robots** : R02 passe quand les bots de citation sont autorisés, mais la preuve doit toujours indiquer si l'autorisation vient d'une **règle explicite** ou du seul groupe générique * ; R05 porte le constat de cohérence. Enrichissement de la formulation de preuve dans src/geo/score/v2/automatic.ts : suivi.
+1. **Règle du titre descriptif** : un titre conforme fait **20 à 60 caractères** et décrit le sujet de la page. La lecture publique (table SEO) classe déjà les titres trop courts comme à corriger. Le contrôle v1 `meta.title` du connecteur accepte aujourd'hui un titre très court : à aligner dans un changement ultérieur, livré avec ses tests. Le rapport public affiche la règle (visée 20-60) dans les cartes concernées.
+2. **Robots** : R02 passe quand les bots de citation sont autorisés, mais la preuve doit toujours indiquer si l'autorisation vient d'une **règle explicite** ou du seul groupe générique `*` ; R05 porte le constat de cohérence. Enrichissement de la formulation de preuve dans `src/geo/score/v2/automatic.ts` : suivi.
 3. **Hors périmètre public assumé** : la citabilité du contenu (12 méthodes), les risques de contenu et la préparation par moteur sont des mesures de l'espace de travail et du connecteur, pas de la lecture publique. Le rapport public le **déclare désormais** (note de périmètre dans la grille des 42 contrôles) pour que l'absence ne se lise pas comme un angle mort.
-4. **Points projetés** : ils restent null dans les actions publiques tant que l'audit n'est pas résolu et le propriétaire d'accord (décision conservée). Aucun « point récupérable » n'est publié sans mesure complète.
-5. **Langue d'export** : le rapport est bilingue ; l'export suit la **langue de la console** (?lang=fr ou ?lang=en), pas celle de l'URL analysée.
+4. **Points projetés** : ils restent `null` dans les actions publiques tant que l'audit n'est pas résolu et le propriétaire d'accord (décision conservée). Aucun « point récupérable » n'est publié sans mesure complète.
+5. **Langue d'export** : le rapport est bilingue ; l'export suit la **langue de la console** (`?lang=fr` ou `?lang=en`), pas celle de l'URL analysée.
 
 ## Historique
 
