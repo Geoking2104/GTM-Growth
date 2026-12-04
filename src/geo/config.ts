@@ -187,6 +187,9 @@ export const SCORE_BANDS: Record<ScoreBand, [number, number]> = {
 /** Points awarded to robots.txt when AI bots are only allowed through `*`. */
 export const ROBOTS_PARTIAL_SCORE = 10;
 
+/** Points awarded to a present <title> outside the shared 20–60 character target. */
+export const META_TITLE_PARTIAL_SCORE = 2;
+
 /** robots.txt larger than the RFC 9309 cap is truncated before parsing. */
 export const ROBOTS_MAX_BYTES = 500 * 1024;
 

@@ -1,6 +1,15 @@
-import { WEIGHTS } from "../config.js";
+import { META_TITLE_PARTIAL_SCORE, WEIGHTS } from "../config.js";
 import type { HtmlDoc } from "../html.js";
 import type { CategoryResult, GeoCheck, MetaAudit } from "../types.js";
+
+/**
+ * Shared descriptive-title rule (decision GEO-FRAMEWORK-CORRESPONDENCE #1):
+ * 20-60 trimmed characters, the same target the public SEO metadata table
+ * and the v2 M01 control apply, so the connector and the console never
+ * disagree about the same title.
+ */
+const TITLE_LENGTH_MIN = 20;
+const TITLE_LENGTH_MAX = 60;
 
 /**
  * Audit the head-level signals AI engines and classic crawlers both read:
@@ -51,11 +60,25 @@ export function auditMeta(
     check(
       "meta.title",
       "Title tag",
-      title ? WEIGHTS.meta_title : 0,
+      !title
+        ? 0
+        : data.titleLength >= TITLE_LENGTH_MIN && data.titleLength <= TITLE_LENGTH_MAX
+          ? WEIGHTS.meta_title
+          : META_TITLE_PARTIAL_SCORE,
       WEIGHTS.meta_title,
-      title ? "pass" : "fail",
-      title ? `${data.titleLength} characters: "${title.slice(0, 80)}"` : "No <title>",
-      title ? undefined : "Add a <title> that names the entity and the page topic — the strongest on-page signal."
+      !title
+        ? "fail"
+        : data.titleLength >= TITLE_LENGTH_MIN && data.titleLength <= TITLE_LENGTH_MAX
+          ? "pass"
+          : "partial",
+      title
+        ? `${data.titleLength} characters (target ${TITLE_LENGTH_MIN}–${TITLE_LENGTH_MAX}): "${title.slice(0, 80)}"`
+        : "No <title>",
+      !title
+        ? "Add a <title> that names the entity and the page topic — the strongest on-page signal."
+        : data.titleLength >= TITLE_LENGTH_MIN && data.titleLength <= TITLE_LENGTH_MAX
+          ? undefined
+          : `Aim for ${TITLE_LENGTH_MIN}–${TITLE_LENGTH_MAX} characters so the title survives a snippet — the same rule as the public report.`
     ),
     check(
       "meta.description",
