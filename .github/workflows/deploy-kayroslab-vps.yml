@@ -67,6 +67,13 @@ jobs:
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
         run: |
           set -euo pipefail
+          if [ "${PAP_READINESS_ONLY}" = true ] && {
+            [ "${SYNC_LOGIN_TITLES}" = true ] || [ "${APPLY_MCP_OAUTH}" = true ] ||
+            [ "${RELOAD_NGINX}" = true ] || [ "${SYNC_GOOGLE_API_KEY}" = true ];
+          }; then
+            echo "PAP readiness is a diagnostic. Disable pap_readiness_only for a deployment or run it with all other options disabled." >&2
+            exit 1
+          fi
           if [ "${SYNC_GOOGLE_API_KEY}" = true ]; then
             if [ -z "${GOOGLE_API_KEY:-}" ]; then
               echo "GOOGLE_API_KEY is empty or missing in the production environment secrets; refusing to deploy, leaving .env.local unchanged." >&2
