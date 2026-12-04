@@ -29,6 +29,8 @@ const COPY = {
     possible: "Effet possible", points: "pts GEO possibles", blocker: "Blocage prioritaire", effort: "Effort", easy: "Faible", medium: "Modéré", hard: "Élevé",
     proof: "Voir la preuve et l’effet", proofSource: "Constat technique du contrôle", doThis: "Comment agir", continue: "Me guider pour corriger", consent: "Toute modification exige votre validation dans votre espace.",
     limitation: "Diagnostic public : une page et ses ressources accessibles. Pas d’accès Google Analytics, Search Console ou Bing Webmaster sans connexion autorisée.",
+    nextStepTitle: "Passez à l’étape suivante", nextStepBody: "Connectez-vous pour retrouver ce rapport, le démarrage guidé et les analyses détaillées de vos domaines autorisés.",
+    nextStepCta: "Continuer dans mon espace", nextStepNote: "La lecture publique reste gratuite ; la connexion sert uniquement à aller plus loin.",
     retry: "Vérifiez l’URL et les règles d’accès du site avant de relancer l’analyse.",
   },
   en: {
@@ -49,6 +51,8 @@ const COPY = {
     possible: "Possible effect", points: "possible GEO pts", blocker: "Priority blocker", effort: "Effort", easy: "Low", medium: "Moderate", hard: "High",
     proof: "See evidence and effect", proofSource: "Raw technical finding", doThis: "How to act", continue: "Guide me through the fix", consent: "Any change requires your approval in your workspace.",
     limitation: "Public diagnostic: one page and accessible resources. No Google Analytics, Search Console or Bing Webmaster access without authorised sign-in.",
+    nextStepTitle: "Take the next step", nextStepBody: "Sign in to find this report again, guided onboarding and the detailed analysis of your authorised domains.",
+    nextStepCta: "Continue in my workspace", nextStepNote: "The public read stays free; signing in is only needed to go further.",
     retry: "Check the URL and site access rules before running the read again.",
   },
 };
@@ -237,7 +241,24 @@ function renderResult(box, data, url, lang) {
   const logos = el("div", "public-engines");
   for (const [label, src] of ENGINES) logos.append(image(src, label));
   enginePanel.append(logos, el("p", "public-micro", copy.enginesNote)); box.append(enginePanel);
-  box.append(socialPanel(data, copy), technicalTables(data, lang, copy), el("p", "public-micro", copy.limitation));
+  box.append(socialPanel(data, copy), technicalTables(data, lang, copy));
+  // End-of-report call to action: the unauthenticated shell places the login
+  // card below; without it (custom shells) the panel degrades to nothing.
+  const loginForm = document.querySelector("#c-login-form");
+  if (loginForm) {
+    const nextStep = el("section", "public-panel public-next-step");
+    nextStep.append(el("h2", "", copy.nextStepTitle), el("p", "public-description", copy.nextStepBody));
+    const nextCta = el("button", "public-url-button", copy.nextStepCta);
+    nextCta.type = "button";
+    nextCta.addEventListener("click", () => {
+      loginForm.scrollIntoView({ behavior: "smooth", block: "center" });
+      const email = loginForm.querySelector("#c-login-email");
+      if (email) email.focus({ preventScroll: true });
+    });
+    nextStep.append(nextCta, el("p", "public-micro", copy.nextStepNote));
+    box.append(nextStep);
+  }
+  box.append(el("p", "public-micro", copy.limitation));
 }
 
 /** Mount once on the unauthenticated shell. API-only; no crawlers or writes run in the browser. */
