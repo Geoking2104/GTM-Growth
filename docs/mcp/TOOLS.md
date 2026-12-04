@@ -205,6 +205,7 @@ Source: `src/tools/geo.ts`. Public URLs only; every check returns its evidence. 
 | `geo_content_risks` | Defensive scan of your own page for patterns that suppress citation: hidden text, LLM instructions in copy or comments, invisible Unicode, CTA overload, thin content and keyword stuffing. Findings carry a severity and a fix; nothing is executed. |
 | `geo_positioning` | On-page competitive positioning: compare your page against 1-5 competitor URLs and report shared vocabulary (undifferentiated), themes unique to you, themes only competitors cover, and a 0-100 overlap score. Uses public page copy only — no rankings, traffic or SERP data. |
 | `geo_platform_readiness` | Per-platform readiness for Google AI Overviews, ChatGPT, Perplexity, Gemini, Microsoft Copilot, Claude and Grok, derived from the GEO audit: score, band, the signals behind it and each engine's main gap. |
+| `geo_report_pdf` | Render the client-ready GEO report PDF for one URL — the exact document the console "Générer le PDF" button and the CLI geo-report command produce: fresh GEO audit, seven-engine readiness, citability, cover, action plan and evidence tables. Returns { filename, bytes, score, band, pdfBase64 }; the base64 payload is the PDF, refused above 2 MB instead of truncated (use the console or CLI export for such URLs). Read-only: fetches the same public URLs an AI crawler reads; nothing is stored or sent. |
 
 ## PAP discovery and site building (GeoSuite ports)
 
