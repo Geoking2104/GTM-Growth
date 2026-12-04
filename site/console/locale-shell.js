@@ -1,3 +1,4 @@
+import { chooseReportLocale } from "./report-locale.js";
 /** Localise the unauthenticated console shell, and link back to the matching
  * marketing language. Authenticated labels remain managed by console/i18n.js. */
 import { LANG } from "./i18n.js";
@@ -63,6 +64,7 @@ const email = document.getElementById("c-login-email");
 if (email) email.placeholder = strings.emailPlaceholder;
 for (const link of document.querySelectorAll(".c-public-languages a")) {
   const lang = link.getAttribute("hreflang");
+  link.addEventListener("click", () => chooseReportLocale(lang));
   const url = new URL(location.href);
   url.searchParams.set("lang", lang);
   link.href = `${url.pathname}${url.search}${url.hash}`;

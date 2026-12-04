@@ -105,6 +105,7 @@
     "pdfkit": "^0.20.2",
     "pg": "^8.23.1",
     "playwright-core": "1.64.1",
+    "qrcode-generator": "2.0.4",
     "zod": "^3.23.8",
     "zod-to-json-schema": "^3.25.2"
   },
@@ -132,6 +133,14 @@
     "skills",
     "assets",
     "site/console/customer-journey-model.js",
+    "site/console/report-metrics.js",
+    "site/console/report-guides.js",
+    "site/console/action-plan.js",
+    "site/console/report-decision.js",
+    "site/fr/server-tables.js",
+    "site/preview.js",
+    "site/i18n.js",
+    "site/reports/opendpe.json",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"

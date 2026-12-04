@@ -3,18 +3,16 @@
 Classic SEO asks "does this page rank?". GEO asks a different question: **when an
 assistant answers a buyer's question, can it read, parse and cite this page?**
 
-`gtm-growth` now audits that second question with the same read-only posture as
-its Google tools: it fetches the public URLs an AI crawler fetches, scores the site
-0–100, and returns the fixes ordered by how many points they recover.
+The public report and the default MCP `geo_audit` return 42 GEO v2 controls with dated evidence. Unresolved controls stay open and the public score is withheld. The compatibility option `rubricVersion: "v1"` returns the legacy eight-category score. The [control crosswalk](mcp/GEO-RUBRIC-CROSSWALK.md) explains how to interpret both versions.
 
-The rubric is adapted from the open-source
+The legacy rubric is adapted from the open-source
 [geo-optimizer-skill](https://github.com/Auriti-Labs/geo-optimizer-skill) model
 (MIT). This is an independent TypeScript implementation inside the MCP server, not
 a fork: same published categories, weights and bands, no Python dependency.
 
 ---
 
-## 1. What is scored
+## 1. Legacy score and budgets
 
 Eight categories, exactly 100 points. Every point belongs to one check, so the
 per-category score is the sum of its checks and can never drift from its cap.
@@ -24,7 +22,7 @@ per-category score is the sum of its checks and can never drift from its cap.
 | **robots.txt** | 18 | File reachable (5). The five citation crawlers — `OAI-SearchBot`, `Claude-SearchBot`, `PerplexityBot`, `Googlebot`, `Applebot` — explicitly allowed (13), or allowed only via `User-agent: *` (10). |
 | **llms.txt** | 18 | File present (5), H1 (2), `>` blockquote (1), H2 sections (2), markdown links (2), ≥1,000 words (2), ≥5,000 words (2), `/llms-full.txt` companion (2). |
 | **Schema JSON-LD** | 16 | Any valid type (2), richness ≥5 attributes per object (3), FAQPage (3), Article (3), Organization (3), WebSite (2). Incomplete types earn 1 point instead of full credit. |
-| **Meta tags** | 14 | `<title>` (5), meta description (2), canonical (3), Open Graph title + description (4). |
+| **Meta tags** | 14 | Title of 20–60 characters in new readings (5), meta description (2), canonical (3), Open Graph title + description (4). |
 | **Content** | 12 | H1 (2), ≥300 words (2), H2 + H3 hierarchy (2), lists/tables (2), key facts + a figure in the first 30% (2), ≥3 numeric tokens (1), outbound citations (1). |
 | **Brand & Entity** | 10 | One brand name across title/og/H1/schema (2), schema description matches meta (1), `sameAs` to Wikipedia/Wikidata/LinkedIn/Crunchbase (3, graded), about link (1), contact details (1), geo signal (1), FAQ depth or dated articles (1). |
 | **Signals** | 6 | `<html lang>` (3), RSS/Atom feed (2), valid `dateModified`/`datePublished` (1). |
@@ -42,8 +40,8 @@ page that needs JavaScript to render, and JSON-LD that fails to parse.
 
 | Tool | What it does | Read-only |
 |---|---|:--:|
-| `geo_audit` | Full audit of one URL: score, per-category breakdown, every check with its evidence, prioritized fixes. | ✅ |
-| `geo_audit_sitemap` | Audits up to 25 pages from the sitemap, reports the site average, the weakest pages, and the checks failing across the site. | ✅ |
+| `geo_audit` | 42-control GEO v2 evidence ledger for one URL. Explicit v1 compatibility mode also available. | ✅ |
+| `geo_audit_sitemap` | Uses the separate legacy v1 model on up to 25 pages from the sitemap, reports the site average, the weakest pages, and the checks failing across the site. | ✅ |
 | `geo_generate_llms_txt` | Builds `/llms.txt` from the sitemap: H1, blockquote, H2 sections, markdown links by priority. | ✅ |
 | `geo_generate_schema` | Builds rich JSON-LD (`website`, `organization`, `faq`, `article`, `product`, `localbusiness`) plus the `<script>` tag. | ✅ |
 | `geo_generate_robots` | Reads the current `robots.txt`, appends explicit `Allow` groups for uncovered AI crawlers, and reports bots that existing rules block — it never overrides a deliberate block. | ✅ |
@@ -102,8 +100,7 @@ pnpm run cli geo-platforms --url https://acme.com
 pnpm run cli geo-report --url https://acme.com --out ./report.pdf
 ```
 
-`geo-audit` prints the same JSON an agent receives: score, breakdown, checks and
-recommendations. `geo-llms`, `geo-schema` and `geo-robots` write the generated
+`geo-audit` retains the versioned legacy score and its CI threshold for existing command-line callers. For the current 42-control ledger use `geo-free-read` or the default `geo_audit` MCP tool. `geo-llms`, `geo-schema` and `geo-robots` write the generated
 artifact when `--out` is given, otherwise print it to stdout.
 
 ### Free read (server-side)
@@ -160,8 +157,7 @@ pnpm run cli geo-report --url https://example.com --out ./report.pdf --contact h
    first 30% of the copy, H2/H3 structure, lists and tables.
 5. **Resolve the entity.** One brand name, `sameAs` to Knowledge Graph pillars,
    contact details, a real `/about`.
-6. **Re-run `geo_audit` and compare.** The score is deterministic for a given
-   page, so a diff is meaningful evidence, not a vibe.
+6. **Re-run `geo_audit` and compare.** Compare dated evidence on the same URL with the same grid and method. A different rubric requires a new baseline.
 
 A worked report with real numbers — 78/100 for `stripe.com`, the 8-category
 breakdown and the returned fix order — is in the README, section 8,

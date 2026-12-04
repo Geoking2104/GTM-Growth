@@ -68,27 +68,32 @@ describe("v2 grid integration", () => {
   const controls = [
     { controlId: "R01", category: "robots", status: "measured", outcome: "pass" },
     { controlId: "R02", category: "robots", status: "unknown" },
-    { controlId: "X01", category: "future_category", status: "measured" },
+    { controlId: "X01", category: "future_category", status: "measured", outcome: "review" },
   ];
   const report = {
     schemaVersion: 1, method: "geo-v2-public-evidence", scope: "single_public_url", sourceUrl: "https://example.com/", observedAt: "2026-11-16T10:20:00Z",
     pillars: [{ id: "geo", coverage: "partial", score: null, observedChecks: 2, needsAttention: 0 }], actions: [],
     geoV2: { gridVersion: "v2.0.0", controls },
   };
-  it.each(["fr", "en"] as const)("adds a donut and pictogram to every category row and the summary in %s", (lang) => {
+  it.each(["fr", "en"] as const)("separates coverage and compliance in every category and the opening summary in %s", (lang) => {
     const document = dom();
     const tree = renderFreeReport360(report, lang); document.body.append(tree);
     const rows = [...tree.querySelectorAll(".report360-v2-category")];
-    expect(rows).toHaveLength(9); // 8 known categories + the unknown key, never dropped
+    expect(rows).toHaveLength(9); // Eight known categories plus the unknown key and its fallback icon.
     for (const row of rows) {
-      expect(row.querySelector("summary .gg-donut[role=img]")).not.toBeNull();
+      expect(row.querySelectorAll("summary .report360-gauge")).toHaveLength(2);
       expect(row.querySelector("summary .gg-category-icon svg")).not.toBeNull();
     }
-    const robots = tree.querySelector('[data-category="robots"] .gg-donut');
-    expect(robots?.textContent).toBe(lang === "fr" ? "50\u00a0%" : "50%");
-    expect(tree.querySelector('[data-category="llms"] .gg-donut')?.className).toContain("gg-donut-empty");
+    const gauge = (category: string, metric: string) => tree.querySelector(`[data-category="${category}"] .report360-gauge-${metric}`);
+    expect(gauge("robots", "coverage")?.textContent).toMatch(/1\/2 · 50\s?%/);
+    expect(gauge("robots", "coverage")?.querySelector("progress")?.getAttribute("aria-label")).toContain(lang === "fr" ? "Couverture" : "Coverage");
+    expect(gauge("robots", "compliance")?.textContent).toMatch(/1\/1 · 100\s?%/);
+    expect(gauge("future_category", "compliance")?.textContent).toMatch(/0\/1 · 0\s?%/);
+    expect(gauge("llms", "coverage")?.querySelector("progress")).toBeNull();
+    expect(gauge("llms", "compliance")?.textContent).toContain(lang === "fr" ? "Indisponible" : "Unavailable");
     expect(tree.querySelector('[data-category="future_category"] .gg-category-icon')?.getAttribute("data-icon")).toBe(FALLBACK_CATEGORY_ICON);
-    expect(tree.querySelector(".report360-v2-overall .gg-donut")?.getAttribute("aria-label")).toContain(lang === "fr" ? "2 sur 3 observés, 67" : "2 of 3 observed, 67");
+    const summaryValue = (key: string) => tree.querySelector(`.report360-decisions [data-metric="${key}"] strong`)?.textContent;
+    expect(["total", "proved", "pass", "review", "pending"].map(summaryValue)).toEqual(["3", "2", "1", "1", "1"]);
   });
 });
 

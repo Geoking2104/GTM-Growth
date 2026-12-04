@@ -103,14 +103,14 @@ describe("white-label client branding", () => {
 
     const download = await fetch(`${base}/download?id=${sent.id}&format=md`, { headers: { Cookie: cookie } });
     expect(download.status).toBe(200);
-    expect(download.headers.get("content-disposition")).toContain(`filename="agence-belle-rive-rapport-360-fr.md"`);
+    expect(download.headers.get("content-disposition")).toContain(`filename="agence-belle-rive-example.org-2026-11-16-report-360-fr.md"`);
     const markdown = await download.text();
     expect(markdown).toContain("# Agence Belle Rive - Rapport gratuit 360°");
     expect(markdown).not.toContain("GTM Growth");
 
     const pdf = await fetch(`${base}/download?id=${sent.id}&format=pdf`, { headers: { Cookie: cookie } });
     expect(pdf.status).toBe(200);
-    expect(pdf.headers.get("content-disposition")).toContain(`filename="agence-belle-rive-rapport-360-fr.pdf"`);
+    expect(pdf.headers.get("content-disposition")).toContain(`filename="agence-belle-rive-example.org-2026-11-16-report-360-fr.pdf"`);
     expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
   });
 });

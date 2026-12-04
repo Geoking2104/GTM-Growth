@@ -634,3 +634,109 @@ body.console-page:has(.public-console:not([hidden])) { --pc-bg:#06060f; --pc-pan
 @media(max-width:900px) { .report360-v2-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } .report360-v2-summary .report360-v2-overall { grid-column:1/-1; } .report360-v2-head { display:none; }
   .report360-v2-category summary { grid-template-columns:minmax(0,1fr) auto; } .report360-v2-results { grid-column:1/-1; grid-template-columns:repeat(3,minmax(0,1fr)); padding-top:.35rem; border-top:1px dashed #e3d9f4; }
   .report360-v2-cell { flex-direction:row; justify-content:center; gap:.35rem; } .report360-v2-cell-label { display:inline; } }
+
+/* Audit identity and channel calendar, shared by the console and verified report. */
+.report360-brand { display:flex; align-items:center; gap:.55rem; color:var(--r-ink); margin-bottom:1rem; }
+.report360-brand img { object-fit:contain; }
+.report360-lead .report360-print { display:inline-block; margin-top:1rem; }
+.report360-print-help { display:none; }
+.report360-gantt { padding:clamp(.85rem,2vw,1.5rem); background:#fff; border:1px solid var(--r-line); border-radius:14px; min-width:0; }
+.report360-gantt p { font-size:.86rem; color:var(--r-muted); }
+.report360-gantt-scroll { overflow-x:auto; }
+.report360-gantt table { border-collapse:collapse; width:100%; min-width:32rem; font-size:.8rem; }
+.report360-gantt th,.report360-gantt td { border-bottom:1px solid var(--r-line); text-align:left; vertical-align:middle; padding:.4rem .55rem; }
+.report360-gantt thead th { color:var(--r-muted); }
+.report360-gantt small { display:block; color:var(--r-muted); font-weight:400; }
+.report360-gantt tbody { --channel:#5b378e; }
+.report360-gantt tbody[data-channel="ai"] { --channel:#37458b; }
+.report360-gantt tbody[data-channel="social"] { --channel:#8f4035; }
+.report360-gantt tbody[data-channel="sms"] { --channel:#25624c; }
+.report360-gantt .report360-channel-label { background:#f4effa; color:var(--channel); }
+.report360-gantt td.report360-week,.report360-gantt thead th:nth-child(n+3) { text-align:center; width:6%; }
+.report360-gantt .planned { color:white; background:var(--channel); }
+
+@media print {
+  .report360-print-help { display:block; font-size:9pt; }
+  .free-report360,.report360-actions,.report360-plan { display:block; overflow:visible; }
+  .free-report360 > * { margin-bottom:6mm; }
+  .report360-action { margin:3mm 0; }
+  .report360-plan .plan-question,.plan-question + p,.plan-filters,.report360-action .plan-copy { display:none!important; }
+  .report360-gantt { break-before:page; }
+  .report360-gantt-scroll { overflow:visible; }
+  .report360-gantt table { min-width:0; }
+  .report360-gantt tr { break-inside:avoid; }
+  .report360-gantt .report360-channel-label { break-after:avoid; }
+}
+
+.report360-contents { display:flex; flex-wrap:wrap; gap:.45rem 1rem; margin-top:1rem; }
+.report360-contents a,.report360-decisions a { color:#50318f; font-weight:650; }
+.report360-decisions,.report360-execution { background:white; border:1px solid var(--r-line); border-radius:16px; padding:clamp(1rem,2vw,1.6rem); }
+.report360-decision-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(6.5rem,1fr)); gap:.4rem; }
+.report360-decision-stat { display:grid; align-content:start; gap:.25rem; padding:.65rem; background:#f7f4fc; border-top:3px solid #7154a6; border-radius:4px; }
+.report360-decision-stat strong { font-size:1.35rem; }
+.report360-decision-stat span,.report360-decision-columns,.report360-execution { font-size:.84rem; line-height:1.4; }
+.report360-decision-stat[data-metric=pass] { border-color:#24816a; }
+.report360-decision-stat[data-metric=review] { border-color:#c46316; }
+.report360-decision-stat[data-metric=pending] { border-color:#7a859b; }
+.report360-decision-columns { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:.6rem 1.2rem; }
+.report360-decision-columns li { margin:.5rem 0; }
+.report360-decision-columns ul,.report360-decision-columns ol { padding-left:1.2rem; }
+.report360-workstream { grid-column:1/-1; min-width:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr)); gap:.6rem; align-items:start; }
+.report360-workstream:has(.report360-action):not(:has(.report360-action:not([hidden]))) { display:none; }
+.report360-workstream h3.report360-workstream-title { grid-column:1/-1; padding:.8rem 0 .25rem; border-bottom:2px solid #e7e1f2; font-size:1.08rem; }
+.report360-action-impact,.report360-action-date { font-size:.8rem; margin:.3rem 0; }
+.report360-gauge { flex:1; display:grid; gap:.18rem; min-width:0; }
+.report360-gauge-label { font-size:.65rem; color:var(--r-muted); }
+.report360-gauge strong { font-size:.72rem; font-variant-numeric:tabular-nums; }
+.report360-gauge progress { width:100%; height:5px; accent-color:#6d48bb; }
+.report360-gauge-compliance progress { accent-color:#20816c; }
+.report360-v2-category-progress { width:100%; align-items:stretch; flex-direction:row; }
+.report360-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.report360-phases { display:grid; gap:.6rem; padding-left:1.2rem; }
+.report360-phases p { margin:.2rem 0; }
+.report360-access { display:grid; grid-template-columns:minmax(7rem,1fr) 2fr; gap:.45rem 1rem; }
+.report360-access dt { font-weight:bold; }
+.report360-access dd { margin:0; }
+@media (max-width:900px) {
+  .report360-v2-category summary { grid-template-columns:minmax(0,1fr); }
+  .report360-v2-category-progress { max-width:18rem; }
+}
+@page audit-report {
+  size:A4 portrait; margin:14mm 12mm 18mm;
+  @top-left { content:" "; }
+  @top-right { content:" "; }
+  @bottom-left { content:var(--report-footer,"GTM Growth"); font:8pt sans-serif; color:#594d69; }
+  @bottom-right { content:counter(page) " / " counter(pages); font:8pt sans-serif; color:#594d69; }
+}
+@media print {
+  body.printing-audit { page:audit-report; }
+  .report360-decision-columns { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .report360-decision-stats { grid-template-columns:repeat(6,minmax(0,1fr)); }
+  .report360-plan,.report360-v2-grid { break-before:page; }
+  .report360-v2-grid,.report360-plan,.report360-workstream,.report360-v2-buckets { display:block; }
+  .report360-workstream h3,.report360-gantt h2,.report360-execution h2,.report360-execution h3,.report360-plan h2 { break-after:avoid; }
+  .report360-detail-grid { display:block; }
+  .report360-action,.report360-v2-row,.report360-execution li { break-inside:avoid; }
+  .report360-action { padding:2.5mm; margin:2mm 0; }
+  .report360-lead { padding:6mm; }
+  .report360-decision-stat { padding:1.5mm; }
+  .report360-workstream { margin-bottom:4mm; }
+  .report360-detail > summary,.report360-detail .report360-proof-label { display:none; }
+}
+@media print {
+  /* The verified handoff already prints each ordered instruction verbatim after the Gantt. */
+  .report-page:has(.report-action-brief pre:not(:empty)) .report360-action .report360-tutorial { display:none; }
+  .free-report360 .report360-action { display:block; padding:2.5mm 3mm; margin:0 0 2mm; }
+  .report360-action-header { margin-bottom:1.5mm; }
+  .report360-tags { margin:1mm 0; }
+  .report360-action > p { margin:1mm 0; line-height:1.25; font-size:8pt; }
+  .report360-action .report360-detail-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:2mm; padding:1.3mm 0 0; }
+  .report-page:has(.report-action-brief pre:not(:empty)) .report360-action .report360-detail-grid { display:block; }
+  .report360-action .report360-proof,.report360-action .report360-tutorial { display:block; padding:1.5mm; }
+  .report360-action .report360-proof > *,.report360-action .report360-tutorial > * { margin:0 0 .6mm; }
+  .report360-action .report360-raw { padding:1mm; }
+  .report360-action .report360-proof small { margin-left:2mm; }
+  .report360-v2-list { display:block; }
+  .report360-v2-row { margin:1mm 0; padding:1mm 2mm; }
+  .report360-v2-row p { margin:1mm 0; font-size:8pt; line-height:1.3; }
+}

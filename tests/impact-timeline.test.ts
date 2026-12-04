@@ -11,7 +11,7 @@ const snapshot = (body: string) => runFreeRead({
     : { url, status: 200, ok: true, headers: {}, body },
 });
 const poor = "<html><head></head><body></body></html>";
-const rich = `<html lang="fr"><head><title>Benchmark</title><meta name="description" content="Desc"><meta property="og:title" content="T"></head><body><h1>Benchmark</h1><h2>Section</h2><p>Texte</p><script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization"}</script></body></html>`;
+const rich = `<html lang="fr"><head><title>Benchmark | Documentation</title><meta name="description" content="Desc"><meta property="og:title" content="T"></head><body><h1>Benchmark</h1><h2>Section</h2><p>Texte</p><script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization"}</script></body></html>`;
 
 /** Clone with an explicit observation date so steps stay deterministic. */
 const observed = (result: FreeReadResult, observedAt: string): FreeReadResult => {
@@ -89,7 +89,7 @@ describe("Impact timeline per scope", () => {
     if (timeline.status !== "timeline") return;
     expect(timeline.steps[0].confidence).toBe("low");
     expect(timeline.steps[0].confidenceReasons).toContain("grid_version_changed");
-    expect(timeline.steps[0].comparison.status).toBe("compared");
+    expect(timeline.steps[0].comparison).toMatchObject({ status: "not_comparable", reason: "grid_mismatch" });
   });
 
   it("keeps a non-comparable pair in the timeline with an explicit reason, never guessing impact", async () => {

@@ -77,7 +77,7 @@ describe.skipIf(!dbUrl)("PostgreSQL audit admission and recovery", () => {
       ? { url: target, status: 404, ok: false, headers: {}, body: "" }
       : { url: target, status: 200, ok: true, headers: {}, body };
     const before = await runFreeRead({ url, fetcher: page("<html><head></head><body></body></html>") });
-    const after = await runFreeRead({ url, fetcher: page("<html lang=\"fr\"><head><title>Benchmark</title><meta name=\"description\" content=\"Desc\"></head><body><h1>Benchmark</h1><h2>Section</h2></body></html>") });
+    const after = await runFreeRead({ url, fetcher: page("<html lang=\"fr\"><head><title>Benchmark | Documentation</title><meta name=\"description\" content=\"Desc\"></head><body><h1>Benchmark</h1><h2>Section</h2></body></html>") });
     const tokenA = key(), tokenB = key(), tokenC = key();
     const jobA = await store.submit(url, tokenA, "compare-ip"), runA = (await store.begin(jobA.id))!;
     time += 1_000;

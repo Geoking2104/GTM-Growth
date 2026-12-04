@@ -170,11 +170,13 @@ anonymous report.
 
 ## Known product limitations
 
-Browser *Print / Save as PDF* remains usable without any email configuration.
-The optional email-code feature adds a server-generated PDF and Markdown,
-but the return link alone is insufficient for access, and the snapshot is not
-a permanent share link. These exports do not generate images or capture the
-target site. A verified-domain screenshot
+Choose **Download the PDF report** on the audit, then verify the receiving email address. The downloaded file includes the audited hostname and the UTC execution date (for example, `gtm-growth-www.example.org-2026-12-04-report-360-en.pdf`). The cover displays the execution time. **Open print-ready PDF** opens the same document for printing.
+
+The four-week channel Gantt lists proposed leads and approvers. The following appendix contains selectable Markdown, with the same UTF-8 text attached inside the PDF. The verified report also offers **Copy Markdown** and a separate action-plan download. The final QR and clickable link reopen this snapshot. Its original recipient can request a fresh code during the seven days following the invitation. Tenant-generated GEO PDFs link to the saved file in the signed-in workspace for as long as that file is retained.
+
+The Node web server retains up to 500 synchronous public observations for up to 24 hours to bind the invitation to the audit displayed. Queued audits use their existing job reference. When a stateless deployment returns no snapshot reference, the invitation form explicitly offers a new audit. Browser printing of the public HTML remains available as a preview.
+
+A verified-domain screenshot
 pipeline, report history, real AI citations, CRM events, social inbound signals,
 multi-page crawling and advanced competitive analysis are separate planned
 features subject to authorization and evidence coverage.

@@ -61,6 +61,7 @@ export const DECISION_VIEWS = {
       item('#catalog','products','Revoir les sources produit','Review product sources','Vérifiez les images, pages et caractéristiques utilisées.','Check the images, pages and product facts being used.'),
     ] },
     { id: 'diffs', icon: 'code', fr: 'Diffs techniques', en: 'Technical diffs', items: [
+      item('#apply_mode/plan','fixes','Suivre le plan par page','Track the page plan','Attribuez une correction et comparez les preuves.','Assign a fix and compare evidence.'),
       item('#apply_mode','fixes','Prévisualiser une correction robots.txt','Preview a robots.txt correction','Comparez le contenu proposé. Aucune écriture directe.','Compare the proposed content. No direct write.','','preview'),
       item('#geo/llms','filecode','Préparer llms.txt','Prepare llms.txt','Validez ou générez le fichier avant une mise en place manuelle.','Validate or generate the file before manual installation.'),
       item('#geo/schema','code','Contrôler le JSON-LD','Check JSON-LD','Lisez les constats avant de préparer une correction.','Read findings before preparing a fix.'),

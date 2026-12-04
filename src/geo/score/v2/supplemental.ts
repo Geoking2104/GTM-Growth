@@ -4,6 +4,7 @@ import { analyzeSocialLinks } from "../../social-links.js";
 import { isSitemapIndex, parseSitemap } from "../../sitemap.js";
 import type { GeoAuditResult } from "../../types.js";
 import { GEO_V2_CONTROLS } from "./approved-grid.js";
+import type { ObservedControl, RobotsProof } from "./calculate.js";
 import type { CoverageObservation } from "./coverage.js";
 
 /** Existing, already fetched evidence only. Never fetch an arbitrary link here. */
@@ -91,38 +92,48 @@ export function collectSupplementalV2(
   const isPage = audit.httpStatus === 200 || audit.httpStatus === 203;
   const doc = isPage && typeof sources.pageHtml === "string" ? HtmlDoc.parse(sources.pageHtml) : null;
   const { robots, llms, schema, meta, ai_discovery: discovery } = audit.details;
-  const observe = (id: string, pass: boolean, proof: string, url = pageUrl): void => {
+  const observe = (id: string, pass: boolean, proof: string, url = pageUrl, details?: Pick<ObservedControl["proof"], "robots" | "social">): void => {
     out.push({ controlId: id, status: "measured", earned: pass ? maxById.get(id)! : 0,
-      proof: { type: "extract", value: truncate(proof, 700), url } });
+      proof: { type: "extract", value: truncate(proof, 700), url, ...details } });
   };
   const unknown = (id: string, reason: string): void => { out.push({ controlId: id, status: "unknown", reason }); };
 
-  // robots.txt + actual page directives: no route-level block is inferred from a root-only status.
-  if (!isPage || robots.status === 0 || !robots.found) {
-    unknown("R03", "Audited HTML and a parseable robots.txt are both required");
-    unknown("R05", "Specific and fallback bot rules were not both observable");
+  // Permission on the actual path (R02) and explicit management of crawler policy
+  // (R05) answer different questions. A wildcard allow can satisfy only the first.
+  if (!robots.found || robots.status <= 0) {
+    for (const id of ["R02", "R03", "R05"]) unknown(id, "No successfully fetched robots.txt to inspect for this path");
   } else {
-    const audited = new URL(pageUrl);
-    const path = audited.pathname + audited.search;
-    const decisions = CITATION_BOTS.map(bot => [bot, allowedFor(bot, robots.groups, path)] as const);
+    const target = new URL(pageUrl);
+    const path = target.pathname + target.search;
+    const robotsUrl = new URL("/robots.txt", origin).href;
+    const wildcard = robots.groups["*"];
+    const wildcardAllowed = wildcard ? allowedFor("*", { "*": wildcard }, path) : true;
+    const decisions: RobotsProof["decisions"] = CITATION_BOTS.map(bot => {
+      const named = Object.keys(robots.groups).some(key => key.toLowerCase() === bot.toLowerCase());
+      return { bot, source: named ? "explicit" : wildcard ? "wildcard" : "default", allowed: allowedFor(bot, robots.groups, path) };
+    });
+    const details = { robots: { path, decisions, wildcardAllowed } };
+    const proof = `Path ${path}; ${decisions.map(d => `${d.bot}: ${d.source} ${d.allowed === null ? "undetermined" : d.allowed ? "allow" : "disallow"}`).join("; ")}`;
+    const unresolved = decisions.some(d => d.allowed === null);
+    if (unresolved) unknown("R02", `Unresolved robots pattern; ${proof}`);
+    else observe("R02", decisions.every(d => d.allowed), proof, robotsUrl, details);
     const noindex = /(?:^|[,\s])(?:noindex|none)(?:$|[,\s])/i.test(meta.robotsMeta ?? "") || meta.xRobotsNoindex;
     const scopedHeader = /(?:^|,)\s*[a-z0-9_-]+\s*:\s*(?:noindex|index|none)/i.test(meta.xRobotsTag ?? "");
-    if (scopedHeader || decisions.some(([, allowed]) => allowed === null)) {
-      unknown("R03", "Robots wildcard/end-anchor or crawler-scoped header requires more specific path/agent evaluation");
+    if (!isPage || scopedHeader || unresolved) {
+      unknown("R03", "Requires observed HTML and unambiguous path-specific robots and indexing directives");
     } else {
-      observe("R03", !noindex && decisions.every(([, allowed]) => allowed),
-        `Path ${path}; bot access ${JSON.stringify(decisions)}; meta=${meta.robotsMeta ?? "default"}; X-Robots-Tag=${meta.xRobotsTag ?? "default"}`,
-        new URL("/robots.txt", origin).href);
+      observe("R03", !noindex && decisions.every(d => d.allowed),
+        `${proof}; meta=${meta.robotsMeta ?? "default"}; X-Robots-Tag=${meta.xRobotsTag ?? "default"}`, robotsUrl);
     }
-    const wildcard = robots.groups["*"];
-    const fallback = wildcard ? allowedFor("*", { "*": wildcard }, path) : true;
-    const specific = decisions.filter(([bot]) => Object.keys(robots.groups).some(key => key.toLowerCase() === bot.toLowerCase()));
-    if (fallback === null || specific.some(([, allowed]) => allowed === null)) {
-      unknown("R05", "Specific/fallback rules use patterns requiring a fully qualified matcher");
-    } else {
-      observe("R05", specific.every(([, allowed]) => allowed === fallback),
-        `Path ${path}; wildcard=${fallback}; specific=${JSON.stringify(specific)}; unspecified bots inherit fallback`,
-        new URL("/robots.txt", origin).href);
+    if (wildcardAllowed === null || unresolved) unknown("R05", `Cannot compare specific and wildcard policies on this path; ${proof}`);
+    else {
+      const inherited = decisions.filter(d => d.source !== "explicit");
+      const conflicts = decisions.filter(d => d.source === "explicit" && wildcard && d.allowed !== wildcardAllowed);
+      const reason = [
+        inherited.length ? `No named policy: ${inherited.map(d => d.bot).join(", ")}` : "Named policies for all citation bots",
+        conflicts.length ? `Different from wildcard: ${conflicts.map(d => d.bot).join(", ")}` : "No conflicting wildcard policy observed",
+      ].join("; ");
+      observe("R05", !inherited.length && !conflicts.length, `${reason}; ${proof}`, robotsUrl, details);
     }
   }
 
@@ -257,11 +268,26 @@ export function collectSupplementalV2(
     observe("C08", distinctLinks.length >= 2,
       `Contextual internal links ${distinctLinks.length}: ${JSON.stringify(distinctLinks.slice(0, 4))}`);
 
-    const social = analyzeSocialLinks(pageUrl, sources.pageHtml!);
-    const mismatched = new Set(social.outboundProfiles.map(profile => profile.platform)).size !== social.outboundProfiles.length;
-    observe("B03", social.outboundProfiles.length > 0 && !mismatched &&
-      social.outboundProfiles.every(profile => profile.sources.includes("anchor") && profile.sources.includes("schema_sameAs")),
-      `Social outbound links: ${JSON.stringify(social.outboundProfiles.map(item => ({ platform: item.platform, url: item.url, sources: item.sources })))}`);
+    const { outboundProfiles } = analyzeSocialLinks(pageUrl, sources.pageHtml!);
+    const platformCounts = new Map<string, number>();
+    for (const item of outboundProfiles) platformCounts.set(item.platform, (platformCounts.get(item.platform) ?? 0) + 1);
+    const missing = (source: "anchor" | "schema_sameAs") =>
+      [...new Set(outboundProfiles.filter(item => !item.sources.includes(source)).map(item => item.platform))];
+    const social = {
+      profileCount: outboundProfiles.length,
+      missingSameAs: missing("schema_sameAs"), missingAnchor: missing("anchor"),
+      conflictingPlatforms: [...platformCounts].filter(([, count]) => count > 1).map(([platform]) => platform),
+      profiles: outboundProfiles.slice(0, 12).map(({ platform, url, sources }) => ({ platform, url: url.slice(0, 512), sources })),
+    };
+    const gaps = [
+      ...(!social.profileCount ? ["No recognized outbound profile"] : []),
+      ...(social.missingSameAs.length ? [`Missing matching JSON-LD sameAs: ${social.missingSameAs.join(", ")}`] : []),
+      ...(social.missingAnchor.length ? [`Missing matching HTML anchor: ${social.missingAnchor.join(", ")}`] : []),
+      ...(social.conflictingPlatforms.length ? [`Multiple profile URLs for: ${social.conflictingPlatforms.join(", ")}`] : []),
+    ];
+    observe("B03", gaps.length === 0,
+      `${gaps.join("; ") || "Matching anchor and sameAs for each distinct platform"}; Social outbound links: ${JSON.stringify(social.profiles)}`,
+      pageUrl, { social });
 
     const articles = schema.objects.filter(node => ["Article", "BlogPosting", "NewsArticle"].some(type => hasType(node, type)));
     if (!articles.length) unknown("B05", "No editorial article or verified expertise declaration is in the audited page snapshot");

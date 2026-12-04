@@ -1,4 +1,4 @@
-import { WEIGHTS } from "../config.js";
+import { WEIGHTS, TITLE_MIN, TITLE_MAX, titleLengthOk } from "../config.js";
 import type { HtmlDoc } from "../html.js";
 import type { CategoryResult, GeoCheck, MetaAudit } from "../types.js";
 
@@ -9,7 +9,8 @@ import type { CategoryResult, GeoCheck, MetaAudit } from "../types.js";
  */
 export function auditMeta(
   doc: HtmlDoc,
-  headers: Record<string, string>
+  headers: Record<string, string>,
+  historicalTitleRule = false,
 ): CategoryResult<MetaAudit> {
   const title = doc.title();
   const description = doc.metaByName("description")?.attrs.content?.trim() || null;
@@ -47,15 +48,16 @@ export function auditMeta(
     fix?: string
   ): GeoCheck => ({ id, category: "meta", label, earned, max, status, evidence, fix });
 
+  const titleOk = historicalTitleRule ? Boolean(title) : titleLengthOk(data.titleLength);
   const checks: GeoCheck[] = [
     check(
       "meta.title",
       "Title tag",
-      title ? WEIGHTS.meta_title : 0,
+      titleOk ? WEIGHTS.meta_title : 0,
       WEIGHTS.meta_title,
-      title ? "pass" : "fail",
+      titleOk ? "pass" : "fail",
       title ? `${data.titleLength} characters: "${title.slice(0, 80)}"` : "No <title>",
-      title ? undefined : "Add a <title> that names the entity and the page topic — the strongest on-page signal."
+      titleOk ? undefined : `Write a title of ${TITLE_MIN}–${TITLE_MAX} characters that names the entity and the page topic.`
     ),
     check(
       "meta.description",

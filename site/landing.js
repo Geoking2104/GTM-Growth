@@ -1,3 +1,4 @@
+import { renderActionPlan } from "./console/report360.js";
 /** Shared FR/EN landing behavior; locale changes copy, never the workflow. */
 import { auditUrlShape, normalizeTarget } from "./preview.js";
 import { dictFor } from "./i18n.js";
@@ -7,6 +8,9 @@ import { translateLiveTables } from "./fr/server-tables.js";
 import { requestPublicRead, auditStatusText } from "./audit-client.js";
 import { node as element, dashboardMetrics, categoryChart, outcomeChart, trendPanel, auditSeries, sitemapActivity } from "./read-dashboard.js";
 import { geoCheckTitle } from "./geo-check-titles.js";
+
+import { sourcePerformance } from "./console/report-metrics.js";
+import { renderReportInvitation } from "./console/report-invite.js";
 
 const language = document.documentElement.lang === "fr" ? "fr" : "en";
 const dict = dictFor(language);
@@ -35,12 +39,10 @@ function renderSources(container, tables) {
   }
   for (const [id, group] of groups) {
     const section = panel(id, element("h3", "", labels[id]));
-    const rows = group.filter(t => !t.sample).flatMap(t => t.rows || []).filter(r => ["pass","warn","fail"].includes(r.status));
-    if (rows.length) {
-      const passed = rows.filter(r => r.status === "pass").length;
-      const pct = Math.round(100 * passed / rows.length);
-      const label = L(`${pct} % conformes · ${rows.length-passed}/${rows.length} signaux évalués à examiner`,
-        `${pct}% passed · ${rows.length-passed}/${rows.length} assessed signals to review`);
+    const {passed,total,percent:pct} = sourcePerformance(group);
+    if (total) {
+      const label = L(`${pct} % conformes · ${total-passed}/${total} signaux évalués à examiner`,
+        `${pct}% passed · ${total-passed}/${total} assessed signals to review`);
       const bar = element("progress", "read-meter");
       bar.max = 100; bar.value = pct; bar.setAttribute("aria-label", label);
       section.append(element("p", "read-source-stat", label), bar);
@@ -109,6 +111,7 @@ function renderInitialResult(url, report) {
 
 async function loadLiveRead(url, host, view, requestId) {
   try {
+    window.dispatchEvent?.(new window.Event("audit_started"));
     const payload = await requestPublicRead(url, { endpoint: "/api/free-read", onStatus: status => {
       if (requestId === generation) view.note.textContent = auditStatusText(status, language);
     } });
@@ -150,6 +153,15 @@ async function loadLiveRead(url, host, view, requestId) {
       item.append(evidence); list.append(item);
     }
     view.actions.append(list); view.actions.hidden = false;
+    if (payload.report360?.actions?.length) {
+      const full = element("details", "live-plan");
+      if (payload.geoV2?.status !== "failed") window.dispatchEvent?.(new window.Event("audit_completed"));
+      full.addEventListener("toggle", () => { if (full.open) window.dispatchEvent?.(new window.Event("live_plan_open")); });
+      full.append(element("summary", "", L("Ouvrir le plan complet", "Open the full plan") + " · " + payload.report360.actions.length), renderActionPlan(payload.report360, language));
+      view.actions.append(full);
+    }
+    const invitation = renderReportInvitation(payload.report360, language, payload.auditJob, null, payload.reportSnapshot);
+    if (invitation) view.actions.after(invitation);
     renderSitemapMap(view.map, payload.sitemapMap, language);
     const activity = sitemapActivity(payload.sitemapMap, observedAt, language);
     if (activity) view.mapActivity.append(activity);

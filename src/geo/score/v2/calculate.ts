@@ -1,10 +1,24 @@
 import { CATEGORY_WEIGHTS, validateGrid } from "./rubric.js";
 import type { ScoreGrid, V2Category } from "./rubric.js";
 
+export interface RobotsProof {
+  path: string;
+  wildcardAllowed: boolean | null;
+  decisions: Array<{ bot: string; source: "explicit" | "wildcard" | "default"; allowed: boolean | null }>;
+}
+
+export interface SocialProof {
+  profileCount: number;
+  missingSameAs: string[];
+  missingAnchor: string[];
+  conflictingPlatforms: string[];
+  profiles: Array<{ platform: string; url: string; sources: string[] }>;
+}
+
 export interface ObservedControl {
   controlId: string;
   earned: number;
-  proof: { type: "extract" | "log" | "file" | "screenshot"; value: string; url: string };
+  proof: { type: "extract" | "log" | "file" | "screenshot"; value: string; url: string; robots?: RobotsProof; social?: SocialProof };
 }
 
 export interface V2Score {

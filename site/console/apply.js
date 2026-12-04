@@ -11,7 +11,7 @@ function sourceDetails(summary, text) {
   return details;
 }
 
-function renderPreview(result) {
+export function renderPreview(result) {
   const preview = result?.preview;
   if (!preview || preview.mode !== "dry-run" || result.writesEnabled !== false)
     throw new Error(L("Réponse de prévisualisation invalide.", "Invalid read-only preview response."));

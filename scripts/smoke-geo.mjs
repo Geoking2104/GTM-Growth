@@ -12,7 +12,7 @@ import { generateRobotsFix } from "../dist/geo/generate/robots.js";
 
 const page = `<!doctype html>
 <html lang="en"><head>
-<title>Smoke Test</title>
+<title>Smoke Test | Offline GEO Audit</title>
 <meta name="description" content="Offline fixture used by the CLI smoke test.">
 <link rel="canonical" href="https://example.com/">
 <meta property="og:title" content="Smoke Test">

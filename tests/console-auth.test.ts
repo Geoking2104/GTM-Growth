@@ -48,7 +48,7 @@ describe("console OIDC", () => {
 
   const app = express();
   app.use(express.json());
-  app.use("/api/console", buildConsoleRouter([{ path: "/echo", needsUrl: false, handler: async ({ user }) => ({ who: user?.preferred_username }) }, { path: "/local-seo/gbp/dashboard", needsUrl: false, handler: async ({ body }) => dashboardInput.parse(body) }], { config, jwksLoader: loader, store }));
+  app.use("/api/console", buildConsoleRouter([{ path: "/report/pdf", needsUrl: false, handler: async () => ({ generated: true }) }, { path: "/echo", needsUrl: false, handler: async ({ user }) => ({ who: user?.preferred_username }) }, { path: "/local-seo/gbp/dashboard", needsUrl: false, handler: async ({ body }) => dashboardInput.parse(body) }], { config, jwksLoader: loader, store }));
   const server = app.listen(0);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/console`;
   afterAll(() => server.close());
@@ -60,6 +60,21 @@ describe("console OIDC", () => {
     const ok = await fetch(`${base}/echo`, { method: "POST", headers: { Authorization: `Bearer ${token({})}`, "Content-Type": "application/json" }, body: "{}" });
     expect(ok.status).toBe(200);
     expect(await ok.json()).toEqual({ who: "geoffroy" });
+  });
+
+  it("requires a verified email on both console PDF paths", async () => {
+    for (const claims of [{}, { email: "reader@acme.fr", email_verified: false }, { email_verified: true }]) {
+      const headers = { Authorization: `Bearer ${token(claims)}` };
+      for (const [path, method] of [["/report/pdf", "POST"], ["/reports/example.pdf", "GET"]]) {
+        const res = await fetch(base + path, { method, headers });
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: "email_verification_required" });
+      }
+    }
+    const headers = { Authorization: `Bearer ${token({ email: "reader@acme.fr", email_verified: true })}` };
+    const generated = await fetch(base + "/report/pdf", { method: "POST", headers });
+    expect(generated.status).toBe(200);
+    expect((await fetch(base + "/reports/example.pdf", { headers })).status).toBe(404);
   });
 
   it("keeps the strict GBP body free of unrelated analytics defaults and prevents caching", async () => {

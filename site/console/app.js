@@ -37,10 +37,11 @@ import { renderOpsActions } from "./actions.js";
 import { renderApplyMode } from "./apply.js";
 import { openWizard, renderAgentHelp } from "./onboarding-wizard.js";
 import { toolbar, renderSearchPerformance, renderQueryPages, renderSitemaps, renderGa4, renderRealtime, renderEcommerce, renderTechnology, renderGtm, renderBing, renderStatus, renderTags, renderSettings } from "./analytics.js";
+import { chooseReportLocale } from "./report-locale.js";
 import { mountPublicRead } from "./public-read.js";
 import { renderAction } from "./action-view.js";
 import { renderDataGuide } from "./data-guidance.js";
-import { resolveWorkspace, workspaceHandoff, featureHandoff } from "./workspace-context.js";
+import { resolveWorkspace, workspaceHandoff, featureHandoff, reportFileFromHash } from "./workspace-context.js";
 import { renderGlobalSeo } from "./global-seo.js";
 import { renderCustomerJourneyWorkspace } from "./customer-journey-workspace.js";
 import { renderCatalog } from "./catalog.js";
@@ -71,7 +72,7 @@ function observeRead(route, data, requestedScope) {
 }
 /** Corps commun des requêtes Track : domaine, propriétés, période. */
 const scope = (extra = {}) => ({ url: state.url || undefined, property: state.property || undefined, ga4Property: state.ga4Property || undefined, bingSite: state.bingSite || undefined, days: state.days, searchType: state.searchType, ...extra });
-const rerender = () => show(current.section, current.tab, current.pinId ? { pinId: current.pinId } : undefined);
+const rerender = () => show(current.section, current.tab, current);
 /** Vue de données : barre de période + rendu ; ne demande pas de domaine. */
 const live = (route, render, opts = {}) => ({ needsDomain: false, async: async () => [toolbar(state, rerender, opts), ...[render(await api(route, scope()))].flat()] });
 const tool = (id) => TABS.find((x) => x.id === id);
@@ -124,7 +125,10 @@ async function fetchApi(route, body, { binary = false } = {}) {
   const res = await fetch(`${API_BASE}${route}`, { method: "POST", headers: { "Content-Type": "application/json", ...headers(token) }, body: JSON.stringify(body), ...(readTimeout ? { signal: AbortSignal.timeout(readTimeout) } : {}) });
   if (res.status === 401) { await login(); throw new Error("Session expirée"); }
   if (!res.ok) { const e = await res.json().catch(() => ({})); const error = new Error(e.error || `HTTP ${res.status}`); error.status = res.status; throw error; }
-  if (binary) return res.blob();
+  if (binary) {
+    const filename = /filename="([\w.-]+\.pdf)"/i.exec(res.headers.get("Content-Disposition") || "")?.[1];
+    return { blob: await res.blob(), filename };
+  }
   const data = await res.json(); observeRead(route, data, requestedScope); return data;
 }
 
@@ -236,6 +240,26 @@ function sourceProgressCopy(ids) {
 async function reportsList() {
   try { const token = await accessToken(); const r = await fetch(`${API_BASE}/reports`, { headers: headers(token) }); return r.ok ? (await r.json()).reports ?? [] : []; } catch { return []; }
 }
+async function savedReportView(file) {
+  const tenant = state.me?.tenant?.id;
+  const token = await accessToken();
+  if (!token || !tenant || tenant !== selectedTenant()) throw new Error(t("loginFail"));
+  const response = await fetch(`${API_BASE}/reports/${encodeURIComponent(file)}`, {
+    headers: { Authorization: `Bearer ${token}`, "X-Tenant": tenant }, cache: "no-store",
+  });
+  if (!response.ok) {
+    if (response.status === 403) throw new Error(LANG === "fr" ? "Vérifiez votre adresse e-mail et votre accès à cet espace client." : "Verify your email address and your access to this workspace.");
+    throw new Error(LANG === "fr" ? "Ce rapport est indisponible dans cet espace client." : "This report is unavailable in this workspace.");
+  }
+  const pdf = await response.blob();
+  if (pdf.type !== "application/pdf" || tenant !== selectedTenant()) throw new Error(t("loginFail"));
+  const url = URL.createObjectURL(pdf);
+  const panel = el("section", "public-panel"), link = el("a", "btn", LANG === "fr" ? "Télécharger ce rapport PDF" : "Download this PDF report");
+  link.href = url; link.download = file;
+  panel.append(el("h3", "", file), link);
+  panel.dispose = () => URL.revokeObjectURL(url);
+  return panel;
+}
 async function latestAiReport() {
   try {
     const [result, competition] = await Promise.all([api("/ai-visibility/datasets", {}), api("/competition/state", {}).catch(() => null)]);
@@ -318,7 +342,8 @@ const SECTIONS = {
     { id: "crm", icon: "crm", build: () => custom("crm", [['timeline','Contacts et timeline','Contacts and timeline'],['connections','Connexions et accès','Connections and access']].map(([id,fr,en])=>({id,label:LANG==='fr'?fr:en,needsDomain:false,async:async()=>renderCrm({api,me:state.me,tab:id})}))) },
     { id: "social", icon: "social", build: () => custom("social", [['campaigns','Campagnes','Campaigns'],['posts','Contenus','Content'],['calendar','Calendrier','Calendar'],['approvals','Validations','Approvals'],['analytics','Résultats','Results'],['creators','Créateurs et contacts','Creators and outreach'],['connections','Comptes','Accounts'],['runs','Traitements','Runs']].map(([id,fr,en])=>({id,label:LANG==='fr'?fr:en,needsDomain:false,async:async()=>renderSocial({api,me:state.me,tab:id})}))) },
     { id: "apply_mode", icon: "fixes", build: () => custom("apply_mode", [
-      { id: "preview", label: LANG === "fr" ? "Correctifs GEO" : "GEO fixes", needsDomain: false, async: async () => renderApplyMode({ api, me: state.me, url: state.url }) }]) },
+      { id: "preview", label: LANG === "fr" ? "Correctifs GEO" : "GEO fixes", needsDomain: false, async: async () => renderApplyMode({ api, me: state.me, url: state.url }) },
+      { id: "plan", label: LANG === "fr" ? "Plan et suivi" : "Action plan", needsDomain: false, async: async () => (await import("./page-plan.js")).renderPagePlan({ api, me: state.me, url: state.url }) }]) },
     { id: "search", icon: "search", build: fromTool("search") },
     { id: "keywords", icon: "keywords", build: () => { const base = fromTool("keywords")(); base.tabs.push({ id: "tracked", label: LANG === "fr" ? "Requêtes suivies" : "Tracked queries", needsDomain: false, async: async () => renderTrackedQueries({ state, api, scope, saveSettings }) }); return base; } },
     { id: "tracking", icon: "tracking", build: () => custom("tracking", [
@@ -379,7 +404,8 @@ let current = { section: "overview", tab: "" };
 function routeFromHash() {
   const [section, tab, id] = location.hash.slice(1).split('/');
   const pinId = section === 'ops' && tab === 'articles' && /^[0-9a-f-]{36}$/.test(id || '') ? id : undefined;
-  return [section, tab, pinId ? { pinId } : undefined];
+  const reportFile = reportFileFromHash(location.hash);
+  return [section, tab, reportFile ? { reportFile } : pinId ? { pinId } : undefined];
 }
 let mountedEditor = null;
 let viewEpoch = 0;
@@ -413,7 +439,8 @@ async function show(sectionId, tabId, initialFilters) {
   const requestedTab = !state.me?.tenant && state.me?.platformAdmin && section.id === 'settings' && !tabId ? 'access' : tabId;
   const tab = def.tabs.find((x) => x.id === requestedTab) ?? def.tabs[0];
   const pinId = section.id === 'ops' && tab.id === 'articles' ? initialFilters?.pinId : undefined;
-  current = { section: section.id, tab: tab.id, pinId };
+  const reportFile = section.id === 'overview' && tab.id === 'reports' ? initialFilters?.reportFile : undefined;
+  current = { section: section.id, tab: tab.id, pinId, reportFile };
   const decision = decisionLocation(section.id, tab.id);
   $('#c-app').dataset.area = decision.area;
   $('.app-side').classList.remove('is-nav-open'); $('#c-nav-toggle').setAttribute('aria-expanded', 'false');
@@ -425,7 +452,7 @@ async function show(sectionId, tabId, initialFilters) {
     }
     consoleCoach.setContext({ section: section.id, tab: tab.id, overview: state.overview, status: state.sourceStatus });
   }
-  history.replaceState(null, "", `#${section.id}${tab.id !== def.tabs[0].id ? `/${tab.id}` : ""}${pinId ? `/${pinId}` : ""}`);
+  history.replaceState(null, "", `#${section.id}${tab.id !== def.tabs[0].id ? `/${tab.id}` : ""}${reportFile || pinId ? `/${reportFile || pinId}` : ""}`);
   document.querySelectorAll(".app-nav a").forEach((a) => { const on = a.dataset.section === decision.area; a.classList.toggle("is-active", on); if (on) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current"); });
   const screenTitle = (section.id === "platform" ? (LANG === "fr" ? "Administration plateforme" : "Platform administration") : section.id === "competition" ? (LANG === "fr" ? "Concurrence" : "Competition") : section.id === "ai_visibility" ? (LANG === "fr" ? "Visibilité IA" : "AI visibility") : t(`s_${section.id}`));
   $("#c-crumb").textContent = decisionLabel(decision.area, LANG);
@@ -460,7 +487,7 @@ async function show(sectionId, tabId, initialFilters) {
   if (!state.url && tab.needsDomain !== false) { panel.append(renderDataGuide("domain")); return; }
   const loading = tab.progress ? el("div", "c-source-progress-host") : el("p", "c-loading", t("loadingOverview")); panel.append(loading);
   try {
-    const nodes = await tab.async(tab.progress ? loading : initialFilters);
+    const nodes = reportFile ? await savedReportView(reportFile) : await tab.async(tab.progress ? loading : initialFilters);
     if (epoch === viewEpoch && panel.isConnected) {
       loading.replaceWith(...[nodes].flat());
       mountedEditor = [nodes].flat().find(node => typeof node?.dispose === 'function') || null;
@@ -505,7 +532,7 @@ function i18nStatic() {
   document.querySelectorAll("[data-i18n-ph]").forEach((n) => { n.placeholder = t(n.dataset.i18nPh); n.setAttribute("aria-label", t(n.dataset.i18nPh)); });
   document.title = t("title");
   const other = LANG === "en" ? "fr" : "en"; const l = $("#c-lang"); l.textContent = other.toUpperCase();
-  l.onclick = (e) => { e.preventDefault(); localStorage.setItem("gtm-console-lang", other); const u = new URL(location.href); u.searchParams.set("lang", other); location.replace(u); };
+  l.onclick = (e) => { e.preventDefault(); chooseReportLocale(other); const u = new URL(location.href); u.searchParams.set("lang", other); location.replace(u); };
 }
 
 function refreshSite() {
@@ -565,6 +592,7 @@ async function loginScreen() {
   const fromUrl = new URLSearchParams(location.search).get("tenant");
   const sub = location.hostname.endsWith(`.${CONSOLE_DOMAIN}`) ? location.hostname : "";
   const label = (n) => (LANG === "en" ? `Sign in to ${n}` : `Se connecter à ${n}`);
+  if (fromUrl && tenant && tenant.id !== fromUrl) { setTenant(null); tenant = null; }
   if (!tenant && (fromUrl || sub)) {
     ready = discover(fromUrl ? { tenant: fromUrl } : { host: sub }).then((x) => { if (x) { tenant = x; setTenant(x); applyBranding(x.branding); btn.textContent = label(x.name); } }).catch(() => {});
   } else if (tenant) { applyBranding(tenant.branding); btn.textContent = label(tenant.name); }

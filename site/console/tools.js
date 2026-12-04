@@ -87,7 +87,7 @@ TABS.push(
   },
   {
     id: "report", label: "Rapport PDF", intro: "Rapport GEO complet (audit, plateformes IA, citabilité) généré à la demande pour le domaine choisi.",
-    actions: [{ id: "pdf", label: "Exporter le rapport PDF", route: "/report/pdf", download: "rapport-geo.pdf", button: "Générer le PDF", params: [{ name: "brandName", label: "Marque (optionnel)" }] }],
+    actions: [{ id: "pdf", label: "Exporter le rapport PDF", route: "/report/pdf", download: true, button: "Générer le PDF", params: [{ name: "brandName", label: "Marque (optionnel)" }] }],
   },
 );
 

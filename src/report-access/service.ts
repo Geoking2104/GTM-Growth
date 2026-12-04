@@ -14,6 +14,11 @@ import type { WhiteLabelBrand } from "./brand.js";
 import { sealAddress, openAddress, FOLLOWUP_MAX_ATTEMPTS, type DueFollowUp, type FollowUpChoice, type ScheduledMilestone } from "./follow-ups.js";
 import { planFollowUps } from "../impact/follow-ups.js";
 
+import type { openDpeSample } from "./archive.js";
+
+type SavedReport = FreeReport360 | typeof openDpeSample;
+export const isArchivedSample = (report: SavedReport): report is typeof openDpeSample => "kind" in report && report.kind === "archived_sample" && report.sample === "opendpe";
+
 export type ReportLanguage = "fr" | "en";
 export interface ReportInvitation {
   id: string;
@@ -69,6 +74,10 @@ export class ReportAccessService {
     this.db.pragma("journal_mode = DELETE");
     this.db.pragma("busy_timeout = 10000");
     this.db.exec(`
+      CREATE TABLE IF NOT EXISTS read_snapshots (
+        ref TEXT PRIMARY KEY, source_url TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS read_snapshots_age ON read_snapshots(created_at);
       CREATE TABLE IF NOT EXISTS invitations (
         id TEXT PRIMARY KEY, email_digest TEXT NOT NULL, ip_digest TEXT NOT NULL,
         code_digest TEXT NOT NULL, payload TEXT NOT NULL, language TEXT NOT NULL,
@@ -92,6 +101,11 @@ export class ReportAccessService {
       );
       CREATE INDEX IF NOT EXISTS invitation_request_email ON invitation_requests(email_digest,created_at);
       CREATE INDEX IF NOT EXISTS invitation_request_ip ON invitation_requests(ip_digest,created_at);
+      CREATE TABLE IF NOT EXISTS code_renewals (
+        ip_digest TEXT NOT NULL, invitation_id TEXT, requested_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS code_renewal_ip ON code_renewals(ip_digest, requested_at);
+      CREATE INDEX IF NOT EXISTS code_renewal_invite ON code_renewals(invitation_id, requested_at);
       CREATE TABLE IF NOT EXISTS follow_ups (
         id TEXT PRIMARY KEY,
         email_digest TEXT NOT NULL,
@@ -127,10 +141,32 @@ export class ReportAccessService {
     this.db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now);
     this.db.prepare("DELETE FROM invitations WHERE created_at < ?").run(now - RETENTION_MS);
     this.db.prepare("DELETE FROM invitation_requests WHERE created_at < ?").run(now - RETENTION_MS);
+    this.db.prepare("DELETE FROM code_renewals WHERE requested_at <= ?").run(now - 86_400_000);
     this.db.prepare("DELETE FROM follow_ups WHERE created_at < ?").run(now - FOLLOWUP_RETENTION_MS);
   }
 
-  async invite(input: { email: unknown; url: string; language: ReportLanguage; ip: string; requestKey?: string; snapshotId?: string; brand?: WhiteLabelBrand | null; followUp?: FollowUpChoice | null }, reader: ReportReader, send: MailSender): Promise<{ id: string; expiresIn: number }> {
+  /** Stages an anonymous synchronous read until the visitor requests their email code. */
+  saveSnapshot(report: FreeReport360): string | undefined {
+    const payload = JSON.stringify(report);
+    if (Buffer.byteLength(payload) > MAX_REPORT_BYTES || report.httpStatus < 200 || report.httpStatus >= 400) return;
+    const ref = this.digest(`snapshot:${payload}`);
+    const now = this.now();
+    this.db.transaction(() => {
+      this.db.prepare("DELETE FROM read_snapshots WHERE created_at<=?").run(now - 86_400_000);
+      this.db.prepare("INSERT OR IGNORE INTO read_snapshots VALUES (?,?,?,?)").run(ref, report.sourceUrl, payload, now);
+      this.db.prepare("DELETE FROM read_snapshots WHERE rowid IN (SELECT rowid FROM read_snapshots ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET 500)").run();
+    }).immediate();
+    return ref;
+  }
+
+  readSnapshot(ref: string, url: string): FreeReport360 {
+    const row = this.db.prepare("SELECT payload FROM read_snapshots WHERE ref=? AND source_url=? AND created_at>?")
+      .get(ref, url, this.now() - 86_400_000) as { payload: string } | undefined;
+    if (!row) throw new ReportAccessError(410, "snapshot_unavailable");
+    return JSON.parse(row.payload) as FreeReport360;
+  }
+
+  async invite(input: { email: unknown; url: string; language: ReportLanguage; ip: string; requestKey?: string; snapshotId?: string; brand?: WhiteLabelBrand | null; followUp?: FollowUpChoice | null }, reader: (url: string) => Promise<SavedReport>, send: MailSender): Promise<{ id: string; expiresIn: number }> {
     const email = normaliseReportEmail(input.email);
     if (!email) throw new ReportAccessError(400, "invalid_email");
     const followUp = input.followUp ?? "none";
@@ -164,10 +200,14 @@ export class ReportAccessService {
       return null;
     }).immediate();
     if (reused) return reused;
-    let report: FreeReport360;
+    let report: SavedReport;
     try { report = await reader(input.url); }
-    catch { this.db.prepare("UPDATE invitation_requests SET state='failed' WHERE request_digest=?").run(requestDigest); throw new ReportAccessError(502, "report_unavailable"); }
-    if (report.schemaVersion !== 1 || report.scope !== "single_public_url") throw new ReportAccessError(502, "report_unavailable");
+    catch (error) {
+      this.db.prepare("UPDATE invitation_requests SET state='failed' WHERE request_digest=?").run(requestDigest);
+      if (error instanceof ReportAccessError) throw error;
+      throw new ReportAccessError(502, "report_unavailable");
+    }
+    if (!isArchivedSample(report) && (report.schemaVersion !== 1 || report.scope !== "single_public_url")) throw new ReportAccessError(502, "report_unavailable");
     const payload = JSON.stringify(report);
     if (Buffer.byteLength(payload, "utf8") > MAX_REPORT_BYTES) throw new ReportAccessError(413, "report_too_large");
     const id = randomUUID();
@@ -191,7 +231,7 @@ export class ReportAccessService {
     // Agency explicitly opted into J+14/J+28 follow-ups: seal the recipient
     // address and plan both milestones from the observed date. Nothing is
     // scheduled when the choice stays "none" (the default).
-    if (followUp === "auto") this.scheduleFollowUps(email, emailDigest, input.language, input.brand ?? null, report, now);
+    if (followUp === "auto" && !isArchivedSample(report)) this.scheduleFollowUps(email, emailDigest, input.language, input.brand ?? null, report, now);
     return { id, expiresIn: CODE_TTL_MS / 1000 };
   }
 
@@ -259,6 +299,48 @@ export class ReportAccessService {
     return { followUps: rows.map(r => ({ milestone: r.milestone, dueAt: new Date(r.due_at).toISOString(), status: r.status, sentAt: r.sent_at, attempts: r.attempts })) };
   }
 
+  /** Reopen the same saved snapshot on another device without rerunning the audit.
+   * A discarded snapshot cannot be revived, and only its original recipient gets a code. */
+  async renewCode(input: { id: unknown; email: unknown; ip: string }, send: MailSender): Promise<void> {
+    const email = normaliseReportEmail(input.email);
+    if (!email || typeof input.id !== "string" || !/^[0-9a-f-]{36}$/.test(input.id)) throw new ReportAccessError(400, "invalid_request");
+    const id = input.id, now = this.now();
+    const emailDigest = this.digest(`email:${email}`), ipDigest = this.digest(`ip:${input.ip}`);
+    this.cleanup(now);
+    const reserved = this.db.transaction(() => {
+      const count = this.db.prepare("SELECT COUNT(*) AS count FROM code_renewals WHERE ip_digest=? AND requested_at>?")
+        .get(ipDigest, now - 3_600_000) as { count: number };
+      if (count.count >= MAX_IP_HOUR) throw new ReportAccessError(429, "too_many_requests");
+      const row = this.db.prepare("SELECT * FROM invitations WHERE id=? AND email_digest=? AND created_at>?")
+        .get(id, emailDigest, now - RETENTION_MS) as RecordRow | undefined;
+      const previous = this.db.prepare("SELECT COUNT(*) AS count, MAX(requested_at) AS last FROM code_renewals WHERE invitation_id=? AND requested_at>?")
+        .get(id, now - 86_400_000) as { count: number; last: number | null };
+      const allowed = row && previous.count < MAX_EMAIL_DAY && (previous.last === null || now - previous.last >= 60_000);
+      // Count every caller's request. Only successful reservations consume the report's budget.
+      this.db.prepare("INSERT INTO code_renewals VALUES (?,?,?)").run(ipDigest, allowed ? id : null, now);
+      if (!row || !allowed) return null;
+      let code: string, digest: string;
+      do {
+        code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+        digest = this.digest(`code:${id}:${emailDigest}:${code}`);
+      } while (digest === row.code_digest);
+      const expiresAt = Math.min(now + CODE_TTL_MS, row.created_at + RETENTION_MS);
+      this.db.prepare("UPDATE invitations SET code_digest=?, expires_at=?, attempts=0, consumed_at=NULL WHERE id=?")
+        .run(digest, expiresAt, id);
+      return { row, code, digest, expiresAt };
+    }).immediate();
+    if (!reserved) return;
+    const { row, code, digest, expiresAt } = reserved;
+    try {
+      await send({ id, email, code, expiresAt, language: row.language, url: (JSON.parse(row.payload) as SavedReport).sourceUrl });
+    } catch {
+      // Restore the preceding challenge on a delivery failure, unless it was already
+      // replaced or consumed. The public response stays identical for known and unknown recipients.
+      this.db.prepare("UPDATE invitations SET code_digest=?, expires_at=?, attempts=?, consumed_at=? WHERE id=? AND code_digest=? AND consumed_at IS NULL")
+        .run(row.code_digest, row.expires_at, row.attempts, row.consumed_at, id, digest);
+    }
+  }
+
   verify(input: { id: unknown; email: unknown; code: unknown }): { token: string; expiresIn: number } {
     const now = this.now();
     const email = normaliseReportEmail(input.email);
@@ -271,13 +353,13 @@ export class ReportAccessService {
     const proposed = this.digest(`code:${id}:${digest}:${code}`);
     const matches = timingSafeEqual(Buffer.from(proposed, "hex"), Buffer.from(row.code_digest, "hex"));
     if (!matches || digest !== row.email_digest) {
-      this.db.prepare("UPDATE invitations SET attempts = attempts + 1 WHERE id = ? AND consumed_at IS NULL").run(id);
+      this.db.prepare("UPDATE invitations SET attempts = attempts + 1 WHERE id = ? AND code_digest = ? AND consumed_at IS NULL").run(id, row.code_digest);
       throw new ReportAccessError(401, "invalid_or_expired_code");
     }
 
     const token = randomBytes(32).toString("base64url");
     const consume = this.db.transaction(() => {
-      const claimed = this.db.prepare("UPDATE invitations SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL AND attempts < ? AND expires_at > ?").run(now, id, MAX_ATTEMPTS, now);
+      const claimed = this.db.prepare("UPDATE invitations SET consumed_at = ? WHERE id = ? AND code_digest = ? AND consumed_at IS NULL AND attempts < ? AND expires_at > ?").run(now, id, row.code_digest, MAX_ATTEMPTS, now);
       if (claimed.changes !== 1) throw new ReportAccessError(401, "invalid_or_expired_code");
       this.db.prepare("INSERT INTO sessions (token_digest, invitation_id, expires_at) VALUES (?, ?, ?)")
         .run(this.digest(`session:${token}`), id, now + SESSION_TTL_MS);
@@ -295,7 +377,8 @@ export class ReportAccessService {
         AND ((i.consumed_at IS NULL AND i.expires_at>?) OR EXISTS (
           SELECT 1 FROM sessions s WHERE s.invitation_id=i.id AND s.expires_at>?
         ))`).get(input.id, this.digest(`email:${email}`), now - RETENTION_MS, now, now) as { payload: string } | undefined;
-      if (!row || new URL((JSON.parse(row.payload) as FreeReport360).sourceUrl).href !== input.page) throw new ReportAccessError(404, 'report_scope_unavailable');
+      const report = row ? JSON.parse(row.payload) as SavedReport : null;
+      if (!report || isArchivedSample(report) || new URL(report.sourceUrl).href !== input.page) throw new ReportAccessError(404, 'report_scope_unavailable');
       const existing = this.db.prepare('SELECT 1 FROM invitation_evidence WHERE invitation_id=? AND tenant_id=? AND pin_id=?').get(input.id, input.tenantId, input.pinId);
       const count = this.db.prepare('SELECT count(*) AS total FROM invitation_evidence WHERE invitation_id=?').get(input.id) as { total: number };
       if (!existing && count.total >= 20) throw new ReportAccessError(409, 'report_evidence_limit');
@@ -308,7 +391,7 @@ export class ReportAccessService {
     this.db.prepare('DELETE FROM invitation_evidence WHERE invitation_id=? AND tenant_id=?').run(id, tenantId);
   }
 
-  authorisedReport(id: unknown, token: unknown, includeEvidence = false): { report: FreeReport360; language: ReportLanguage; brand: WhiteLabelBrand | null; visibilityEvidence?: PrivateVisibilityEvidence[] } {
+  authorisedReport(id: unknown, token: unknown, includeEvidence = false): { report: SavedReport; language: ReportLanguage; brand: WhiteLabelBrand | null; visibilityEvidence?: PrivateVisibilityEvidence[] } {
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/.test(id) || typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
       throw new ReportAccessError(401, "verification_required");
     }
@@ -317,7 +400,7 @@ export class ReportAccessService {
       .get(this.digest(`session:${token}`), id, this.now(), this.now() - RETENTION_MS) as RecordRow | undefined;
     if (!row) throw new ReportAccessError(401, "verification_required");
     const evidence = includeEvidence ? this.db.prepare('SELECT payload FROM invitation_evidence WHERE invitation_id=? ORDER BY rowid').all(row.id) as Array<{ payload: string }> : [];
-    return { report: JSON.parse(row.payload) as FreeReport360, language: row.language, brand: row.brand ? JSON.parse(row.brand) as WhiteLabelBrand : null,
+    return { report: JSON.parse(row.payload) as SavedReport, language: row.language, brand: row.brand ? JSON.parse(row.brand) as WhiteLabelBrand : null,
       ...(evidence.length ? { visibilityEvidence: evidence.map(item => JSON.parse(item.payload) as PrivateVisibilityEvidence) } : {}) };
   }
 

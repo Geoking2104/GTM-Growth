@@ -214,7 +214,7 @@ function renderResult(box, data, url, lang) {
   if (metrics.children.length) box.append(metrics);
   const report = renderFreeReport360(data.report360, lang);
   if (report) box.append(report);
-  const invitation = renderReportInvitation(data.report360, lang, data.auditJob);
+  const invitation = renderReportInvitation(data.report360, lang, data.auditJob, null, data.reportSnapshot);
   if (invitation) box.append(invitation);
   // The impact trajectory and the J+14/J+28 reminders of this requestor's own
   // snapshots use the run token of the audit job; without a job nothing mounts.

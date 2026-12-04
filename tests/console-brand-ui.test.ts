@@ -20,9 +20,13 @@ it('identifies known providers locally and keeps unknown names as safe text', as
 it('shows real scores including zero and leaves unknown readiness unfilled', async () => {
   const { renderOverview } = await import('../site/console/overview.js');
   const host = document.createElement('main');
-  host.append(...renderOverview({ geo: { score: 42, projectedScore: 100 }, platforms: [
+  host.append(...renderOverview({ geo: { score: 42, projectedScore: 100 }, geoV2: { controls: [
+    { status: "measured", outcome: "review" }, { status: "unknown", outcome: "unknown" },
+  ] }, platforms: [
     { label: 'ChatGPT', score: 42 }, { label: 'Gemini', score: 0 }, { label: 'Claude', score: null },
   ] }));
+  expect(host.querySelector('.v-gauge')?.textContent).toContain('GEO v2 · Evidence coverage50 %1/2 checks evidenced');
+  expect(host.querySelector('figcaption')?.textContent).toContain('GEO v1');
   const rows = [...host.querySelectorAll('.v-engine-rank')];
   expect(rows.map(r => r.querySelector('.rank-score')?.textContent)).toEqual(['42', '0', '—']);
   expect(rows.map(r => r.querySelector('.v-score-track i')?.getAttribute('style') ?? null)).toEqual(['width:42%', 'width:0%', null]);
