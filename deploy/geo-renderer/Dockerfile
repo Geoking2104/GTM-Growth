@@ -4,8 +4,10 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN corepack enable pnpm && pnpm install --frozen-lockfile
 COPY tsconfig.json ./
 COPY src ./src
-# Main's source imports the shared console model; the root Dockerfile copies it for typecheck parity.
-COPY site/console/customer-journey-model.* ./site/console/
+# The common TypeScript build also imports the report modules shared with the website.
+COPY site/console/customer-journey-model.* site/console/report-metrics.* site/console/report-guides.* site/console/action-plan.* ./site/console/
+COPY site/preview.* site/i18n.* ./site/
+COPY site/fr/server-tables.* ./site/fr/
 RUN pnpm run build && pnpm prune --prod
 
 FROM mcr.microsoft.com/playwright:v1.64.1-noble

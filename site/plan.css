@@ -13,9 +13,6 @@
   font-size: clamp(36px, 4.3vw, 65px);
   text-wrap: balance;
 }
-.growth-home .hero .check-form {
-  grid-template-columns: 1fr;
-}
 .example-hero,
 .example-plan,
 .plan-steps a {
