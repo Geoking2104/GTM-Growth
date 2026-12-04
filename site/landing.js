@@ -100,7 +100,15 @@ function renderInitialResult(url, report) {
   const mapActivity = element("div");
   inventory.append(mapActivity);
   actions.className += " read-panel read-actions";
-  result.replaceChildren(head, metrics, charts, geo, actions, next, panel("address", heading, addressNote, renderChecks(report)), apiHeading, note, tables, inventory);
+  const nextPanel = element("section", "read-panel read-next");
+  const nextPanelTitle = element("h3", "", L("Passez à l’étape suivante", "Take the next step"));
+  const nextPanelBody = element("p", "gg-note", L("Ouvrez votre rapport 360° complet : les questions de vos clients, les chantiers priorisés et les correctifs à appliquer. Votre lecture est conservée, le rapport reprend la mesure sans réanalyser votre site.", "Open your full 360° report: your customers’ questions, prioritized workstreams and the fixes to apply. Your read is kept, the report reuses it without re-analyzing your site."));
+  const nextPanelCta = element("a", "btn read-next-cta", L("Ouvrir mon rapport 360° complet", "Open my full 360° report"));
+  nextPanelCta.href = `/console/?lang=${language}#c-public-read`;
+  const nextPanelContact = element("a", "read-next-secondary", L("Discuter avec un expert →", "Talk to an expert →"));
+  nextPanelContact.href = "#contact";
+  nextPanel.append(nextPanelTitle, nextPanelBody, nextPanelCta, nextPanelContact);
+  result.replaceChildren(head, metrics, charts, geo, actions, next, panel("address", heading, addressNote, renderChecks(report)), apiHeading, note, tables, inventory, nextPanel);
   result.hidden = false;
   result.scrollIntoView({ behavior: "instant", block: "start" });
   title.focus({ preventScroll: true });
@@ -109,7 +117,7 @@ function renderInitialResult(url, report) {
 
 async function loadLiveRead(url, host, view, requestId) {
   try {
-    const payload = await requestPublicRead(url, { endpoint: "/api/free-read", onStatus: status => {
+    const payload = await requestPublicRead(url, { endpoint: "/api/free-read", fresh: true, onStatus: status => {
       if (requestId === generation) view.note.textContent = auditStatusText(status, language);
     } });
     if (requestId !== generation) return;

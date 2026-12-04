@@ -40,3 +40,37 @@ it("retrieves a saved snapshot directly after reload without revalidating or sub
   expect(fetcher).toHaveBeenCalledTimes(1); expect(fetcher.mock.calls[0][1].method).toBeUndefined();
   expect(result.report360.observedAt).toBe("saved-observation");
 });
+it("re-runs a fresh analysis on an explicit request instead of replaying the completed snapshot", async () => {
+  vi.stubGlobal("location", { href: "https://gtm.kayroslab.com/console/" });
+  const values = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v), removeItem: (k: string) => values.delete(k) });
+  values.set("gtm-audit:/api/free-read:https://example.com/old-snapshot",
+    JSON.stringify({ id: "saved-id", token: "D".repeat(43), expiresAt: Date.now() + 60000 }));
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "saved-id", status: "completed", result: { report360: { observedAt: "stale-observation" } } }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ auditJob: { id: "new-job", status: "completed", result: { report360: { observedAt: "fresh-observation" } } } }) });
+  vi.stubGlobal("fetch", fetcher);
+  const result = await requestPublicRead("https://example.com/old-snapshot", { fresh: true });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(fetcher.mock.calls[1][1].method).toBe("POST");
+  expect(fetcher.mock.calls[1][1].headers["Idempotency-Key"]).not.toBe("D".repeat(43));
+  expect(result.report360.observedAt).toBe("fresh-observation");
+  expect(result.auditJob.id).toBe("new-job");
+});
+it("still reattaches to a running analysis when a fresh request arrives", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("location", { href: "https://gtm.kayroslab.com/console/" });
+  vi.stubGlobal("sessionStorage", { getItem: () => JSON.stringify({ id: "running-id", token: "D".repeat(43), expiresAt: Date.now() + 60000 }), setItem() {} });
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "running-id", status: "running", result: null }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "running-id", status: "completed", result: { report360: { observedAt: "reattached" } } }) });
+  vi.stubGlobal("fetch", fetcher);
+  const onStatus = vi.fn();
+  const work = requestPublicRead("https://example.com/running", { fresh: true, onStatus });
+  await vi.advanceTimersByTimeAsync(2100);
+  const result = await work;
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(String(fetcher.mock.calls[0][0])).toBe("https://gtm.kayroslab.com/api/audits/running-id");
+  expect(onStatus).toHaveBeenCalledWith("running");
+  expect(result.report360.observedAt).toBe("reattached");
+});
