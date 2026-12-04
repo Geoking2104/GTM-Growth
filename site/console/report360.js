@@ -45,6 +45,7 @@ const UI = {
     visualTitle: "La page, illustrée à partir des éléments lus", visualLabel: "APERÇU RECONSTITUÉ · PAS UNE CAPTURE D'ÉCRAN",
     visualNote: "Titre, description et titres de section proviennent de la réponse HTML. La mise en page d'origine n'a pas été capturée. Pour une capture authentique, vérifiez la propriété du domaine et autorisez un rendu isolé.",
     visualSnippet: "Aperçu du résultat de recherche", visualOutline: "Titres observés sur la page", visualMissing: "Non trouvé dans le HTML",
+    visualCounts: (h2, h3) => `Arborescence observée : ${h2} section${h2 > 1 ? "s" : ""} H2 · ${h3} sous-section${h3 > 1 ? "s" : ""} H3`,
     connectionsTitle: "Compléter les mesures dans votre espace sécurisé", connectionsIntro: "Ces données ne sont pas déductibles d'une lecture publique. Activez uniquement les sources qui vous appartiennent.",
     connectionOpen: "Ouvrir le module", connectionAi: "Réponses réelles des moteurs IA", connectionCrm: "Conversions et parcours CRM", connectionSocial: "Réseaux sociaux et liens entrants",
     connectionAiNote: "Compte API autorisé ou import de réponses horodatées. Une requête moteur peut être facturée ; validation requise.",
@@ -106,6 +107,7 @@ const UI = {
     visualTitle: "Your page, illustrated using observed HTML", visualLabel: "RECONSTRUCTED PREVIEW · NOT A SCREENSHOT",
     visualNote: "The title, description and headings come from the HTML response. The original visual layout was not captured. Verify domain ownership and authorise isolated rendering for an authentic screenshot.",
     visualSnippet: "Search-result preview", visualOutline: "Headings observed on the page", visualMissing: "Not found in HTML",
+    visualCounts: (h2, h3) => `Observed outline: ${h2} H2 section${h2 === 1 ? "" : "s"} · ${h3} H3 subsection${h3 === 1 ? "" : "s"}`,
     connectionsTitle: "Complete measurement in your secure workspace", connectionsIntro: "These sources cannot be inferred from a public page. Activate only sources you own or are authorised to access.",
     connectionOpen: "Open module", connectionAi: "Real AI-engine answers", connectionCrm: "CRM conversions and journeys", connectionSocial: "Social networks and inbound links",
     connectionAiNote: "Authorised API account or dated answer import. A model request may incur costs and requires confirmation.",
@@ -436,6 +438,10 @@ function renderSourcePreview(report, lang, copy) {
   for (const heading of (Array.isArray(model.subheadings) ? model.subheadings : []).slice(0, 4)) {
     const row = el("div", "report360-outline-h2");
     row.append(span("report360-outline-tag", "H2"), span("", heading)); outline.append(row);
+  }
+  if (model.headingCounts && Number.isFinite(model.headingCounts.h2) && Number.isFinite(model.headingCounts.h3)) {
+    outline.append(el("p", "report360-outline-counts",
+      copy.visualCounts(model.headingCounts.h2, model.headingCounts.h3)));
   }
   grid.append(search, outline); section.append(grid);
   section.append(el("p", "report360-visual-disclaimer", copy.visualNote));
