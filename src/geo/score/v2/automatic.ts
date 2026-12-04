@@ -1,3 +1,4 @@
+import { titleLengthOk } from "../../config.js";
 import type { GeoAuditResult } from "../../types.js";
 import { approvedV2Grid } from "./approved-grid.js";
 import { calculateV2Coverage } from "./coverage.js";
@@ -41,15 +42,8 @@ export async function collectAutomaticV2(
   // is known. Timeouts/network failures (status 0) remain unknown.
   if (robots.status > 0) {
     measured("R01", robots.found, `robots.txt HTTP ${robots.status}`, robotsUrl);
-    if (robots.found) {
-      measured("R02", robots.citationBotsOk,
-        `AI search bots allowed: ${robots.botsAllowed.join(", ") || "none"}; blocked: ${robots.botsBlocked.join(", ") || "none"}`, robotsUrl);
-    } else {
-      unknown("R02", "Effective crawler rules cannot be evaluated from absent robots.txt");
-    }
   } else {
     unknown("R01", "robots.txt fetch failed without a verified HTTP response");
-    unknown("R02", "Crawler rules were not observed");
   }
 
   if (robots.status > 0) {
@@ -107,8 +101,8 @@ export async function collectAutomaticV2(
     } else {
       unknown("J06", "No valid structured entity fields to compare against visible copy");
     }
-    measured("M01", Boolean(meta.title?.trim()),
-      `HTML title: ${meta.title || "(absent)"}`, pageUrl);
+    measured("M01", titleLengthOk(meta.title?.trim().length ?? 0),
+      `HTML title: ${meta.title || "(absent)"}; ${meta.title?.trim().length ?? 0} characters; required 20–60 inclusive`, pageUrl);
     measured("M02", Boolean(meta.description?.trim()),
       `Meta description: ${meta.description || "(absent)"}`, pageUrl);
     let canonicalMatches = false;

@@ -37,6 +37,7 @@ import { renderOpsActions } from "./actions.js";
 import { renderApplyMode } from "./apply.js";
 import { openWizard, renderAgentHelp } from "./onboarding-wizard.js";
 import { toolbar, renderSearchPerformance, renderQueryPages, renderSitemaps, renderGa4, renderRealtime, renderEcommerce, renderTechnology, renderGtm, renderBing, renderStatus, renderTags, renderSettings } from "./analytics.js";
+import { chooseReportLocale } from "./report-locale.js";
 import { mountPublicRead } from "./public-read.js";
 import { renderAction } from "./action-view.js";
 import { renderDataGuide } from "./data-guidance.js";
@@ -531,7 +532,7 @@ function i18nStatic() {
   document.querySelectorAll("[data-i18n-ph]").forEach((n) => { n.placeholder = t(n.dataset.i18nPh); n.setAttribute("aria-label", t(n.dataset.i18nPh)); });
   document.title = t("title");
   const other = LANG === "en" ? "fr" : "en"; const l = $("#c-lang"); l.textContent = other.toUpperCase();
-  l.onclick = (e) => { e.preventDefault(); localStorage.setItem("gtm-console-lang", other); const u = new URL(location.href); u.searchParams.set("lang", other); location.replace(u); };
+  l.onclick = (e) => { e.preventDefault(); chooseReportLocale(other); const u = new URL(location.href); u.searchParams.set("lang", other); location.replace(u); };
 }
 
 function refreshSite() {

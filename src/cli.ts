@@ -135,7 +135,7 @@ Usage:
   traffic                   --property <id> [--start <date>] [--end <date>]
 
 ── GEO / AEO · AI search readiness ──────────────────
-  geo-audit                 --url <url> [--no-ai-discovery] [--min-score <0..100>]
+  geo-audit                 --url <url> [--no-ai-discovery] [--min-score <0..100>] (legacy v1)
   geo-apply                 --url <url> --fix robots-ai [--dry-run] [--diff]
                             Preview only; --confirm/--apply are refused until approval adapters exist
   geo-snapshot              --url <url> --out <snapshot.json>    captured evidence (not Score v2)
@@ -478,7 +478,7 @@ async function main() {
           url: req(args, "url"),
           includeAiDiscovery: !bool(args, "no-ai-discovery"),
         });
-        print(summarizeAudit(result));
+        print({ rubricVersion: "v1.1", ...summarizeAudit(result) });
         pageOutcome(result.httpStatus, result.score, minimum);
         break;
       }
@@ -519,9 +519,9 @@ async function main() {
         if (statSync(file).size > 20 * 1024 * 1024) throw new Error("Snapshot file exceeds 20 MiB");
         const envelope = JSON.parse(readFileSync(file, "utf8"));
         const fetcher = await replaySnapshot(envelope);
-        const audit = await runGeoAudit({ url: envelope.snapshot.url, fetcher });
+        const audit = await runGeoAudit({ url: envelope.snapshot.url, fetcher, historicalV1: true });
         print({ snapshotHash: envelope.snapshotHash, verified: true, mode: "offline",
-          note: "Legacy GEO audit replay; not official GEO Score v2", audit: summarizeAudit(audit) });
+          rubricVersion: "v1.0", note: "Legacy GEO audit replay; not official GEO Score v2", audit: summarizeAudit(audit) });
         pageOutcome(audit.httpStatus);
         break;
       }

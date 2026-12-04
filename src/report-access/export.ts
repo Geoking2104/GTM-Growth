@@ -3,12 +3,15 @@ import { GUIDES } from "../../site/console/report-guides.js";
 /** A4 PDF and plain Markdown exports from the exact saved public snapshot. */
 import PDFDocument from "pdfkit";
 import { categoryKeys, drawMetrics, drawPublicDetails } from "./metrics-pdf.js";
-import { channels, drawArtBand, pillarArt, drawReportHero, houseLogo, paper, registerReportFonts } from "../report/theme.js";
+import { channels, drawArtBand, paper, registerReportFonts } from "../report/theme.js";
 import { drawChannelGantt, type PlanAction } from "../report/gantt.js";
-import { actionPlanMarkdown, drawActionAppendix } from "../report/action-appendix.js";
+import { decisionBrief, impactLabel, actionDates, controlExplanation, controlStats } from "../../site/console/report-decision.js";
+import { reportNavigation } from "./navigation-pdf.js";
+import { executivePage, groupedActions, nextStepsPage, accessPage } from "./decision-pdf.js";
+import { actionPlanMarkdown, drawActionAppendix, drawWorkspaceLink } from "../report/action-appendix.js";
 import type { FreeReport360, ReportAction, ReportPillarId } from "../freeread/report360.js";
 import type { ReportLanguage } from "./service.js";
-import { readableOn, type WhiteLabelBrand } from "./brand.js";
+import type { WhiteLabelBrand } from "./brand.js";
 
 export interface ExportOptions {
   /** Per-client white-label branding; null keeps the house GTM Growth identity. */
@@ -68,7 +71,9 @@ const markdownUrl = (value: string): string => {
 };
 const date = (value: string, language: ReportLanguage): string => {
   const parsed = new Date(value);
-  return Number.isFinite(parsed.getTime()) ? parsed.toLocaleString(language === "fr" ? "fr-FR" : "en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC" : "-";
+  if (!Number.isFinite(parsed.getTime())) return "—";
+  const fr = language === "fr";
+  return parsed.toLocaleString(fr ? "fr-FR" : "en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: fr ? "Europe/Paris" : "UTC" }) + (fr ? " (Paris)" : " UTC");
 };
 
 function v2Counts(report: FreeReport360) {
@@ -234,6 +239,9 @@ export function renderReportMarkdown(report: FreeReport360, language: ReportLang
   singleSnapshot(report);
   const brand = options.brand ?? null;
   const fr = language === "fr";
+  const brief = decisionBrief(report, language);
+  const actionTitle = (a: ReportAction) => pdfActionGuide(a, language).title;
+  const rate = (value: number | null) => value === null ? (fr ? "indisponible" : "unavailable") : value + (fr ? " %" : "%");
   const out: string[] = [
     `# ${brand ? brand.name : "GTM Growth"} - ${fr ? "Rapport gratuit 360°" : "Free 360° report"}`,
     "",
@@ -243,6 +251,12 @@ export function renderReportMarkdown(report: FreeReport360, language: ReportLang
     `- ${fr ? "Périmètre" : "Scope"}: ${fr ? "une seule URL publique" : "one public URL"}`,
     `- ${fr ? "Méthode" : "Method"}: ${methodLabel(report.method, language)}`,
     "",
+    `## ${fr ? "Synthèse exécutive" : "Executive summary"}`, "",
+    ...(brief.stats.total ? [fr
+      ? `${brief.stats.proved}/${brief.stats.total} contrôles prouvés · ${brief.stats.passed} conformes · ${brief.stats.review} à corriger · ${brief.stats.pending} en attente de preuve.`
+      : `${brief.stats.proved}/${brief.stats.total} proven checks · ${brief.stats.passed} passed · ${brief.stats.review} to fix · ${brief.stats.pending} awaiting evidence.`, ""] : []),
+    ...brief.top.map((a, index) => `${index+1}. ${markdownClean(actionTitle(a))} — ${impactLabel(report,a,language)}`), "",
+    ...brief.workstreams.map(group => `- ${group.title} · ${group.actions.length}`), "",
     `## ${fr ? "Les cinq leviers" : "Five channels"}`,
     "",
     `| ${fr ? "Levier" : "Channel"} | ${fr ? "Couverture" : "Coverage"} | ${fr ? "Mesure" : "Measurement"} |`,
@@ -250,7 +264,7 @@ export function renderReportMarkdown(report: FreeReport360, language: ReportLang
   ];
   for (const p of report.pillars) {
     const measurement = p.id === "geo" ? v2Summary(report, language) : p.id === "seo" ? `${p.observedChecks ?? "-"} ${fr ? "contrôles" : "checks"}; ${p.needsAttention ?? "-"} ${fr ? "à revoir" : "to review"}` : p.id === "social" ? `${p.observedCount ?? "-"} ${fr ? "liens de profils sortants" : "outbound profile links"}` : (fr ? "non mesuré" : "not measured");
-    out.push(`| ${channelName(p.id, language)} | ${p.coverage} | ${measurement} |`);
+    out.push(`| ${channelName(p.id, language)} | ${fr ? ({measured:"mesuré",partial:"partiel",not_measured:"non mesuré"})[p.coverage] : p.coverage.replaceAll("_"," ")} | ${measurement} |`);
   }
   out.push("", `## ${fr ? "Aperçu visuel de la page" : "Visual page evidence"}`, "");
   const preview = report.sourcePreview;
@@ -259,6 +273,8 @@ export function renderReportMarkdown(report: FreeReport360, language: ReportLang
     out.push(`- ${fr ? "Titre d'extrait" : "Snippet title"}: ${markdownClean(preview.title || (fr ? "Absent" : "Missing"))}`);
     out.push(`- ${fr ? "Description d'extrait" : "Snippet description"}: ${markdownClean(preview.description || (fr ? "Absente" : "Missing"))}`);
     out.push(`- H1: ${markdownClean(preview.heading || (fr ? "Absent" : "Missing"))}`);
+    const missingCount = fr ? "total non conservé" : "total not retained";
+    out.push(`- H2 · ${preview.h2Count ?? missingCount} | H3 · ${preview.h3Count ?? missingCount}`);
     for (const h2 of preview.subheadings) out.push(`  - H2: ${markdownClean(h2)}`);
     out.push(`- ${fr ? "Source originale" : "Original source"}: ${markdownUrl(report.sourceUrl)}`, "");
   } else out.push(fr ? "Aucune reconstruction HTML disponible." : "No HTML reconstruction available.", "");
@@ -268,9 +284,13 @@ export function renderReportMarkdown(report: FreeReport360, language: ReportLang
   for (const [category, labels] of Object.entries(V2_CATEGORY_NAMES)) {
     const controls = report.geoV2?.controls.filter(control => control.category === category) ?? [];
     if (!controls.length) continue;
-    out.push(`### ${at(labels, language)}`, "");
+    const stats = controlStats(controls);
+    out.push(`### ${at(labels, language)}`, "",
+      `${fr ? "Contrôles prouvés" : "Proven checks"} · ${stats.proved}/${stats.total} (${rate(stats.coverage)}). ${fr ? "Conformes parmi les prouvés" : "Passed among proven"} · ${stats.passed}/${stats.proved} (${rate(stats.compliance)}).`, "");
     for (const c of controls) {
       out.push(`- **${markdownClean(c.controlId)} — ${markdownClean(v2Title(c.controlId, c.title, language), 160)}**: ${v2Status(c, language)}.`);
+      const explanation = controlExplanation(c, language);
+      if (explanation) out.push("  - " + markdownClean(explanation, 1200));
       if (c.status === "measured" && c.proof) {
         out.push(`  - ${fr ? "Constat" : "Observation"}: ${markdownClean(c.proof.value, 260)} · ${fr ? "source" : "source"}: ${markdownUrl(c.proof.url)}`);
       } else if (c.reason) out.push(`  - ${fr ? "Motif" : "Reason"}: ${markdownClean(c.reason, 260)}`);
@@ -280,11 +300,15 @@ export function renderReportMarkdown(report: FreeReport360, language: ReportLang
   if (report.geoV2?.controls.length) out.push(`_${markdownClean(v2Method(report, language), 80)}_`, "");
   out.push("", `## ${fr ? "Plan d'action" : "Action plan"}`, "");
   let i = 0;
-  for (const action of report.actions) {
-    const guide = actionGuide(action, language);
-    out.push(`### ${++i}. ${channelName(action.pillar, language)} - ${markdownClean(guide.title, 150)}`);
+  for (const group of [...brief.workstreams, { title: fr ? "Pour compléter la mesure" : "To complete measurement", actions: brief.conditional }]) {
+    if (!group.actions.length) continue;
+    out.push(`### ${group.title}`, "");
+    for (const action of group.actions) {
+    const guide = pdfActionGuide(action, language);
+    out.push(`#### ${++i}. ${channelName(action.pillar, language)} - ${markdownClean(guide.title, 150)}`);
     out.push(`- ${fr ? "Type" : "Type"}: ${action.kind === "observed_fix" ? (fr ? "constat observé" : "observed finding") : (fr ? "étape conditionnelle" : "conditional next step")}`);
     out.push(`- ${fr ? "Priorité" : "Priority"}: ${at(PRIORITIES[action.priority] || PRIORITIES.medium, language)}; ${fr ? "effort" : "effort"}: ${action.effort}; ${fr ? "risque" : "change risk"}: ${action.risk}; ${fr ? "responsable" : "owner"}: ${at(OWNERS[action.owner] || OWNERS.technical, language)}`);
+    out.push(`- ${actionDates(report,action,language)} · ${impactLabel(report,action,language)}`);
     out.push(`- ${fr ? "Pourquoi" : "Why"}: ${markdownClean(guide.why)}`);
     if (action.proof) {
       out.push(`- ${fr ? "Preuve" : "Evidence"}: ${markdownClean(proofLabel(action, language), 100)} - ${markdownClean(action.proof.value)} (${date(action.proof.observedAt, language)})`);
@@ -293,6 +317,12 @@ export function renderReportMarkdown(report: FreeReport360, language: ReportLang
     out.push("", ...guide.steps.map((step, index) => `${index + 1}. ${markdownClean(step, 400)}`));
     out.push("", `**${fr ? "Vérifier" : "Verify"}:** ${markdownClean(guide.verify)}`, "");
   }
+  }
+  out.push(`## ${fr ? "Prochaines étapes datées" : "Dated next steps"}`, "");
+  for (const step of brief.schedule) out.push(`- ${step.from} – ${step.to} · ${step.phase} · ${step.owner} · ${step.task} (${step.access})`);
+  out.push("", `## ${fr ? "Accès à ouvrir" : "Access to request"}`, "");
+  for (const item of brief.access) out.push(`- **${item.title}** · ${item.unlock} ${item.owner}.`);
+  out.push("", ...brief.supplemental.map(item => `- ${item.title} · ${item.description}`), "");
   out.push(`## ${fr ? "Limites" : "Limitations"}`, "");
   out.push(fr ? "L'aperçu est une reconstruction de titres/description/H1/H2, pas une capture de la page. Une capture Playwright exige la vérification du domaine. Aucun moteur IA ou compte CRM n'a été interrogé. Les liens entrants, positions et conversions ne sont pas mesurés. Une seconde lecture n'a pas été effectuée : aucun avant/après réel n'est affirmé." : "The preview reconstructs title/description/H1/H2, not an actual screenshot. Playwright capture requires domain verification. No AI engine or CRM account was queried. Inbound links, rankings and conversions are not measured. No second observation was made: no real before/after improvement is claimed.");
   return out.join("\n") + "\n";
@@ -306,15 +336,19 @@ function pdfActionGuide(action: ReportAction, lang: ReportLanguage): ReturnType<
   return { title, why, steps: [first, second, third], verify };
 }
 
-function snapshotPlanActions(ordered: ReportAction[], language: ReportLanguage): PlanAction[] {
-  return ordered.map(action => {
+function snapshotPlanActions(report: FreeReport360, language: ReportLanguage, model = decisionBrief(report, language)): PlanAction[] {
+  const stream = new Map(model.workstreams.flatMap(group => group.actions.map(action => [action.id, group.title] as const)));
+  return rankedActions(report.actions).map(action => {
     const guide = pdfActionGuide(action, language);
     const label = action.code === "geo_v2_check" && action.checkId ? V2_ACTION_LABELS[action.checkId] : undefined;
+    const control = action.checkId && report.geoV2?.controls.find(c => c.controlId === action.checkId);
+    const explanation = control ? controlExplanation(control, language) : "";
     return {
       channel: action.pillar, title: label ? `${action.checkId} · ${at(label, language)}` : guide.title,
       owner: OWNERS[action.owner] ? at(OWNERS[action.owner], language) : (language === "fr" ? "À désigner" : "To assign"),
-      priority: action.priority, effort: action.effort, conditional: action.kind === "next_step",
-      evidence: action.kind === "observed_fix" && action.proof ? [action.proof.value, action.proof.note].filter(Boolean).join(" · ") : undefined,
+      priority: action.priority, effort: action.effort, risk: action.risk, conditional: action.kind === "next_step",
+      evidence: action.kind === "observed_fix" && action.proof ? [explanation, action.proof.value, action.proof.note].filter(Boolean).join(" · ") : undefined,
+      dates: actionDates(report, action, language), impact: impactLabel(report, action, language), workstream: stream.get(action.id),
       steps: guide.steps, verify: guide.verify,
     };
   });
@@ -322,7 +356,7 @@ function snapshotPlanActions(ordered: ReportAction[], language: ReportLanguage):
 
 export function renderActionPlanMarkdown(report: FreeReport360, language: ReportLanguage): string {
   singleSnapshot(report);
-  return actionPlanMarkdown(report, snapshotPlanActions(rankedActions(report.actions), language), language);
+  return actionPlanMarkdown(report, snapshotPlanActions(report, language), language);
 }
 
 export async function renderReportPdf(report: FreeReport360, language: ReportLanguage, options: ExportOptions = {}): Promise<Buffer> {
@@ -330,216 +364,145 @@ export async function renderReportPdf(report: FreeReport360, language: ReportLan
   const brand = options.brand ?? null;
   const fr = language === "fr";
   const name = brand?.name ?? "GTM Growth";
-  const bandColor = brand?.accentColor ?? undefined;
   const hostname = new URL(report.sourceUrl).hostname;
-  const pdf = new PDFDocument({ size: "A4", margin: 42, bufferPages: true, info: { Title: `${name} - ${fr ? "Rapport" : "Report"} 360° - ${hostname} - ${new Date(report.observedAt).toISOString().slice(0, 10)}`, Subject: "Public page evidence and reviewed actions", Creator: name } });
+  const pdf = new PDFDocument({ size: "A4", margin: 42, bufferPages: true, lang: fr ? "fr-FR" : "en-GB", info: { Title: `${name} - ${fr ? "Rapport" : "Report"} 360° - ${hostname} - ${date(report.observedAt, language)}`, Subject: fr ? "Constats de la page auditée et plan d’action" : "Audited page evidence and action plan", Creator: name } });
   registerReportFonts(pdf);
   const pieces: Buffer[] = [];
   pdf.on("data", (part: Buffer) => pieces.push(part));
   const completed = new Promise<Buffer>((resolve, reject) => { pdf.on("end", () => resolve(Buffer.concat(pieces))); pdf.on("error", reject); });
   const width = pdf.page.width, left = 42, usable = width - 84;
-  const text = (v: unknown, max = 450): string => clean(v, max);
-  const drawText = (value: string, x: number, y: number, options: PDFKit.Mixins.TextOptions = {}) => pdf.text(value, x, y, { width: usable, ...options });
-
-  const heroInk = bandColor ? readableOn(bandColor) : paper.ink;
-  pdf.fillColor(heroInk);
-  drawReportHero(pdf, 170, left, name, brand ? null : houseLogo, bandColor);
-  drawArtBand(pdf, "report", width - left - 140, 27, 140, 116);
-  pdf.fillColor(heroInk).font("Inter-Bold").fontSize(29)
-    .text(fr ? "Rapport gratuit 360°" : "Free 360° report", left, 73, { width: usable - 155 });
-  const subtitle = brand?.tagline ?? (fr ? "Visibilité, acquisition et parcours client" : "Visibility, acquisition and the customer journey");
-  pdf.fillColor(bandColor ? heroInk : paper.accent).font("Inter-Bold").fontSize(13)
-    .text(hostname, left, 116, { width: usable - 150, height: 17, ellipsis: true });
-  pdf.fillColor(bandColor ? heroInk : paper.muted).font("Inter").fontSize(9).text(subtitle, left, 140, { width: usable - 150, height: 25, ellipsis: true });
-  pdf.fillColor(paper.muted).font("Inter").fontSize(9);
-  drawText(`${fr ? "Page source" : "Source URL"} · ${text(report.sourceUrl, 300)}`, left, 181, { height: 34, ellipsis: true, link: report.sourceUrl });
-  drawText(`${fr ? "Exécution de l’audit" : "Audit execution"} · ${date(report.observedAt, language)}    |    ${fr ? "Une page analysée" : "Single-page analysis"}`, left, 220);
-  pdf.fillColor(paper.ink).font("Inter-Bold").fontSize(15);
-  drawText(fr ? "Les cinq leviers" : "Five channels", left, 250);
-
-  for (const [index, p] of report.pillars.entries()) {
-    const column = index % 2, row = Math.floor(index / 2), w = (usable - 12) / 2;
-    const x = left + column * (w + 12), y = 278 + row * 94;
-    pdf.roundedRect(x, y, w, 88, 8).fill(paper.soft);
-    drawArtBand(pdf, pillarArt[p.id], x, y, w, 31, channels[p.id].tint);
-    pdf.fillColor(paper.ink).font("Inter-Bold").fontSize(11).text(channelName(p.id, language), x + 10, y + 35, { width: w - 20 });
-    const value = p.id === "geo" ? (report.geoV2?.controls.length ? `${v2Counts(report).done}/42 ${fr ? "contrôles faits" : "checks done"}` : `${p.observedChecks ?? "—"}/42 ${fr ? "contrôles observés" : "checks observed"}`) : p.id === "seo" ? `${p.observedChecks ?? "-"} ${fr ? "contrôles" : "checks"}` : p.id === "social" ? `${p.observedCount ?? "-"} ${fr ? "liens sortants" : "outbound links"}` : (fr ? "Non mesuré" : "Not measured");
-    pdf.fillColor(channels[p.id].color).font("Inter-Bold").fontSize(14).text(value, x + 10, y + 49, { width: w - 20 });
-    const coverage = { measured: fr ? "Mesuré" : "Measured", partial: fr ? "Couverture partielle" : "Partial coverage", not_measured: fr ? "Données à connecter" : "Connection required" };
-    pdf.fillColor(paper.muted).font("Inter").fontSize(8).text(coverage[p.coverage], x + 10, y + 72, { width: w - 24 });
-  }
-  if (report.pillars.length === 5) {
-    const w = (usable - 12) / 2, x = left + w + 12, y = 466;
-    const background = bandColor ?? paper.ink;
-    pdf.roundedRect(x, y, w, 88, 9).fill(background);
-    pdf.fillColor(readableOn(background)).font("Inter-Bold").fontSize(11)
-      .text(fr ? "Calendrier des actions" : "Action schedule", x + 13, y + 10, { width: w - 24 });
-    pdf.fontSize(14).text(fr ? "Ouvrir le Gantt" : "Open the Gantt chart", x + 13, y + 34, { width: w - 24 });
-    pdf.font("Inter").fontSize(8).text(fr ? "Canaux, pilotes et validations" : "Channels, leads and approvals", x + 13, y + 57, { width: w - 24 });
-    pdf.goTo(x, y, w, 88, "channel-gantt");
-  }
-  const ordered = rankedActions(report.actions);
-  const fixes = ordered.filter(a => a.kind === "observed_fix");
-  const priorities = (fixes.length ? fixes : report.actions).slice(0,3);
-  pdf.fillColor(paper.ink).font("Inter-Bold").fontSize(14).text(fr ? "Actions prioritaires" : "Priority actions", left, 579);
-  if (!priorities.length) pdf.font("Inter").fontSize(10).fillColor(paper.muted)
-    .text(fr ? "Aucune correction observée dans ce relevé." : "No observed fixes in this snapshot.", left, 612);
-  let y = 612;
-  for (const [index, action] of priorities.entries()) {
-    const g = pdfActionGuide(action, language);
-    pdf.fillColor(channels[action.pillar].color).font("Inter-Bold").fontSize(10).text(`${index + 1}. ${channelName(action.pillar, language)} - ${text(g.title, 95)}`, left, y, { width: usable });
-    y += 26;
-  }
-  pdf.fillColor(paper.muted).font("Inter").fontSize(8).text(fr ? "Une mesure à vérifier ne compte jamais comme un zéro. Les corrections restent des propositions à valider." : "A measurement still to verify never counts as zero. Every change requires review.", left, 721, { width: usable });
-
-  drawMetrics(pdf, report, language, V2_CATEGORY_NAMES);
-
-  // Source-linked editorial reconstruction: deliberately NO fabricated screenshot.
-  pdf.addPage();
-  drawArtBand(pdf, "search", left, 16, usable, 30, channels.seo.tint);
-  pdf.fillColor(paper.ink).font("Inter-Bold").fontSize(17)
-    .text(fr ? "La page, illustrée par les faits" : "Your page, illustrated from evidence", left, 58, { width: usable });
-  pdf.fillColor(paper.muted).font("Inter").fontSize(9)
-    .text(fr ? "Aperçu reconstitué du HTML observé — pas une capture d'écran du navigateur." : "Preview reconstructed from observed HTML — not a browser screenshot.", left, 88, { width: usable });
-  const preview = report.sourcePreview;
-  pdf.roundedRect(left, 126, usable, 208, 12).fill(paper.soft);
-  pdf.roundedRect(left + 17, 144, usable - 34, 29, 7).fill("#E8E1F8");
-  for (const [i, color] of ["#E9738C", "#ECC06C", "#77C7AD"].entries()) {
-    pdf.circle(left + 31 + i * 14, 159, 3.7).fill(color);
-  }
-  pdf.fillColor(paper.ink).fontSize(8)
-    .text(text(report.sourceUrl, 105), left + 103, 153, { width: usable - 133, ellipsis: true });
-  pdf.fillColor(paper.muted).font("Inter").fontSize(8)
-    .text(fr ? "Aperçu du résultat de recherche" : "Search-result snippet preview", left + 27, 188);
-  pdf.fillColor(paper.accent).font("Inter-Bold").fontSize(14)
-    .text(text(preview?.title || (fr ? "Titre non détecté" : "No title found"), 115), left + 27, 211, { width: usable - 58, ellipsis: true, height: 34 });
-  pdf.fillColor(paper.ink).font("Inter").fontSize(10)
-    .text(text(preview?.description || (fr ? "Description non détectée" : "No description found"), 200), left + 27, 254, { width: usable - 58, height: 53, ellipsis: true });
-  pdf.fillColor(paper.ink).font("Inter-Bold").fontSize(13)
-    .text(fr ? "Structure des titres observée" : "Observed heading outline", left, 366, { width: usable });
-  const observedHeadings = [
-    ["H1", preview?.heading || (fr ? "Aucun H1 trouvé" : "No H1 found")],
-    ...(preview?.subheadings ?? []).slice(0, 4).map(value => ["H2", value]),
-  ];
-  for (const [index, [tag, value]] of observedHeadings.entries()) {
-    const rowY = 407 + index * 50;
-    pdf.roundedRect(left, rowY, usable, 42, 7).fill(index === 0 ? "#EBE3FC" : "#F6F2FF");
-    pdf.fillColor(paper.accent).font("Inter-Bold").fontSize(10)
-      .text(tag, left + 13, rowY + 14, { width: 31 });
-    pdf.fillColor(paper.ink).font(index === 0 ? "Inter-Bold" : "Inter").fontSize(10)
-      .text(text(value, 180), left + 55, rowY + 12, { width: usable - 70, height: 24, ellipsis: true });
-  }
-  pdf.fillColor(paper.muted).font("Inter").fontSize(9)
-    .text(fr ? "Capture Playwright authentique : domaine vérifié et autorisation du propriétaire requis." : "Authentic Playwright screenshot requires verified domain ownership and approval.", left, 689, { width: usable });
-
-  // All 42 AI visibility (GEO v2) checks: visible coverage, explicit unknowns, no private points.
-  pdf.addPage();
-  drawArtBand(pdf, "geo", left, 16, usable, 30, channels.geo.tint);
-  const continuation = (title: string) => {
-    pdf.addPage();
-    drawArtBand(pdf, title === ledgerTitle ? "geo" : "apply_mode", left + usable - 135, 13, 135, 36);
-    pdf.fillColor(paper.accent).font("Inter-Bold").fontSize(8).text(title, left, 30, { width: usable });
+  const model = decisionBrief(report, language);
+  const title = (action: ReportAction) => {
+    const label = action.code === "geo_v2_check" && action.checkId ? V2_ACTION_LABELS[action.checkId] : undefined;
+    return label ? `${action.checkId} · ${at(label, language)}` : pdfActionGuide(action, language).title;
   };
-  const ledgerTitle = fr ? "VISIBILITÉ IA · CONTRÔLES ET PREUVES" : "AI VISIBILITY · CHECKS AND EVIDENCE";
-  let ledgerY = 56;
-  pdf.fillColor(paper.ink).font("Inter-Bold").fontSize(16)
-    .text(fr ? "Visibilité IA — 42 contrôles et preuves" : "AI visibility — 42 checks and evidence", left, ledgerY, { width: usable });
-  pdf.fillColor(paper.accent).font("Inter-Bold").fontSize(10)
-    .text(v2Summary(report, language), left, ledgerY + 30, { width: usable });
-  pdf.fillColor(paper.muted).font("Inter").fontSize(8.5)
-    .text(`${v2ScoreNote(report, language)} ${fr ? "Vérifiez chaque preuve avant toute décision." : "Review each proof before acting."}`, left, pdf.y + 6, { width: usable });
-  ledgerY = pdf.y + 16;
-  for (const category of categoryKeys(report, V2_CATEGORY_NAMES)) {
-    const controls = report.geoV2?.controls.filter(control => control.category === category) ?? [];
-    if (!controls.length) continue;
-    const categoryName = V2_CATEGORY_NAMES[category] ? at(V2_CATEGORY_NAMES[category],language) : category;
-    let headingNeeded = true;
-    for (const control of controls) {
-      const observed = control.status === "measured";
-      const title = v2Title(control.controlId,control.title,language);
-      const evidence = observed ? control.proof?.value : control.reason;
-      const source = observed ? control.proof?.url : null;
-      const contentWidth = usable-58;
-      pdf.font("Inter-Bold").fontSize(9);
-      const titleH = pdf.heightOfString(title,{width:usable-178});
-      pdf.font("Inter").fontSize(8);
-      const body = evidence || (fr ? "Preuve complémentaire requise" : "Additional evidence required");
-      const bodyH = pdf.heightOfString(body,{width:contentWidth});
-      const sourceH = source ? pdf.heightOfString(source,{width:contentWidth})+4 : 0;
-      const rowH = titleH + bodyH + sourceH + 19;
-      if (ledgerY + rowH + (headingNeeded ? 20 : 0) > 745) { continuation(ledgerTitle); ledgerY=54; headingNeeded=true; }
-      if (headingNeeded) {
-        pdf.fillColor(paper.ink).font("Inter-Bold").fontSize(11).text(categoryName,left,ledgerY,{width:usable});
-        ledgerY+=20; headingNeeded=false;
-      }
-      pdf.roundedRect(left,ledgerY,usable,rowH,5).fill(observed ? "#F3F0FB" : "#FAF8FE");
-      pdf.fillColor(paper.accent).font("Inter-Bold").fontSize(9).text(control.controlId,left+8,ledgerY+5,{width:32});
-      pdf.fillColor(paper.ink).text(title,left+43,ledgerY+5,{width:usable-178});
-      pdf.fillColor(paper.muted).font("Inter").fontSize(8).text(v2Status(control,language),left+usable-128,ledgerY+5,{width:120,align:"right"});
-      pdf.text(body,left+43,ledgerY+titleH+9,{width:contentWidth});
-      if (source) pdf.fillColor(paper.accent).text(source,left+43,ledgerY+titleH+bodyH+13,{width:contentWidth,link:source});
-      ledgerY+=rowH+4;
-    }
-    ledgerY += 6;
-  }
-  if (report.geoV2?.controls.length) {
-    if (ledgerY + 14 > 743) { continuation(ledgerTitle); ledgerY = 56; }
-    pdf.fillColor(paper.muted).font("Inter").fontSize(7.5).text(v2Method(report, language), left, ledgerY, { width: usable });
-  }
-
-  drawPublicDetails(pdf, report, language);
-
-  // Each action receives a readable proof/steps card. New page, no clipped rows.
-  const actionsTitle = fr ? "FICHES ACTIONS" : "ACTION DETAILS";
-  if (report.actions.length) continuation(actionsTitle);
-  else pdf.addPage();
-  y = 55;
-  for (const [index, action] of ordered.entries()) {
-    const g = pdfActionGuide(action, language);
-    const proof = action.proof;
-    const x = left + 14, w = usable - 28;
-    const body = [
-      `${fr ? "Pourquoi" : "Why"}: ${text(g.why, 220)}`,
-      ...g.steps.map((step, i) => `${i + 1}. ${text(step, 210)}`),
-      `${fr ? "Vérifier" : "Verify"}: ${text(g.verify, 220)}`,
+  const nav = reportNavigation(pdf, fr);
+  executivePage(pdf, report, language, model, title, date(report.observedAt, language), brand);
+  nav.cover(fr ? "Synthèse exécutive" : "Executive summary");
+  nav.reserveContents();
+  nav.section("workstreams", fr ? "Chantiers prioritaires" : "Priority workstreams", () =>
+    groupedActions(pdf, report, language, model, title, action => at(OWNERS[action.owner] ?? OWNERS.technical, language)));
+  nav.section("coverage", fr ? "Couverture, conformité et page auditée" : "Coverage, compliance and audited page", () => {
+    let y = drawMetrics(pdf, report, language, V2_CATEGORY_NAMES);
+    const preview = report.sourcePreview;
+    const previewTitle = fr ? "Aperçu de la page auditée" : "Audited page preview";
+    const countLine = (label: string, value?: number) => typeof value === "number" ? `${label} · ${value}`
+      : `${label} · ${fr ? "total non conservé" : "total not retained"}`;
+    const recorded = report.publicDetails?.tables.flatMap(t => t.rows).find(row => row.label === "Outline")?.value;
+    const counts = [2, 3].map(level => {
+      const match = recorded?.match(new RegExp(`\\bH${level} (\\d+)`));
+      return countLine(`H${level}`, (level === 2 ? preview?.h2Count : preview?.h3Count) ?? (match ? Number(match[1]) : undefined));
+    });
+    pdf.font("Inter-Bold").fontSize(14).fillColor(paper.ink).text(previewTitle, left, y, { width: usable });
+    y = pdf.y + 5;
+    pdf.font("Inter").fontSize(8).fillColor(paper.muted).text(fr ? "Extraits du HTML observé · aperçu reconstitué." : "Excerpts from observed HTML · reconstructed preview.", left, y, { width: usable });
+    y = pdf.y + 6;
+    const entries = [
+      [fr ? "Titre HTML" : "HTML title", preview?.title],
+      ["Description", preview?.description],
+      [fr ? "Plan de titres" : "Heading counts", counts.join("   /   ")],
+      ["H1", preview?.heading],
+      ...(preview?.subheadings ?? []).map((heading, i) => [`H2 · ${i + 1}`, heading]),
     ];
-    if (proof) body.push([proofLabel(action, language), proof.value, proof.note, proof.sourceUrl, date(proof.observedAt, language)].filter(Boolean).join(" · "));
-    pdf.font("Inter").fontSize(8.1);
-    const bodyHeight = pdf.heightOfString(body.join("\n"), { width: w, lineGap: 2 });
-    pdf.font("Inter-Bold").fontSize(12);
-    const title = text(g.title, 150);
-    const titleHeight = pdf.heightOfString(title, { width: w });
-    const detailsY = 31 + titleHeight;
-    const h = Math.max(169, detailsY + 28 + bodyHeight);
-    if (y + h > 748) { continuation(actionsTitle); y = 55; }
-    pdf.roundedRect(left, y, usable, h, 9).fill(paper.soft);
-    pdf.rect(left, y + 4, 5, h - 8).fill(channels[action.pillar].color);
-    pdf.fillColor(channels[action.pillar].color).font("Inter-Bold").fontSize(8)
-      .text(`${index + 1} / ${report.actions.length}  ${channelName(action.pillar, language)}  |  ${action.kind === "observed_fix" ? (fr ? "CONSTAT" : "OBSERVED") : (fr ? "À CONNECTER" : "CONDITIONAL")}`, x, y + 10, { width: w });
-    pdf.fillColor(paper.ink).font("Inter-Bold").fontSize(12).text(title, x, y + 26, { width: w });
-    pdf.fillColor(paper.muted).font("Inter").fontSize(8)
-      .text(`${fr ? "Priorité" : "Priority"}: ${at(PRIORITIES[action.priority] || PRIORITIES.medium, language)}  |  ${fr ? "Responsable" : "Owner"}: ${at(OWNERS[action.owner] || OWNERS.technical, language)}  |  ${fr ? "Effort" : "Effort"}: ${fr ? RISK_FR[action.effort] : action.effort}  |  ${fr ? "Risque" : "Risk"}: ${fr ? RISK_FR[action.risk] : action.risk}`, x, y + detailsY, { width: w });
-    pdf.fillColor(paper.ink).font("Inter").fontSize(8.1).text(body.join("\n"), x, y + detailsY + 16, { width: w, lineGap: 2 });
-    y += h + 13;
-  }
-  if (y > 688) { pdf.addPage(); y = 65; }
-  pdf.fillColor(paper.ink).font("Inter-Bold").fontSize(13).text(fr ? "Méthode et limites" : "Method and limitations", left, y + 12);
-  pdf.fillColor(paper.muted).font("Inter").fontSize(9).text(fr
-    ? "Source : lecture HTTP d'une page et 42 contrôles de visibilité IA, les contrôles à vérifier étant distingués. L'aperçu est reconstitué, sans capture d'écran réelle. Aucune citation IA, conversion CRM, backlink entrant ni amélioration avant/après n'est déduite. La note sur 100 n'est calculée qu'une fois les 42 contrôles faits, avec l'accord du propriétaire du site."
-    : "Source: one HTTP page read and 42 AI visibility checks, with checks still to verify kept separate. The preview is reconstructed, not an actual screenshot. No AI citation, CRM conversion, inbound backlink or before/after improvement is inferred. The score out of 100 is only calculated once all 42 checks are done, with the site owner's consent.", left, y + 40, { width: usable, lineGap: 3 });
-
-  const actions = snapshotPlanActions(ordered, language);
-  drawChannelGantt(pdf, actions, language);
-  drawActionAppendix(pdf, actionPlanMarkdown(report, actions, language), language, options.workspaceUrl);
-
-  const pages = pdf.bufferedPageRange();
-  for (let i = 0; i < pages.count; i++) {
-    pdf.switchToPage(i);
-    pdf.strokeColor(paper.line).lineWidth(0.7).moveTo(left, 776).lineTo(width - left, 776).stroke();
-    pdf.fillColor(paper.muted).font("Inter").fontSize(7.5)
-      .text(`${name} | ${methodLabel(report.method, language)}`, left, 784, { height: 11, lineBreak: false });
-    pdf.text(`${i + 1} / ${pages.count}`, width - 85, 784, { width: 42, height: 11, align: "right", lineBreak: false });
-  }
+    for (const [label, value] of entries) {
+      const content = value || (fr ? "Non conservé" : "Not retained");
+      pdf.font("Inter").fontSize(8.5);
+      const h = pdf.heightOfString(content, { width: usable - 104 }) + 6;
+      if (y + h > 752) { pdf.addPage(); y = 45; }
+      pdf.font("Inter-Bold").fillColor(paper.accent).text(label ?? "", left, y, { width: 94 });
+      pdf.font("Inter").fillColor(paper.ink).text(content, left + 101, y, { width: usable - 104, link: label === "Titre HTML" || label === "HTML title" ? report.sourceUrl : undefined });
+      y += h;
+    }
+  });
+  nav.section("check-ledger", fr ? "Contrôles GEO et preuves" : "GEO checks and evidence", () => {
+    const controls = report.geoV2?.controls ?? [];
+    const sources = [...new Set(controls.flatMap(c => c.proof?.url ? [c.proof.url] : []))];
+    const start = () => {
+      pdf.addPage();
+      drawArtBand(pdf, "geo", left + usable - 105, 16, 105, 41);
+      pdf.fillColor(paper.ink).font("Inter-Bold").fontSize(17)
+        .text(fr ? "Contrôles GEO et preuves" : "GEO checks and evidence", left, 33, { width: usable - 115 });
+      return 69;
+    };
+    let y = start();
+    pdf.font("Inter").fontSize(9).fillColor(paper.muted)
+      .text(`${v2Method(report, language)} · ${date(report.observedAt, language)}`, left, y, { width: usable });
+    y = pdf.y + 10;
+    if (!controls.length) pdf.text(fr ? "Registre indisponible pour ce relevé." : "No ledger available for this snapshot.", left, y);
+    for (const key of categoryKeys(report, V2_CATEGORY_NAMES)) {
+      const group = controls.filter(control => control.category === key);
+      if (!group.length) continue;
+      const heading = V2_CATEGORY_NAMES[key] ? at(V2_CATEGORY_NAMES[key], language) : key;
+      const header = () => {
+        pdf.roundedRect(left, y, usable, 19, 4).fill("#EBE3FC");
+        pdf.font("Inter-Bold").fontSize(9.5).fillColor(paper.ink).text(heading, left + 6, y + 3, { width: usable - 12 });
+        y += 23;
+      };
+      if (y > 687) y = start();
+      header();
+      const reasons = new Map<string, string[]>();
+      for (const c of group) {
+        const label = c.controlId + " · " + v2Title(c.controlId, c.title, language);
+        const status = v2Status(c, language).split(" · ")[0];
+        if (c.status !== "measured") {
+          const key = [status, c.reason].filter(Boolean).join(" · ");
+          const labels = reasons.get(key) ?? [];
+          labels.push(label);
+          reasons.set(key, labels);
+          continue;
+        }
+        const sourceIndex = c.proof?.url ? sources.indexOf(c.proof.url) + 1 : 0;
+        const detail = [controlExplanation(c, language), c.proof?.value].filter(Boolean).join(" · ");
+        const proofText = [status, detail].filter(Boolean).join(" · ") + (sourceIndex ? ` [${sourceIndex}]` : "");
+        const leftW = 153, rightX = left + leftW + 8, rightW = usable - leftW - 14;
+        const lh = pdf.font("Inter-Bold").fontSize(8).heightOfString(label, { width: leftW - 6 });
+        const rh = pdf.font("Inter").fontSize(8).heightOfString(proofText, { width: rightW });
+        const h = Math.max(lh, rh) + 7;
+        if (y + h > 750) { y = start(); header(); }
+        pdf.font("Inter-Bold").fontSize(8).fillColor(paper.ink).text(label, left + 5, y + 2, { width: leftW - 6 });
+        pdf.font("Inter").fontSize(8).fillColor(paper.ink2).text(proofText, rightX, y + 2, { width: rightW });
+        if (c.proof?.url) pdf.link(rightX, y, rightW, h, c.proof.url);
+        y += h;
+        pdf.moveTo(left, y - 1).lineTo(left + usable, y - 1).lineWidth(0.5).strokeColor(paper.line).stroke();
+      }
+      for (const [reason, labels] of reasons) {
+        const list = labels.join("   /   ");
+        const h1 = pdf.font("Inter-Bold").fontSize(8).heightOfString(reason, { width: usable - 12 });
+        const h2 = pdf.font("Inter").fontSize(8).heightOfString(list, { width: usable - 12 });
+        if (y + h1 + h2 + 10 > 750) { y = start(); header(); }
+        pdf.font("Inter-Bold").fontSize(8).fillColor(paper.muted).text(reason, left + 5, y + 2, { width: usable - 12 });
+        pdf.font("Inter").fontSize(8).fillColor(paper.ink).text(list, left + 5, pdf.y + 2, { width: usable - 12 });
+        y = pdf.y + 5;
+      }
+      y += 5;
+    }
+    if (sources.length) {
+      if (y > 675) y = start();
+      pdf.font("Inter-Bold").fontSize(10).fillColor(paper.ink).text(fr ? "Sources des preuves" : "Evidence sources", left, y);
+      y = pdf.y + 5;
+      for (const [i, url] of sources.entries()) {
+        const line = `[${i + 1}] ${url}`;
+        pdf.font("Inter").fontSize(8);
+        if (y + pdf.heightOfString(line, { width: usable }) > 748) y = start();
+        pdf.fillColor(paper.accent).text(line, left, y, { width: usable, link: url });
+        y = pdf.y + 4;
+      }
+    }
+  });
+  nav.section("technical", fr ? "Relevé technique et sources" : "Technical observations and sources", () =>
+    drawPublicDetails(pdf, report, language));
+  nav.section("next-steps", fr ? "Pour compléter la mesure et prochaines étapes" : "To complete measurement and dated next steps", () =>
+    nextStepsPage(pdf, language, model, title));
+  const actions = snapshotPlanActions(report, language, model);
+  nav.section("gantt-pages", fr ? "Gantt par canal" : "Channel Gantt chart", () => drawChannelGantt(pdf, actions, language));
+  nav.section("action-brief", fr ? "Points d’action pour votre agent IA" : "Action brief for your AI agent", () =>
+    drawActionAppendix(pdf, actionPlanMarkdown(report, actions, language), language));
+  nav.section("workspace-access", fr ? "Accès et prochaines mesures" : "Access and next measurements", () => {
+    const y = accessPage(pdf, language, model);
+    if (options.workspaceUrl) drawWorkspaceLink(pdf, options.workspaceUrl, language, y + 12);
+  });
+  const frame = report.geoV2 ? v2Method(report, language) : methodLabel(report.method, language);
+  nav.finish(["GTM Growth", "kayroslab.com", ...(hostname === "kayroslab.com" ? [] : [hostname]), frame, date(report.observedAt, language)].join(" · "));
   pdf.end();
   return completed;
 }

@@ -78,9 +78,12 @@ export interface FreeReport360 {
     profiles: FreeReadSocialProfile[];
     evidence: FreeReadEvidence;
   };
+  /** Optional client-provided context. No location count is inferred from a public page. */
+  clientContext?: { declaredLocationCount?: number };
   sourcePreview?: {
     kind: "observed_html_reconstruction";
     title: string; description: string; heading: string; subheadings: string[];
+    h2Count?: number; h3Count?: number;
     observedAt: string; screenshotUrl: null;
   };
 }
@@ -98,7 +101,7 @@ interface ReportInput {
   evidence: FreeReadEvidence;
   tables: DataTable[];
   geoV2?: V2CoverageScore;
-  pageSignals?: { title: string; description: string; h1: string[]; h2: string[] };
+  pageSignals?: { title: string; description: string; h1: string[]; h2: string[]; h2Count?: number; h3Count?: number };
 }
 
 const SEO_ACTIONS: Record<string, {
@@ -176,7 +179,7 @@ export function buildFreeReport360(input: ReportInput): FreeReport360 {
     proof: {
       id: `geo-v2:${control.controlId}`, sourceUrl: control.proof!.url,
       observedAt, label: `${control.controlId} · ${control.title}`,
-      value: control.proof!.value.slice(0, 512), note: `GEO v2.0.0 · ${control.category}`,
+      value: control.proof!.value.slice(0, 512), note: `GEO ${v2!.gridVersion} · ${control.category}`,
       format: "geo_v2_control",
     },
   }));
@@ -213,6 +216,7 @@ export function buildFreeReport360(input: ReportInput): FreeReport360 {
       description: (input.pageSignals?.description ?? "").slice(0, 180),
       heading: (input.pageSignals?.h1?.[0] ?? "").slice(0, 130),
       subheadings: (input.pageSignals?.h2 ?? []).slice(0, 4).map(heading => heading.slice(0, 130)),
+      h2Count: input.pageSignals?.h2Count, h3Count: input.pageSignals?.h3Count,
       observedAt, screenshotUrl: null,
     },
   };

@@ -11,7 +11,7 @@ const snapshot = (body: string) => runFreeRead({
     : { url, status: 200, ok: true, headers: {}, body },
 });
 const poor = "<html><head></head><body></body></html>";
-const rich = `<html lang="fr"><head><title>Benchmark</title><meta name="description" content="Desc"><meta property="og:title" content="T"></head><body><h1>Benchmark</h1><h2>Section</h2><p>Texte</p><script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization"}</script></body></html>`;
+const rich = `<html lang="fr"><head><title>Benchmark | Documentation</title><meta name="description" content="Desc"><meta property="og:title" content="T"></head><body><h1>Benchmark</h1><h2>Section</h2><p>Texte</p><script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization"}</script></body></html>`;
 
 /** Clone with an explicit observation date so steps stay deterministic. */
 const observed = (result: FreeReadResult, observedAt: string): FreeReadResult => {

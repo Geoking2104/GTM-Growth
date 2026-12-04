@@ -11,7 +11,11 @@ export interface PlanAction {
   owner: string;
   priority: ReportPriority;
   effort: "low" | "medium" | "high";
+  risk?: "low" | "medium" | "high";
   conditional: boolean;
+  dates?: string;
+  impact?: string;
+  workstream?: string;
   evidence?: string;
   steps?: string[];
   verify?: string;
@@ -38,8 +42,8 @@ export function drawChannelGantt(doc: PDFKit.PDFDocument, actions: PlanAction[],
     doc.fillColor(paper.ink).fontSize(23);
     label(fr ? "Gantt par canal" : "Channel Gantt chart", left, 36, width);
     doc.fillColor(paper.muted).font("Inter").fontSize(9);
-    label(fr ? "Calendrier proposé sur quatre semaines à compter du lancement. Confirmez les dates et les personnes qui piloteront et valideront chaque action."
-      : "Proposed four-week schedule from kickoff. Confirm dates and the people who will lead and approve each action.", left, 74, width);
+    label(fr ? "Calendrier proposé sur quatre semaines à compter de la date d’audit. Confirmez les dates et les personnes qui piloteront et valideront chaque action."
+      : "Proposed four-week schedule from the audit date. Confirm dates and the people who will lead and approve each action.", left, 74, width);
     const y = 120;
     doc.fillColor(paper.ink).font("Inter-Bold").fontSize(8);
     label("Action", left + 6, y, titleWidth);

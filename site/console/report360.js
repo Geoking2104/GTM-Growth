@@ -3,9 +3,11 @@ import { enhancePlan, planType, schedule } from "../plan-controls.js";
 import { GUIDES } from "./report-guides.js";
 /** Five-pillar public report. All target-originated text is inserted as textContent. */
 import { explainRecommendation, normalisePublicUrl } from "./public-read-model.js";
-import { completionStats, renderCategoryIcon, renderCompletionDonut } from "./completion-donut.js";
+import { renderCategoryIcon } from "./completion-donut.js";
+import { reportDate as formatDate } from "./report-locale.js";
 import { geoCheckTitle } from "../geo-check-titles.js";
 
+import { decisionBrief, controlStats, impactLabel, actionDates, controlExplanation } from "./report-decision.js";
 import { seoCompletion } from "./report-metrics.js";
 
 const UI = {
@@ -36,13 +38,13 @@ const UI = {
     critical: "Critique", high: "Haute", medium: "Moyenne", low: "Basse",
     generalVerify: "Relancez le même diagnostic sur la même URL et comparez le contrôle ; conservez la date et la méthode.",
     generalApprove: "Faites relire le changement par le responsable du site avant publication.",
-    v2Checks: "contrôles observés / 42", v2Grid: "Visibilité IA de la page · 42 contrôles prouvés", v2Eyebrow: "VISIBILITÉ IA (GEO)",
+    v2Checks: "contrôles observés / 42", v2Grid: "Visibilité IA de la page · détail des contrôles", v2Eyebrow: "VISIBILITÉ IA (GEO)",
     v2Intro: "Chaque contrôle est soit observé (conforme ou à corriger), soit à vérifier faute de preuve, soit non applicable avec justification. Un contrôle à vérifier ne compte jamais comme un échec.",
     v2Measured: "Observé", v2Unknown: "À vérifier", v2Excluded: "Non applicable", v2Status: "Statut", v2Pass: "Conformes", v2Review: "À corriger", v2Category: "Catégorie", v2ObservedCol: "Contrôles observés",
     v2Summary: "Contrôles de visibilité IA", v2Completion: "Contrôles observés", v2Method: "Référentiel de contrôle GEO",
     v2ScoreTitle: "Note de visibilité IA sur 100 : pas encore calculée", v2ScoreDoneTitle: "Les 42 contrôles sont faits", v2ScoreFailedTitle: "Analyse incomplète : aucune note calculée",
-    v2ScoreWhy: (done, todo) => `Pour ne jamais afficher une note fausse, la note sur 100 n’est calculée que lorsque les 42 contrôles sont faits. Ici, ${done} contrôles sur 42 sont faits et ${todo} restent à vérifier.`,
-    v2ScoreMissing: "Restent à vérifier :", v2ScoreHow: "Ces contrôles demandent des éléments qu’une lecture publique ne voit pas, par exemple le rendu complet de la page, qui nécessite de prouver que vous êtes propriétaire du site. Complétez-les dans votre espace : la note sur 100 s’y affichera.",
+    v2ScoreWhy: (done, todo, total) => `Contrôles résolus dans cette lecture : ${done}/${total}. En attente de preuve : ${todo}.`,
+    v2ScoreMissing: "Restent à vérifier :", v2ScoreHow: "Recueillez les preuves manquantes dans votre espace. Certains contrôles demandent un rendu de la page ou des sources indépendantes.",
     v2ScoreDone: "La note sur 100 s’affiche dans votre espace, une fois que vous avez confirmé être propriétaire du site. Elle n’apparaît jamais dans un rapport public sans votre accord.",
     v2ScoreFailed: "La page n’a pas pu être lue entièrement. Relancez l’analyse ; aucune note n’est calculée sur des preuves partielles.", v2ScoreCta: "Compléter l’analyse dans mon espace",
     visualTitle: "La page, illustrée à partir des éléments lus", visualLabel: "APERÇU RECONSTITUÉ · PAS UNE CAPTURE D’ÉCRAN",
@@ -81,13 +83,13 @@ const UI = {
     critical: "Critical", high: "High", medium: "Medium", low: "Low",
     generalVerify: "Run the same diagnostic on the same URL again and compare the check, keeping the date and method.",
     generalApprove: "Have the website owner review the change before it is published.",
-    v2Checks: "observed / 42 controls", v2Grid: "AI visibility of this page · 42 proven checks", v2Eyebrow: "AI VISIBILITY (GEO)",
+    v2Checks: "observed / 42 controls", v2Grid: "AI visibility of this page · check details", v2Eyebrow: "AI VISIBILITY (GEO)",
     v2Intro: "Every check is either observed (passed or to fix), still to verify for lack of proof, or not applicable with a reason. A check still to verify never counts as a failure.",
     v2Measured: "Observed", v2Unknown: "To verify", v2Excluded: "Not applicable", v2Status: "Status", v2Pass: "Passed", v2Review: "To fix", v2Category: "Category", v2ObservedCol: "Checks observed",
     v2Summary: "AI visibility checks", v2Completion: "Checks observed", v2Method: "GEO check framework",
     v2ScoreTitle: "AI visibility score out of 100: not calculated yet", v2ScoreDoneTitle: "All 42 checks are done", v2ScoreFailedTitle: "Incomplete analysis: no score calculated",
-    v2ScoreWhy: (done, todo) => `To never show a misleading score, the score out of 100 is only calculated once all 42 checks are done. Here, ${done} of 42 checks are done and ${todo} still need verifying.`,
-    v2ScoreMissing: "Still to verify:", v2ScoreHow: "These checks need evidence a public read cannot see, for example the fully rendered page, which requires proving you own the site. Complete them in your workspace, where the score out of 100 will appear.",
+    v2ScoreWhy: (done, todo, total) => `Checks resolved in this read: ${done}/${total}. Awaiting evidence: ${todo}.`,
+    v2ScoreMissing: "Still to verify:", v2ScoreHow: "Collect the missing evidence in your workspace. Some checks require a rendered page or independent sources.",
     v2ScoreDone: "The score out of 100 appears in your workspace once you confirm you own the site. It is never shown in a public report without your consent.",
     v2ScoreFailed: "The page could not be read completely. Run the analysis again; no score is calculated from partial evidence.", v2ScoreCta: "Complete the analysis in my workspace",
     visualTitle: "Your page, illustrated using observed HTML", visualLabel: "RECONSTRUCTED PREVIEW · NOT A SCREENSHOT",
@@ -198,11 +200,11 @@ function pillarLink(pillar, lang, copy) {
   link.setAttribute("aria-label", `${copy.connectionOpen} · ${pillar[lang]}`);
   return link;
 }
-function actionCard(action, lang, copy, idx) {
+function actionCard(report, action, lang, copy, idx) {
   const info = guide(action, lang);
   if (!info) return null;
   const card = el("article", `report360-action report360-action-${action.pillar}`);
-  card.dataset.pillar = action.pillar;
+  card.dataset.pillar = action.pillar; card.id = "fix-" + action.id;
   const header = el("div", "report360-action-header");
   const number = span("report360-action-number", String(idx + 1).padStart(2, "0"));
   const heading = el("div", "report360-action-heading");
@@ -213,7 +215,13 @@ function actionCard(action, lang, copy, idx) {
   tags.append(span("report360-chip", `${copy.effort} : ${copy[`effort${action.effort[0].toUpperCase()}${action.effort.slice(1)}`]}`));
   tags.append(span("report360-chip", `${copy.risk} : ${copy[`effort${(action.risk || "medium")[0].toUpperCase()}${(action.risk || "medium").slice(1)}`]}`));
   tags.append(span("report360-chip", `${copy.owner} : ${copy[`owner${action.owner[0].toUpperCase()}${action.owner.slice(1)}`]}`));
-  card.append(tags, el("p", "report360-action-why", info.why));
+  card.append(tags);
+  if (action.kind === "observed_fix") {
+    const impact = impactLabel(report, action, lang);
+    if (impact) card.append(el("p", "report360-action-impact", impact));
+  }
+  const tentativeDate = actionDates(report, action, lang);
+  if (tentativeDate) card.append(el("p", "report360-action-date", (lang === "fr" ? "Période proposée · " : "Proposed dates · ") + tentativeDate));
   const details = el("details", "report360-detail");
   details.append(el("summary", "", copy.readDetails));
   const grid = el("div", "report360-detail-grid");
@@ -222,14 +230,18 @@ function actionCard(action, lang, copy, idx) {
   if (action.proof) {
     proof.append(el("p", "report360-proof-label", copy.raw));
     proof.append(el("strong", "", action.proof.label), el("code", "report360-raw", action.proof.value || "—"));
+    const control = report.geoV2?.controls?.find(row => row.controlId === action.checkId);
+    const reason = control && controlExplanation(control, lang);
+    if (reason) proof.append(el("p", "report360-control-reason", reason));
     if (action.proof.note) proof.append(el("p", "report360-proof-note", action.proof.note));
     proof.append(safeLink(action.proof.sourceUrl, copy.source, "report360-source"), el("small", "", `${copy.date} ${formatDate(action.proof.observedAt, lang)}`));
-  } else proof.append(el("p", "report360-no-proof", copy.noProof));
+  }
   const tutorial = el("div", "report360-tutorial");
   tutorial.append(el("p", "report360-proof-label", copy.proposed), el("h4", "", copy.how));
   const steps = el("ol", "report360-steps"); for (const step of info.steps) steps.append(el("li", "", step));
   tutorial.append(steps, el("h4", "", copy.verify), el("p", "", info.verify));
-  grid.append(proof, tutorial); details.append(grid);
+  if (action.proof) grid.append(proof);
+  grid.append(tutorial); details.append(grid);
   const copyButton = el("button", "report360-copy", copy.copyAction); copyButton.type = "button";
   copyButton.onclick = async () => {
     try {
@@ -245,11 +257,6 @@ function actionCard(action, lang, copy, idx) {
   card.append(details);
   return card;
 }
-function formatDate(value, lang) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString(lang === "fr" ? "fr-FR" : "en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC";
-}
-
 /** A styled illustration made only from observed HTML text, never a screenshot. */
 function renderSourcePreview(report, lang, copy) {
   const model = report.sourcePreview;
@@ -276,35 +283,35 @@ function renderSourcePreview(report, lang, copy) {
     const row = el("div", "report360-outline-h2");
     row.append(span("report360-outline-tag", "H2"), span("", heading)); outline.append(row);
   }
+  if (Number.isInteger(model.h2Count) && Number.isInteger(model.h3Count))
+    outline.append(el("p", "report360-heading-counts", `H2 · ${model.h2Count}   |   H3 · ${model.h3Count}`));
   grid.append(search, outline); section.append(grid);
   section.append(el("p", "report360-visual-disclaimer", copy.visualNote));
   section.append(safeLink(report.sourceUrl, copy.source, "report360-source"));
   return section;
 }
 
-function renderV2Grid(report, lang, copy) {
+function categoryGauge(label, percent, fraction, key, lang) {
+  const box = span(`report360-gauge report360-gauge-${key}`);
+  const value = percent === null ? (lang === "fr" ? "Indisponible" : "Unavailable") : percent + (lang === "fr" ? " %" : "%");
+  box.append(span("report360-gauge-label", label), el("strong", "", `${fraction} · ${value}`));
+  const meter = el("progress");
+  meter.max = 100; meter.value = percent ?? 0;
+  meter.setAttribute("aria-label", `${label} · ${value} · ${fraction}`);
+  if (percent !== null) box.append(meter);
+  return box;
+}
+
+function renderV2Grid(report, lang, copy, workspaceHref) {
   const v2 = report.geoV2;
   if (!v2 || !Array.isArray(v2.controls)) return null;
   const section = el("section", "report360-v2-grid"); section.id = "c-report360-v2-grid";
   section.append(el("p", "report360-eyebrow", copy.v2Eyebrow), el("h2", "", copy.v2Grid), el("p", "report360-subtitle", copy.v2Intro));
-  const measured = v2.controls.filter(c => c.status === "measured").length;
-  const passed = v2.controls.filter(c => c.status === "measured" && c.outcome === "pass").length;
-  const review = measured - passed;
-  const unknown = v2.controls.filter(c => c.status === "unknown").length;
-  const excluded = v2.controls.filter(c => c.status === "not_applicable").length;
-  const summary = el("div", "report360-v2-summary");
-  const overall = el("div", "report360-v2-stat report360-v2-overall");
-  overall.append(renderCompletionDonut(completionStats(v2.controls), lang, { size: "lg" }), el("span", "", copy.v2Completion));
-  summary.append(overall);
-  for (const [value, label, key] of [[passed, copy.v2Pass, "pass"], [review, copy.v2Review, "review"], [unknown, copy.v2Unknown, "unknown"], [excluded, copy.v2Excluded, "not_applicable"]]) {
-    const tile = el("div", `report360-v2-stat report360-v2-stat-${key}`);
-    const swatch = span("report360-v2-swatch"); swatch.setAttribute("aria-hidden", "true");
-    tile.append(swatch, el("strong", "", value), el("span", "", label)); summary.append(tile);
-  }
-  section.append(summary, renderScoreStatus(v2, lang, copy, { measured, excluded, unknown }));
+  const { proved: measured, pending: unknown, na: excluded } = controlStats(v2.controls);
+  section.append(renderScoreStatus(v2, lang, copy, { measured, excluded, unknown }, workspaceHref));
   const buckets = el("div", "report360-v2-buckets"); buckets.setAttribute("role", "list");
   const head = el("div", "report360-v2-head"); head.setAttribute("aria-hidden", "true");
-  for (const label of [copy.v2Category, copy.v2ObservedCol, copy.v2Pass, copy.v2Review, copy.v2Unknown]) head.append(span("", label));
+  for (const label of [copy.v2Category, lang === "fr" ? "Couverture / conformité" : "Coverage / compliance", copy.v2Pass, copy.v2Review, copy.v2Unknown]) head.append(span("", label));
   buckets.append(head);
   // Known categories keep their editorial order; any other key returned by the
   // API is still shown (with the fallback pictogram) instead of being dropped.
@@ -312,17 +319,22 @@ function renderV2Grid(report, lang, copy) {
   for (const category of [...Object.keys(V2_CATEGORY), ...extraCategories]) {
     const labels = V2_CATEGORY[category] || [category, category];
     const group = v2.controls.filter(c => c.category === category);
-    const stats = completionStats(group);
+    const rates = controlStats(group);
     const detail = el("details", "report360-v2-category"); detail.dataset.category = category;
     const summaryLine = el("summary");
     const name = span("report360-v2-category-name");
     name.append(renderCategoryIcon(category), span("", labels[lang === "fr" ? 0 : 1]));
     const progress = span("report360-v2-category-progress");
-    progress.append(renderCompletionDonut(stats, lang), span("report360-v2-category-count", `${stats.observed}/${stats.total} ${lang === "fr" ? "observés" : "observed"}`));
+    progress.append(
+      categoryGauge(lang === "fr" ? "Couverture" : "Coverage", rates.coverage, `${rates.proved}/${rates.total}`, "coverage", lang),
+      categoryGauge(lang === "fr" ? "Conformité" : "Compliance", rates.compliance, `${rates.passed}/${rates.proved}`, "compliance", lang)
+    );
+    const count = span("report360-v2-category-count", `${rates.proved}/${rates.total} ${lang === "fr" ? "observés" : "observed"}`);
+    count.classList.add("report360-sr"); progress.append(count);
     const results = span("report360-v2-results");
-    const groupPass = group.filter(c => c.status === "measured" && c.outcome === "pass").length;
-    const groupReview = group.filter(c => c.status === "measured" && c.outcome !== "pass").length;
-    for (const [value, label, key] of [[groupPass, copy.v2Pass, "pass"], [groupReview, copy.v2Review, "review"], [stats.unknown, copy.v2Unknown, "unknown"]]) {
+    const groupPass = rates.passed, groupReview = rates.review;
+    if (rates.na) name.append(span("report360-gauge-label", rates.na + " " + copy.v2Excluded));
+    for (const [value, label, key] of [[groupPass, copy.v2Pass, "pass"], [groupReview, copy.v2Review, "review"], [rates.pending, copy.v2Unknown, "unknown"]]) {
       const cell = span(`report360-v2-cell report360-v2-cell-${key}${value ? "" : " is-zero"}`);
       cell.dataset.label = label; cell.setAttribute("aria-label", `${label} : ${value}`);
       cell.append(span("report360-v2-cell-value", String(value)), span("report360-v2-cell-label", label));
@@ -335,17 +347,17 @@ function renderV2Grid(report, lang, copy) {
       const item = el("li", `report360-v2-row report360-v2-${control.status}`);
       const top = el("div", "report360-v2-row-head");
       top.append(span("report360-v2-code", control.controlId), el("strong", "", v2Title(control.controlId, control.title, lang)));
-      const status = control.status === "measured"
-        ? control.outcome === "review" ? (lang === "fr" ? "À examiner · observé" : "Review · observed")
-          : (lang === "fr" ? "Satisfait · observé" : "Pass · observed")
+      const status = control.status === "measured" && control.outcome === "review"
+        ? (lang === "fr" ? "À examiner · observé" : "Review · observed")
+        : control.status === "measured" && control.outcome === "pass" ? (lang === "fr" ? "Satisfait · observé" : "Pass · observed")
         : control.status === "not_applicable" ? copy.v2Excluded : copy.v2Unknown;
       top.append(span("report360-v2-tag", status)); item.append(top);
       if (control.status === "measured" && control.proof) {
         item.append(el("p", "report360-v2-extract", control.proof.value));
         item.append(safeLink(control.proof.url, copy.source, "report360-source"));
-      } else if (control.status === "unknown") {
-        item.append(el("p", "report360-v2-extract", lang === "fr" ? "Preuve complémentaire requise ; aucune conclusion sur la conformité." : "Additional evidence required; compliance cannot yet be determined."));
-      } else if (control.reason) item.append(el("p", "report360-v2-extract", control.reason));
+      }
+      const reason = controlExplanation(control, lang) || (control.status !== "measured" ? control.reason : "");
+      if (reason && reason !== control.proof?.value) item.append(el("p", "report360-v2-reason", reason));
       list.append(item);
     }
     detail.setAttribute("role", "listitem");
@@ -357,17 +369,17 @@ function renderV2Grid(report, lang, copy) {
 }
 
 /** Plain-language status of the score out of 100 (withheld from public reads by design). */
-function renderScoreStatus(v2, lang, copy, { measured, excluded, unknown }) {
-  const box = el("div", `report360-v2-score report360-v2-score-${v2.status === "failed" ? "failed" : v2.status === "complete" ? "complete" : "incomplete"}`);
+function renderScoreStatus(v2, lang, copy, { measured, excluded, unknown }, workspaceHref) {
+  const box = el("div", `report360-v2-score report360-v2-score-${v2.status === "failed" ? "failed" : v2.controls.length === 42 && unknown === 0 ? "complete" : "incomplete"}`);
   box.setAttribute("role", "note");
   if (v2.status === "failed") {
     box.append(el("strong", "", copy.v2ScoreFailedTitle), el("p", "", copy.v2ScoreFailed));
     return box;
   }
-  if (v2.status === "complete" || unknown === 0) {
+  if (v2.controls.length === 42 && unknown === 0) {
     box.append(el("strong", "", copy.v2ScoreDoneTitle), el("p", "", copy.v2ScoreDone));
   } else {
-    box.append(el("strong", "", copy.v2ScoreTitle), el("p", "", copy.v2ScoreWhy(measured + excluded, unknown)));
+    box.append(el("strong", "", copy.v2ScoreTitle), el("p", "", copy.v2ScoreWhy(measured + excluded, unknown, v2.controls.length)));
     const missing = el("ul", "report360-v2-missing");
     const keys = [...Object.keys(V2_CATEGORY), ...new Set(v2.controls.map(c => c.category).filter(k => typeof k === "string" && !Object.hasOwn(V2_CATEGORY, k)))];
     for (const key of keys) {
@@ -379,7 +391,7 @@ function renderScoreStatus(v2, lang, copy, { measured, excluded, unknown }) {
     }
     box.append(el("p", "report360-v2-missing-title", copy.v2ScoreMissing), missing, el("p", "", copy.v2ScoreHow));
   }
-  const cta = el("a", "report360-workspace", copy.v2ScoreCta); cta.href = "#c-login-form"; box.append(cta);
+  const cta = el("a", "report360-workspace", copy.v2ScoreCta); cta.href = workspaceHref; box.append(cta);
   return box;
 }
 
@@ -411,12 +423,19 @@ function prepareBrowserPrint() {
     const report = document.getElementById("c-free-report360");
     if (restore || !report || report.closest("[hidden]")) return;
     const originalTitle = document.title;
+    const filtered = [...report.querySelectorAll(".report360-action[hidden]")];
+    filtered.forEach(action => { action.hidden = false; });
     const collapsed = [...report.querySelectorAll("details:not([open])")];
     collapsed.forEach(details => { details.open = true; });
     document.title = report.dataset.printTitle;
+    document.documentElement.style.setProperty("--report-footer", JSON.stringify(report.dataset.printFooter));
+    document.body.classList.add("printing-audit");
     restore = () => {
       collapsed.forEach(details => { details.open = false; });
+      filtered.forEach(action => { action.hidden = true; });
       document.title = originalTitle;
+      document.documentElement.style.removeProperty("--report-footer");
+      document.body.classList.remove("printing-audit");
     };
   });
   window.addEventListener("afterprint", () => { restore?.(); restore = null; });
@@ -472,6 +491,89 @@ function renderChannelGantt(report, lang) {
   return section;
 }
 
+function renderDecisionSummary(brief, lang) {
+  const fr = lang === "fr";
+  const section = el("section", "report360-decisions");
+  section.id = "report360-decisions";
+  section.append(el("h2", "", fr ? "Synthèse de l’audit" : "Audit summary"));
+  const { stats } = brief;
+  if (stats.total) {
+    const statsLine = el("div", "report360-decision-stats");
+    for (const [label, value, key] of [
+      [fr ? "Contrôles du référentiel" : "Checks in framework", stats.total, "total"],
+      [fr ? "Prouvés" : "Evidence available", stats.proved, "proved"],
+      [fr ? "Conformes" : "Passed", stats.passed, "pass"],
+      [fr ? "À corriger" : "To fix", stats.review, "review"],
+      [fr ? "En attente de preuve" : "Awaiting evidence", stats.pending, "pending"],
+      [fr ? "Non applicables" : "Not applicable", stats.na, "na"],
+    ]) {
+      const item = el("div", "report360-decision-stat"); item.dataset.metric = key;
+      item.append(el("strong", "", value), span("", label)); statsLine.append(item);
+    }
+    section.append(statsLine);
+    if (stats.pending) section.append(el("p", "", fr
+      ? "La publication du score global exige les preuves des contrôles applicables et l’accord du propriétaire."
+      : "Publishing an overall score requires evidence for all applicable checks and the site owner’s consent."));
+  }
+  const columns = el("div", "report360-decision-columns");
+  const priorities = el("section", "");
+  priorities.append(el("h3", "", fr ? "Corrections prioritaires" : "Priority fixes"));
+  const list = el("ol");
+  for (const action of brief.top) {
+    const item = el("li");
+    const link = el("a", "", guide(action, lang)?.title || action.title || action.id);
+    link.href = "#fix-" + encodeURIComponent(action.id); item.append(link); list.append(item);
+  }
+  if (list.children.length) priorities.append(list);
+  else priorities.append(el("p", "", fr ? "Aucune correction étayée par ce relevé." : "This audit has no evidence-backed fixes."));
+  const streams = el("section");
+  streams.append(el("h3", "", fr ? "Chantiers à engager" : "Workstreams"));
+  const streamList = el("ul");
+  for (const group of brief.workstreams) {
+    const item = el("li"); const link = el("a", "", `${group.title} (${group.actions.length})`);
+    link.href = "#workstream-" + encodeURIComponent(group.id); item.append(link); streamList.append(item);
+  }
+  if (streamList.children.length) { streams.append(streamList); columns.append(priorities, streams); }
+  else columns.append(priorities);
+  if (brief.access.length) {
+    const access = el("section"); access.append(el("h3", "", fr ? "Accès à prévoir" : "Access needed"));
+    const needs = el("ul");
+    for (const item of brief.access) needs.append(el("li", "", item.title));
+    access.append(needs); columns.append(access);
+  }
+  section.append(columns);
+  return section;
+}
+
+function renderExecution(brief, lang) {
+  const fr = lang === "fr";
+  const section = el("section", "report360-execution"); section.id = "report360-execution";
+  section.append(el("h2", "", fr ? "Qui fait quoi, et quand ?" : "Who does what, and when?"));
+  const phases = el("ol", "report360-phases");
+  for (const item of brief.schedule) {
+    const li = el("li");
+    li.append(el("strong", "", item.phase), el("p", "", [item.from, item.to].filter(Boolean).join(" – ")),
+      el("p", "", item.task), el("small", "", [item.owner, item.access].filter(Boolean).join(" · ")));
+    phases.append(li);
+  }
+  section.append(phases);
+  if (brief.access.length) {
+    section.append(el("h3", "", fr ? "Accès et mesures à débloquer" : "Access and measurements"));
+    const needs = el("dl", "report360-access");
+    for (const item of brief.access) needs.append(el("dt", "", item.title), el("dd", "", [item.unlock, item.owner].filter(Boolean).join(" · ")));
+    section.append(needs);
+  }
+  if (brief.supplemental.length) {
+    section.append(el("h3", "", fr ? "Mesures complémentaires" : "Additional measurements"));
+    const additional = el("ul");
+    for (const item of brief.supplemental) {
+      const li = el("li"); li.append(el("strong", "", item.title), document.createTextNode(" · " + item.description)); additional.append(li);
+    }
+    section.append(additional);
+  }
+  return section;
+}
+
 /** Renders the approved overview, action list and proof-backed tutorial. */
 export function renderFreeReport360(report, language = "fr", { invitationId = null } = {}) {
   if (report?.schemaVersion !== 1 || !Array.isArray(report.pillars) || !Array.isArray(report.actions)) return null;
@@ -480,8 +582,14 @@ export function renderFreeReport360(report, language = "fr", { invitationId = nu
   const source = normalisePublicUrl(report.sourceUrl);
   const host = source ? new URL(source).hostname : "site";
   const run = new Date(report.observedAt);
-  const stamp = Number.isFinite(run.getTime()) ? run.toISOString().slice(0, 10) : "";
-  section.dataset.printTitle = ["gtm-growth", host, stamp, "360", lang].filter(Boolean).join("-");
+  const stamp = Number.isFinite(run.getTime()) ? new Intl.DateTimeFormat("sv-SE", {
+    timeZone: lang === "fr" ? "Europe/Paris" : "UTC", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(run) : "";
+  const localDate = formatDate(report.observedAt, lang);
+  const framework = report.geoV2?.gridVersion || (report.method === "geo-v1-public-page" ? "v1" : "v2");
+  section.setAttribute("lang", lang);
+  section.dataset.printFooter = ["GTM Growth", "GEO " + (framework.startsWith("v") ? framework : "v" + framework), localDate].join(" · ");
+  section.dataset.printTitle = ["gtm-growth", host, stamp, "report-360", lang].filter(Boolean).join("-");
   prepareBrowserPrint();
   const lead = el("header", "report360-lead");
   const brand = el("div", "report360-brand");
@@ -496,37 +604,45 @@ export function renderFreeReport360(report, language = "fr", { invitationId = nu
 
   const pillars = el("div", "report360-pillars");
   for (const p of PILLARS) { const model = report.pillars.find(item => item.id === p.id); if (model) { const card = pillarCard(model, lang, copy); if (card) pillars.append(card); } }
+  pillars.id = "report360-channels";
   section.append(pillars);
   const preview = renderSourcePreview(report, lang, copy);
   if (preview) section.append(preview);
-  const v2Grid = renderV2Grid(report, lang, copy);
+  const workspaceHref = invitationId ? `/console/?lang=${lang}#c-login-form` : "#c-login-form";
+  const v2Grid = renderV2Grid(report, lang, copy, workspaceHref);
   if (v2Grid) section.append(v2Grid);
-  const observed = rankedActions(report.actions.filter(a => a.kind === "observed_fix"));
-  const highlights = observed.length ? observed.slice(0, 3) : report.actions.slice(0, 3);
-  const highlightBox = el("div", "report360-highlights");
-  highlightBox.append(el("h3", "", copy.top));
-  const highlightList = el("ol", "report360-highlight-list");
-  for (const a of highlights) { const info = guide(a, lang); if (info) highlightList.append(el("li", "", `${labelFor(a.pillar, lang)} · ${info.title}`)); }
-  highlightBox.append(highlightList); section.append(highlightBox);
-
-  section.append(renderActionPlan(report, lang), renderConnections(lang, copy));
-
+  const brief = decisionBrief(report, lang);
+  const decision = renderDecisionSummary(brief, lang);
+  lead.after(decision);
+  const plan = renderActionPlan(report, lang, null, brief);
+  section.append(plan, renderConnections(lang, copy), renderExecution(brief, lang));
   const footer = el("footer", "report360-footer");
   const download = el("a", "report360-print", lang === "fr" ? "Télécharger le rapport PDF" : "Download the PDF report");
-  download.href = invitationId ? `/api/report-access/download?id=${encodeURIComponent(invitationId)}&format=pdf` : "#report-invitation";
+  download.href = invitationId ? `/api/report-access/download?id=${encodeURIComponent(invitationId)}&lang=${lang}&format=pdf` : "#report-invitation";
   footer.append(download);
   lead.append(download.cloneNode(true));
   const printHelp = el("p", "report360-print-help", invitationId
     ? (lang === "fr" ? "Pour imprimer le dossier complet, ouvrez la version PDF depuis votre rapport." : "To print the full report, open the print-ready PDF from your report page.")
     : (lang === "fr" ? "Pour obtenir le dossier PDF et son plan d’action en Markdown, choisissez « Télécharger le rapport PDF » et confirmez votre adresse e-mail." : "To get the PDF and Markdown action plan, choose “Download the PDF report” and verify your email address."));
   lead.append(printHelp);
-  const cta = el("a", "report360-workspace", copy.signIn); cta.href = "#c-login-form"; footer.append(cta);
+  const cta = el("a", "report360-workspace", copy.signIn); cta.href = workspaceHref; footer.append(cta);
   footer.append(el("p", "report360-warning", copy.approve), el("p", "report360-method", `${copy.method} : ${report.method} · ${copy.disclaimer}`));
-  section.append(footer, renderChannelGantt(report, lang));
+  const gantt = renderChannelGantt(report, lang); gantt.id = "report360-gantt";
+  section.append(footer, gantt);
+  const nav = el("nav", "report360-contents");
+  nav.setAttribute("aria-label", lang === "fr" ? "Sommaire du rapport" : "Report contents");
+  const sections = [[decision, lang === "fr" ? "Décisions" : "Decisions"], [pillars, lang === "fr" ? "Canaux" : "Channels"],
+    [v2Grid, lang === "fr" ? "Contrôles" : "Checks"], [plan, lang === "fr" ? "Chantiers" : "Workstreams"],
+    [section.querySelector("#report360-execution"), lang === "fr" ? "Échéances" : "Next steps"], [gantt, "Gantt"]];
+  for (const [node, label] of sections) {
+    if (!node) continue;
+    const a = el("a", "", label); a.href = "#" + node.id; nav.append(a);
+  }
+  lead.append(nav);
   return section;
 }
 
-export function renderActionPlan(report, lang, onChoose) {
+export function renderActionPlan(report, lang, onChoose, brief = decisionBrief(report, lang)) {
   const copy = UI[lang],
     fr = lang === "fr";
   const plan = el("section", "report360-plan");
@@ -562,42 +678,54 @@ export function renderActionPlan(report, lang, onChoose) {
     ),
   );
   plan.append(controls, cards);
-  for (const [index, action] of sorted.entries()) {
-    const card = actionCard(action, lang, copy, index);
-    if (!card) continue;
-    Object.assign(card.dataset, {
-      channel: action.pillar,
-      priority: copy[action.priority],
-      status: action.kind === "observed_fix" ? copy.observed : copy.conditional,
-      type: planType(action, lang),
-      action: action.id,
-    });
-    const review = el(
-      "p",
-      "",
-      (fr ? "Validation proposée · " : "Suggested reviewer · ") + reviewers[action.pillar][lang],
-    );
-    card.append(review, schedule(action, lang));
-    if (action.kind === "observed_fix") {
-      if (onChoose) {
-        const button = el("button", "plan-copy", fr ? "Suivre cette correction" : "Track this fix");
-        button.type = "button";
-        button.onclick = () => onChoose(action, question.value);
-        card.append(button);
-      } else {
-        const link = el("a", "report360-workspace", fr ? "Suivre dans la console" : "Track in workspace");
-        link.href = "/console/?lang=" + lang + "#apply_mode/plan";
-        link.onclick = () => {
-          try {
-            sessionStorage.setItem("gtm-plan-page", JSON.stringify({ url: report.sourceUrl, action: action.id }));
-          } catch {}
-        };
-        card.append(link);
+  const groups = [...brief.workstreams];
+  if (brief.conditional.length) groups.push({
+    id: "conditional", title: fr ? "Étapes conditionnelles · mesures à connecter" : "Conditional steps · connect measurements",
+    actions: brief.conditional,
+  });
+  const allCards = [];
+  for (const group of groups) {
+    const block = el("section", "report360-workstream");
+    block.dataset.workstream = group.id; block.id = "workstream-" + group.id;
+    block.append(el("h3", "report360-workstream-title", group.title));
+    cards.append(block);
+    for (const action of group.actions) {
+      const card = actionCard(report, action, lang, copy, sorted.indexOf(action));
+      if (!card) continue;
+      Object.assign(card.dataset, {
+        channel: action.pillar,
+        priority: copy[action.priority],
+        status: action.kind === "observed_fix" ? copy.observed : copy.conditional,
+        type: planType(action, lang),
+        action: action.id,
+      });
+      const review = el(
+        "p",
+        "",
+        (fr ? "Validation proposée · " : "Suggested reviewer · ") + reviewers[action.pillar][lang],
+      );
+      card.append(review, schedule(action, lang));
+      if (action.kind === "observed_fix") {
+        if (onChoose) {
+          const button = el("button", "plan-copy", fr ? "Suivre cette correction" : "Track this fix");
+          button.type = "button";
+          button.onclick = () => onChoose(action, question.value);
+          card.append(button);
+        } else {
+          const link = el("a", "report360-workspace", fr ? "Suivre dans la console" : "Track in workspace");
+          link.href = "/console/?lang=" + lang + "#apply_mode/plan";
+          link.onclick = () => {
+            try {
+              sessionStorage.setItem("gtm-plan-page", JSON.stringify({ url: report.sourceUrl, action: action.id }));
+            } catch {}
+          };
+          card.append(link);
+        }
       }
+      block.append(card); allCards.push(card);
     }
-    cards.append(card);
   }
-  const filter = enhancePlan(plan, [...cards.children], lang, false, question);
+  const filter = enhancePlan(plan, allCards, lang, false, question, cards);
   function filterBy(selected) {
     for (const button of controls.children)
       button.setAttribute("aria-pressed", String(button.dataset.pillar === selected));

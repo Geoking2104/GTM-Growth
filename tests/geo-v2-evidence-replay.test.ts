@@ -42,6 +42,9 @@ describe("GEO v2 CLI evidence replay", () => {
     expect(first.score).toBe(100);
     expect(first.evidenceStatus).toBe("user_supplied_unverified");
     expect(first.topActions).toEqual([]);
+    const historical = await replayV2Evidence({ ...envelope, grid: { ...grid, version: "v2.0.0" } });
+    expect(historical).toMatchObject({ gridVersion: "v2.0.0", score: 100 });
+    expect(historical.auditHash).not.toBe(first.auditHash);
   });
 
   it("rejects modified category weights and incomplete evidence", async () => {

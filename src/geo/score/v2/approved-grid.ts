@@ -12,10 +12,10 @@ type Row = readonly [id: string, title: string, points: number,
 const ROWS: Record<V2Category, readonly Row[]> = {
   "robots": [
     ["R01","robots.txt accessible",3,"GET /robots.txt; HTTP 200 and parsable directives","robots.txt response",1,"robots","S"],
-    ["R02","AI search crawlers permitted",4,"Resolve effective User-agent rules for citation bots","effective rules per crawler",1,"robots","M"],
+    ["R02","AI search crawlers permitted",4,"Resolve audited-path permission per citation bot and identify named, wildcard or implicit access","effective rules per crawler",1,"robots","M"],
     ["R03","No contradictory blocking of audited URL",3,"Compare robots rules and X-Robots-Tag/meta directives","page and robots directives",1,"robots","M"],
     ["R04","Declared accessible sitemap",2,"Parse Sitemap directives and confirm HTTP/XML","sitemap HTTP/XML evidence",1,"robots","S"],
-    ["R05","Generic and specific bot rule consistency",2,"Compare fallback * rules to specific citation bots","normalized rule comparison",1,"robots","M"],
+    ["R05","Generic and specific bot rule consistency",2,"Verify that each citation bot has a named policy and compare its decision with the generic policy","normalized rule comparison",1,"robots","M"],
   ],
   "llms": [
     ["L01","llms.txt accessible",3,"GET /llms.txt; HTTP 200 and valid text","llms.txt response",1,"llms","S"],
@@ -34,7 +34,7 @@ const ROWS: Record<V2Category, readonly Row[]> = {
     ["J06","Visible content agrees with structured data",2,"Compare name, description and headline to rendered/document content","field-level comparison",1,"jsonld","M"],
   ],
   "meta": [
-    ["M01","Descriptive title",3,"Read title; nonempty and coherent with page intent","title string",1,"meta","S"],
+    ["M01","Descriptive title",3,"Read the trimmed HTML title and require a length of 20–60 characters inclusive","title string",1,"meta","S"],
     ["M02","Useful meta description",2,"Read meta description and verify nonempty description","description string",1,"meta","S"],
     ["M03","Consistent canonical URL",2,"Normalize rel=canonical against audited URL","canonical URL",1,"meta","S"],
     ["M04","Open Graph sharing metadata",2,"Inspect og:title, og:description and og:image","Open Graph field list",1,"meta","S"],
@@ -53,7 +53,7 @@ const ROWS: Record<V2Category, readonly Row[]> = {
   "brand": [
     ["B01","Consistent brand identity",3,"Compare names across title, HTML and organization schema","normalized brand values",1,"brand","M"],
     ["B02","Organization and contact details",2,"Inspect contact/about metadata and organization data","contact proof excerpt",1,"brand","S"],
-    ["B03","Coherent declared social profiles",2,"Compare outbound social links and sameAs; do not assume backlinks","social URLs with source labels",1,"brand","M"],
+    ["B03","Coherent declared social profiles",2,"Require one distinct profile per platform, observed in both anchors and sameAs; record missing criteria","social URLs with source labels",1,"brand","M"],
     ["B04","Externally verified entity references",2,"Check externally sourced attribution, never infer from self-links","independent external reference URL",1,"brand","L"],
     ["B05","Expertise and authority signals",1,"Validate authorship and attributable expertise declarations","author/entity proof",1,"brand","M"],
   ],

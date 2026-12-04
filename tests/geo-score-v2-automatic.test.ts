@@ -25,13 +25,13 @@ describe("automatic v2 HTTP collectors", () => {
   it("measures explicitly proven controls and leaves rendering unmeasured", async () => {
     const audit = await runGeoAudit({ url: "https://acme.test/", fetcher });
     const result = await collectAutomaticV2(audit);
-    expect(result.gridVersion).toBe("v2.0.0");
+    expect(result.gridVersion).toBe("v2.1.0");
     expect(result.status).toBe("incomplete");
     expect(result.score).toBeNull();
     expect(result.applicableMaximum).toBeGreaterThan(0);
     expect(result.byCategory.rendering.unknown).toBe(12);
     expect(result.byCategory.meta.applicable).toBe(10);
-    expect(result.byCategory.meta.earned).toBe(10);
+    expect(result.byCategory.meta.earned).toBe(7);
     expect(result.unmeasuredControls).toContain("P01");
     expect(result.unmeasuredControls).toContain("B04");
     expect(result.controls.find(control => control.controlId === "D01")).toMatchObject({ status: "measured", earned: 0 });

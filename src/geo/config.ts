@@ -21,6 +21,11 @@ export type GeoCategory =
   | "signals"
   | "ai_discovery";
 
+/** Project audit rule for the trimmed HTML title, inclusive at both bounds. */
+export const TITLE_MIN = 20;
+export const TITLE_MAX = 60;
+export const titleLengthOk = (length: number): boolean => length >= TITLE_MIN && length <= TITLE_MAX;
+
 export type ScoreBand = "excellent" | "good" | "foundation" | "critical";
 
 /** AI crawlers worth auditing, grouped by what they do with the page. */

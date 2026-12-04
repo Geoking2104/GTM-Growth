@@ -1,3 +1,4 @@
+import { TITLE_MIN, TITLE_MAX } from "../geo/config.js";
 /**
  * Small in-house crawler for the technical audit: same-host BFS, manual
  * redirect following (to record chains), per-page checks (canonical, title,
@@ -67,8 +68,8 @@ export function analysePage(html: string, url: string): Omit<CrawledPage, "url" 
   const links = doc.all("a").map((a) => a.attrs.href).filter((h): h is string => Boolean(h) && !/^(mailto:|tel:|javascript:|#)/i.test(h as string));
 
   if (!title) issues.push({ severity: "erreur", code: "title.missing", message: "Balise <title> absente" });
-  else if (title.length > 60) issues.push({ severity: "alerte", code: "title.long", message: `Title trop long (${title.length} car., ~60 max)` });
-  else if (title.length < 20) issues.push({ severity: "alerte", code: "title.short", message: `Title trop court (${title.length} car.)` });
+  else if (title.length > TITLE_MAX) issues.push({ severity: "alerte", code: "title.long", message: `Title trop long (${title.length} car., ${TITLE_MAX} max)` });
+  else if (title.length < TITLE_MIN) issues.push({ severity: "alerte", code: "title.short", message: `Title trop court (${title.length} car.)` });
   if (!metaDescription) issues.push({ severity: "alerte", code: "meta.missing", message: "Meta description absente" });
   else if (metaDescription.length > 160) issues.push({ severity: "alerte", code: "meta.long", message: `Meta description trop longue (${metaDescription.length} car., ~155 max)` });
   else if (metaDescription.length < 70) issues.push({ severity: "info", code: "meta.short", message: `Meta description courte (${metaDescription.length} car.)` });

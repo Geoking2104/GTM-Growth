@@ -1,10 +1,12 @@
+import { chooseReportLocale, selectedReportLocale, reportDate } from "../console/report-locale.js";
 import { renderActionBrief, renderReportReturn } from "./action-brief.js";
 import { renderFreeReport360 } from "../console/report360.js";
 
 import { renderReportInvitation } from "../console/report-invite.js";
 
 const params = new URLSearchParams(window.location.search);
-const lang = params.get("lang") === "en" ? "en" : "fr";
+const preferredLocale = selectedReportLocale();
+const lang = preferredLocale || "fr";
 const id = /^[0-9a-f-]{36}$/.test(params.get("id") || "") ? params.get("id") : "";
 const sample = params.get("sample") === "opendpe" ? "opendpe" : null;
 const API = "/api/report-access";
@@ -36,6 +38,7 @@ for (const [key, value] of Object.entries(copy)) { const n = document.getElement
 for (const a of document.querySelectorAll(".report-languages a")) {
   a.href = `/report/?${new URLSearchParams({ ...(id ? { id } : sample ? { sample } : {}), lang: a.dataset.lang })}`;
   a.setAttribute("aria-current", a.dataset.lang === lang ? "page" : "false");
+  a.addEventListener("click", () => chooseReportLocale(a.dataset.lang));
 }
 document.getElementById("report-back").href = lang === "fr" ? "/fr/" : "/";
 
@@ -49,13 +52,16 @@ const button = document.getElementById("report-verify");
 try { emailInput.value = sessionStorage.getItem("gtm-report-email") || ""; } catch { /* Optional. */ }
 
 async function loadReport() {
-  const response = await fetch(`${API}/report?id=${encodeURIComponent(id)}`, { credentials: "same-origin", cache: "no-store" });
+  const response = await fetch(`${API}/report?id=${encodeURIComponent(id)}${preferredLocale ? "&lang=" + lang : ""}`, { credentials: "same-origin", cache: "no-store" });
   if (!response.ok) return false;
   const payload = await response.json();
+  if (!preferredLocale && payload.language === "en") {
+    const url = new URL(location.href); url.searchParams.set("lang", "en"); location.replace(url.href); return true;
+  }
   const content = document.getElementById("c-public-read");
   if (payload.sample === "opendpe") {
     const link = document.createElement("a");
-    link.href = "/reports/opendpe.html"; link.textContent = L("Consulter le rapport HTML OpenDPE", "Read the OpenDPE HTML report");
+    link.href = `/reports/opendpe.html?lang=${lang}`; link.textContent = L("Consulter l’archive HTML OpenDPE en anglais", "Read the archived English OpenDPE report");
     content.replaceChildren(link);
     document.getElementById("report-download-md").hidden = true;
     document.getElementById("report-title").textContent = L("Rapport GEO OpenDPE", "OpenDPE GEO report");
@@ -72,7 +78,7 @@ async function loadReport() {
     section.append(heading, scope);
     for (const item of payload.visibilityEvidence) {
       const entry = document.createElement('article'), source = document.createElement('h3');
-      source.textContent = `${item.source} · ${item.observedAt.slice(0, 10)}`;
+      source.textContent = `${item.source} · ${reportDate(item.observedAt, lang)}`;
       entry.append(source);
       if (item.excerpt) {
         const text = document.createElement('p'); text.textContent = item.excerpt; entry.append(text);
@@ -89,7 +95,7 @@ async function loadReport() {
     }
     content.append(section);
   }
-  const uri = `${API}/download?id=${encodeURIComponent(id)}`;
+  const uri = `${API}/download?id=${encodeURIComponent(id)}&lang=${lang}`;
   document.getElementById("report-download-pdf").href = `${uri}&format=pdf`;
   document.getElementById("report-download-md").href = `${uri}&format=md`;
   document.getElementById("report-print-pdf").href = `${uri}&format=pdf&disposition=inline`;

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { parseHTML } from "linkedom";
 import { readFileSync } from "node:fs";
+import { chooseReportLocale, selectedReportLocale, reportDate } from "../site/console/report-locale.js";
 import { renderFreeReport360 } from "../site/console/report360.js";
 import { approvedV2Grid } from "../src/geo/score/v2/approved-grid.js";
 import { calculateV2Coverage } from "../src/geo/score/v2/coverage.js";
@@ -53,12 +54,12 @@ describe("bilingual free 360 report", () => {
     const printed = vi.spyOn(doc, "text");
     drawMetrics(doc, report as unknown as FreeReport360, "fr", { meta: ["Métadonnées", "Metadata"] });
     const text = printed.mock.calls.map(args => String(args[0]));
-    expect(text).toContain(tree.querySelector(".report360-pillar-seo [role=progressbar]").getAttribute("aria-valuenow") + " %");
+    expect(text.join(" ")).toContain("SEO · 4/6 · " + tree.querySelector(".report360-pillar-seo [role=progressbar]").getAttribute("aria-valuenow") + " %");
     const idx = text.indexOf("Métadonnées");
-    expect(text.slice(idx + 1, idx + 8)).toEqual([
-      html.querySelector(".report360-v2-category-count").textContent.split(" ")[0], "50 %", "75 %",
-      ...["pass", "review", "unknown"].map(key => html.querySelector(".report360-v2-cell-" + key + " .report360-v2-cell-value").textContent),
-      "1",
+    expect(text.slice(idx + 1, idx + 4)).toEqual([
+      html.querySelector(".report360-gauge-coverage strong").textContent,
+      html.querySelector(".report360-gauge-compliance strong").textContent,
+      "1 conformes · 1 à corriger · 1 à vérifier · 1 N/A",
     ]);
     doc.end(); doc.resume();
   });
@@ -80,6 +81,18 @@ describe("bilingual free 360 report", () => {
     expect(tree.querySelectorAll(".report360-copy")).toHaveLength(4);
     expect(document.querySelector("script")).toBeNull(); // untrusted text cannot run
     expect(tree.querySelector(".report360-proof code")?.textContent).toContain("<script>");
+  });
+
+  it("honours a deliberate console language choice across an older link and handles the Paris day boundary", () => {
+    const entries = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => entries.get(k), setItem: (k: string, v: string) => entries.set(k, v) });
+    vi.stubGlobal("location", { search: "?lang=en" });
+    expect(selectedReportLocale()).toBe("en");
+    chooseReportLocale("fr");
+    expect(selectedReportLocale()).toBe("fr");
+    expect(reportDate("2026-12-03T23:30:00Z", "fr")).toBe("4 décembre 2026 à 00:30 (Europe/Paris)");
+    chooseReportLocale("en");
+    expect(selectedReportLocale()).toBe("en");
   });
 
   it("filters actual actions without removing conditional steps or claiming a CRM failure", () => {
@@ -107,7 +120,7 @@ describe("bilingual free 360 report", () => {
     const { document, window, tree } = render(lang);
     document.title = "Console";
     expect(tree.querySelector(".report360-brand img").getAttribute("src")).toBe("/assets/logo-128.png");
-    expect(tree.querySelector(".report360-meta time").textContent).toContain("10:20 UTC");
+    expect(tree.querySelector(".report360-meta time").textContent).toContain(lang === "fr" ? "11:20 (Europe/Paris)" : "10:20 (UTC)");
     expect(tree.querySelectorAll(".report360-gantt tbody tr:not(:first-child)")).toHaveLength(baseReport.actions.length + 1);
     expect(tree.querySelectorAll(".report360-gantt [data-channel=sms] td.planned")).toHaveLength(2);
     expect(tree.querySelector(".report360-gantt [data-channel=sms]").textContent).toContain(lang === "fr" ? "Étape conditionnelle" : "Conditional next step");
@@ -115,6 +128,12 @@ describe("bilingual free 360 report", () => {
     expect(document.title).toContain("example.com-2026-11-16");
     window.dispatchEvent(new window.Event("afterprint"));
     expect(document.title).toBe("Console");
+  });
+
+  it("keeps the local audit date consistent in filenames near midnight", () => {
+    const report = { ...baseReport, observedAt: "2026-12-03T23:30:00Z" };
+    expect(render("fr", report).tree.dataset.printTitle).toContain("example.com-2026-12-04-report-360-fr");
+    expect(render("en", report).tree.dataset.printTitle).toContain("example.com-2026-12-03-report-360-en");
   });
 
   it("sends a public PDF request to email verification", () => {
@@ -141,6 +160,16 @@ describe("bilingual free 360 report", () => {
     const { document, tree } = render(lang, report);
     expect(tree.querySelectorAll(".report360-v2-row")).toHaveLength(42);
     expect(tree.querySelectorAll(".report360-v2-category")).toHaveLength(8);
+    expect(tree.querySelectorAll(".report360-gauge-coverage")).toHaveLength(8);
+    expect(tree.querySelectorAll(".report360-gauge-compliance")).toHaveLength(8);
+    expect(tree.querySelector('[data-category="meta"] .report360-gauge-compliance').textContent).toContain(lang === "fr" ? "0/1 · 0 %" : "0/1 · 0%");
+    expect(tree.querySelector('[data-category="robots"] .report360-gauge-compliance').textContent).toContain(lang === "fr" ? "Indisponible" : "Unavailable");
+    expect(tree.querySelector('#report360-decisions [data-metric="proved"] strong').textContent).toBe("1");
+    expect(tree.querySelector('#report360-decisions [data-metric="pending"] strong').textContent).toBe("41");
+    expect(tree.querySelectorAll('[data-workstream="conditional"] .report360-action')).toHaveLength(3);
+    expect(tree.querySelector('#report360-execution ol li')).not.toBeNull();
+    const destinations = [...tree.querySelectorAll(".report360-contents a")].map(a => a.getAttribute("href"));
+    expect(destinations.every(id => tree.querySelector(id))).toBe(true);
     expect(tree.querySelectorAll(".report360-v2-unknown")).toHaveLength(41);
     expect(tree.querySelectorAll(".report360-v2-measured")).toHaveLength(1);
     expect(tree.querySelector(".report360-visual")?.textContent).toContain("<script>unsafe</script>");
@@ -155,7 +184,7 @@ describe("bilingual free 360 report", () => {
     expect(tree.textContent?.match(/.{0,60}(score v2|v2 score|GEO v2(?!\.\d)|Grille GEO v2).{0,60}/i)?.[0] ?? null).toBeNull();
     const status = tree.querySelector(".report360-v2-score-incomplete");
     expect(status?.textContent).toContain(lang === "fr" ? "Note de visibilité IA sur 100 : pas encore calculée" : "AI visibility score out of 100: not calculated yet");
-    expect(status?.textContent).toContain(lang === "fr" ? "1 contrôles sur 42 sont faits et 41 restent à vérifier" : "1 of 42 checks are done and 41 still need verifying");
+    expect(status?.textContent).toContain(lang === "fr" ? "Contrôles résolus dans cette lecture : 1/42. En attente de preuve : 41." : "Checks resolved in this read: 1/42. Awaiting evidence: 41.");
     expect(status?.querySelectorAll(".report360-v2-missing li").length).toBeGreaterThan(0);
     expect(status?.querySelector("a")?.getAttribute("href")).toBe("#c-login-form");
     const rows = [...tree.querySelectorAll(".report360-v2-category")];

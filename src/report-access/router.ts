@@ -136,10 +136,12 @@ export function mountReportAccessApi(app: Express, deps: ReportAccessDependencie
   app.get("/api/report-access/report", (req, res) => {
     const result = authorised(req, res, true);
     if (!result) return;
-    const workspaceUrl = invitationWorkspaceUrl(origin, String(req.query.id), result.language);
+    const language = req.query.lang ?? result.language;
+    if (language !== "fr" && language !== "en") return res.status(400).json({ error: "invalid_language" });
+    const workspaceUrl = invitationWorkspaceUrl(origin, String(req.query.id), language);
     const workspace = { workspaceUrl, workspaceQr: reportQr(workspaceUrl).createDataURL(4) };
-    if (isArchivedSample(result.report)) return res.json({ ...workspace, sample: result.report.sample, language: result.language });
-    res.json({ ...workspace, report360: result.report, language: result.language, brand: result.brand, visibilityEvidence: result.visibilityEvidence });
+    if (isArchivedSample(result.report)) return res.json({ ...workspace, sample: result.report.sample, language });
+    res.json({ ...workspace, report360: result.report, language, brand: result.brand, visibilityEvidence: result.visibilityEvidence });
   });
   // J+14/J+28 scheduled plan for a verified session: milestones and dispatch
   // state only; the recipient address itself never leaves the store.
@@ -154,24 +156,26 @@ export function mountReportAccessApi(app: Express, deps: ReportAccessDependencie
     if (!result) return;
     const format = req.query.format;
     if (format !== "md" && format !== "actions-md" && format !== "pdf") return res.status(400).json({ error: "invalid_format" });
-    const workspaceUrl = invitationWorkspaceUrl(origin, String(req.query.id), result.language);
+    const language = req.query.lang ?? result.language;
+    if (language !== "fr" && language !== "en") return res.status(400).json({ error: "invalid_language" });
+    const workspaceUrl = invitationWorkspaceUrl(origin, String(req.query.id), language);
     try {
       const archive = isArchivedSample(result.report);
       if (archive && format === "md") return res.status(400).json({ error: "invalid_format" });
       const identity = isArchivedSample(result.report) ? await archivedSampleIdentity() : result.report;
-      const stem = auditFileStem(identity.sourceUrl, identity.observedAt);
+      const stem = auditFileStem(identity.sourceUrl, identity.observedAt, archive ? "en" : language);
       const label = result.brand ? brandSlug(result.brand.name) : "gtm-growth";
       const type = format === "actions-md" ? "actions" : archive ? "geo" : "report-360";
       const extension = format === "pdf" ? "pdf" : "md";
-      const name = `${label}-${stem}-${type}-${archive ? "en" : result.language}.${extension}`;
+      const name = `${label}-${stem}-${type}-${archive ? "en" : language}.${extension}`;
       let content: string | Buffer;
       if (isArchivedSample(result.report)) {
         content = format === "pdf" ? await archivedSamplePdf(workspaceUrl) : await archivedSampleActionMarkdown();
       } else if (format === "pdf") {
-        content = await renderReportPdf(result.report, result.language, { brand: result.brand, workspaceUrl });
+        content = await renderReportPdf(result.report, language, { brand: result.brand, workspaceUrl });
       } else {
-        content = format === "actions-md" ? renderActionPlanMarkdown(result.report, result.language)
-          : renderReportMarkdown(result.report, result.language, { brand: result.brand });
+        content = format === "actions-md" ? renderActionPlanMarkdown(result.report, language)
+          : renderReportMarkdown(result.report, language, { brand: result.brand });
       }
       const disposition = format === "pdf" && req.query.disposition === "inline" ? "inline" : "attachment";
       res.setHeader("Content-Disposition", `${disposition}; filename="${name}"`);

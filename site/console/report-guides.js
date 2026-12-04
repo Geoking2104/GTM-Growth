@@ -1,8 +1,8 @@
 /* Editorial instructions are reviewed suggestions, never mutations. */
 export const GUIDES = {
   title: {
-    fr: ["Clarifier le titre de la page", "Le titre visible dans le HTML peut être incomplet ou peu explicite pour le visiteur et les moteurs.", "Décrivez le sujet principal dans une phrase concise.", "Réécrivez la balise <title> de cette URL, sans bourrage de mots-clés.", "Demandez une validation éditoriale avant publication.", "Vérifiez la balise <title> dans la nouvelle réponse HTML."],
-    en: ["Clarify the page title", "The observed HTML title may not describe this page clearly to visitors and crawlers.", "Summarise the page's main subject in one concise sentence.", "Update this URL's <title> tag without keyword stuffing.", "Request editorial approval before publishing.", "Check the <title> tag in the new HTML response."],
+    fr: ["Clarifier le titre de la page", "Le titre visible dans le HTML peut être incomplet ou peu explicite pour le visiteur et les moteurs.", "Décrivez le sujet principal dans une phrase concise.", "Rédigez une balise <title> de 20 à 60 caractères, fidèle au contenu de cette URL.", "Demandez une validation éditoriale avant publication.", "Vérifiez la balise <title> dans la nouvelle réponse HTML."],
+    en: ["Clarify the page title", "The observed HTML title may not describe this page clearly to visitors and crawlers.", "Summarise the page's main subject in one concise sentence.", "Write a <title> of 20–60 characters that accurately describes this URL.", "Request editorial approval before publishing.", "Check the <title> tag in the new HTML response."],
   },
   description: {
     fr: ["Expliquer la proposition de valeur", "Une description incomplète peut rendre l'extrait de recherche moins utile.", "Décrivez clairement la promesse de cette page.", "Ajoutez une meta description fidèle au contenu.", "Faites valider le ton et la traduction.", "Vérifiez sa présence dans le HTML après publication."],

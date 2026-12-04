@@ -1,14 +1,10 @@
 /** Phase 2 console routes: Search (GSC live), keyword opportunities, calculators, PDF export. */
 
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { readFile, unlink } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
 import { querySearchAnalytics, inspectUrl } from "../google/search-console.js";
-import { runGeoAudit } from "../geo/audit.js";
-import { buildPlatformReadiness } from "../geo/platforms.js";
-import { runCitability } from "../geo/citability.js";
-import { writeGeoReportPdf } from "../report/pdf.js";
+import { runFreeRead } from "../freeread/index.js";
+import { fetchPublicPage } from "../http/public-fetch.js";
+import { renderReportPdf } from "../report-access/export.js";
+import { parseBrand } from "../report-access/brand.js";
 import { clusterQueries, ctrTable, losingPages, scoreOpportunities, seoBudget, seoRoi, trafficValue } from "./keywords.js";
 import { str, num, type ConsoleRoute } from "./util.js";
 import { saveTenantReport, tenantReportFilename } from "../tenants/data.js";
@@ -78,26 +74,20 @@ export const phase2Routes: ConsoleRoute[] = [
   {
     path: "/report/pdf",
     handler: async ({ url, body, tenancy }) => {
-      const executedAt = new Date();
-      const audit = await runGeoAudit({ url });
-      const citability = await runCitability({ url }).catch(() => undefined);
-      const outPath = join(tmpdir(), `gtm-console-${randomUUID()}.pdf`);
-      const filename = tenantReportFilename(audit.finalUrl || url, executedAt);
+      const language = body.language === "en" ? "en" : "fr";
+      const { report360: report } = await runFreeRead({ url, fetcher: fetchPublicPage, timeoutMs: 12_000 });
+      const filename = tenantReportFilename(report.sourceUrl, new Date(report.observedAt), language);
       let workspaceUrl: string | undefined;
       if (tenancy?.tenant) {
         const destination = new URL("/console/", process.env.REPORT_PUBLIC_ORIGIN || "https://gtm.kayroslab.com");
-        destination.searchParams.set("lang", body.language === "en" ? "en" : "fr");
+        destination.searchParams.set("lang", language);
         destination.searchParams.set("tenant", tenancy.tenant.id);
         destination.hash = `overview/reports/${filename}`;
         workspaceUrl = destination.href;
       }
-      try {
-        await writeGeoReportPdf({ audit, platforms: buildPlatformReadiness(audit), citability, outPath,
-          generatedAt: executedAt, brandName: str(body.brandName), workspaceUrl });
-        const pdf = await readFile(outPath);
-        if (tenancy?.tenant) saveTenantReport(tenancy.tenant.id, url, pdf, filename);
-        return { filename, pdf };
-      } finally { await unlink(outPath).catch(() => undefined); }
+      const pdf = await renderReportPdf(report, language, { workspaceUrl, brand: parseBrand({ name: body.brandName }) });
+      if (tenancy?.tenant) saveTenantReport(tenancy.tenant.id, url, pdf, filename);
+      return { filename, pdf };
     },
   },
 ];

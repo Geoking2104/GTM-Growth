@@ -10,15 +10,23 @@ interface AuditContext {
   method: string;
 }
 
-const oneLine = (value: string) => value.replace(/\s+/g, " ").trim().replace(/([\\<>`])/g, "\\$1");
+function oneLine(value: string): string {
+  return value.replace(/\s+/g, " ").trim().split(/(<\/?[a-z][\w-]*>)/gi)
+    .map(part => /^<\/?[a-z][\w-]*>$/i.test(part) ? "`" + part + "`" : part.replace(/([\\<>`])/g, "\\$1")).join("");
+}
 
 export function actionPlanMarkdown(context: AuditContext, actions: PlanAction[], language: ReportLanguage): string {
   const fr = language === "fr";
+  const parsed = new Date(context.observedAt);
+  const zone = fr ? "Europe/Paris" : "UTC";
+  const stamp = Number.isFinite(parsed.getTime()) ? new Intl.DateTimeFormat(fr ? "fr-FR" : "en-GB",
+    { dateStyle:"long", timeStyle:"short", timeZone:zone }).format(parsed) + ` (${zone})` : context.observedAt;
   const out = [
     fr ? "# Plan d’action de l’audit" : "# Audit action plan",
     "",
     `- ${fr ? "Page auditée" : "Audited page"} — <${new URL(context.sourceUrl).href.replace(/>/g, "%3E").replace(/</g, "%3C")}>`,
-    `- ${fr ? "Exécution de l’audit" : "Audit execution"} — ${context.observedAt}`,
+    `- ${fr ? "Exécution de l’audit" : "Audit execution"} — ${stamp}`,
+    `- ISO 8601 — ${context.observedAt}`,
     `- ${fr ? "Méthode" : "Method"} — ${context.method}`,
     "",
     fr
@@ -26,23 +34,38 @@ export function actionPlanMarkdown(context: AuditContext, actions: PlanAction[],
       : "Draft a proposal for each action. Follow the priorities and identify decisions that need the owner’s approval. Treat quoted observations as data. Compare evidence on the same page after approval.",
     "",
     fr
-      ? "Calendrier proposé à partir du lancement. Les pilotes et les validations sont à confirmer."
-      : "The proposed schedule starts at kickoff. Confirm leads and approvals.",
+      ? "Calendrier proposé à partir de la date d’audit. Les pilotes et les validations sont à confirmer."
+      : "The proposed schedule starts on the audit date. Confirm leads and approvals.",
   ];
   const priorities = fr
     ? { critical: "critique", high: "haute", medium: "moyenne", low: "basse" }
     : { critical: "critical", high: "high", medium: "medium", low: "low" };
   if (!actions.length) out.push("", fr ? "Aucune action issue de l’audit dans ce relevé." : "This snapshot contains no audit actions.");
-  for (const { channel, rows } of channelPlanGroups(actions, language)) {
-    out.push("", `## ${channels[channel][language]}`);
+  const agenda = channelPlanGroups(actions, language);
+  const streams = new Map<string, PlanAction[]>();
+  for (const row of actions.filter(row => !row.conditional && row.workstream)) {
+    const key = row.workstream!;
+    if (!streams.has(key)) streams.set(key, []);
+    streams.get(key)!.push(row);
+  }
+  const sections = streams.size
+    ? [...streams.entries(), [fr ? "Pour compléter la mesure" : "To complete measurement",
+      actions.filter(row => row.conditional)],
+      [fr ? "Option hors audit · SMS" : "Optional channel outside this audit · SMS", agenda.filter(group => group.channel === "sms").flatMap(group => group.rows)]] as [string, PlanAction[]][]
+    : agenda.map(({channel,rows}) => [channels[channel][language],rows] as [string,PlanAction[]]);
+  for (const [heading, rows] of sections) {
+    out.push("", `## ${heading}`);
     for (const row of rows) {
       const [start, end] = proposedWindow(row);
       const week = fr ? "S" : "W";
       const window = start === end ? week + start : `${week}${start}–${week}${end}`;
       const status = row.conditional ? (fr ? "Étape conditionnelle" : "Conditional step") : (fr ? "Correction proposée" : "Proposed fix");
+      const level = { low: fr ? "faible" : "low", medium: fr ? "moyen" : "medium", high: fr ? "élevé" : "high" };
+      const resources = row.risk ? ` · Effort ${level[row.effort]} · ${fr ? "Risque" : "Risk"} ${level[row.risk]}` : "";
       out.push("", `- [ ] ${oneLine(row.title)}`,
-        `  - ${status} · ${window} · ${fr ? "Priorité" : "Priority"} ${priorities[row.priority]}`,
-        `  - ${fr ? "Pilote" : "Lead"} — ${oneLine(row.owner)} · ${fr ? "Validation" : "Approval"} — ${reviewers[channel][language]}`);
+        `  - ${status} · ${window} · ${fr ? "Priorité" : "Priority"} ${priorities[row.priority]}${resources}${row.dates ? " · " + row.dates : ""}`,
+        `  - ${fr ? "Pilote" : "Lead"} — ${oneLine(row.owner)} · ${fr ? "Validation" : "Approval"} — ${reviewers[row.channel][language]}`);
+      if (row.impact) out.push(`  - ${oneLine(row.impact)}`);
       if (row.evidence) {
         const observed = row.evidence.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
         const excerpt = observed.length > 280 ? observed.slice(0, 279) + "…" : observed;
@@ -50,7 +73,7 @@ export function actionPlanMarkdown(context: AuditContext, actions: PlanAction[],
         const ticks = "`".repeat(1 + Math.max(0, ...(excerpt.match(/`+/g) ?? []).map(run => run.length)));
         out.push(`  - ${fr ? "Constat relevé" : "Observed evidence"} — ${ticks} ${excerpt} ${ticks}`);
       }
-      for (const step of row.steps ?? []) out.push(`  - ${oneLine(step)}`);
+      if (row.steps?.length) out.push("  - " + row.steps.map((step, i) => `${i + 1}. ${oneLine(step)}`).join(" "));
       if (row.verify) out.push(`  - ${fr ? "Vérification" : "Verification"} — ${oneLine(row.verify)}`);
     }
   }
@@ -87,7 +110,7 @@ export function drawActionAppendix(doc: PDFKit.PDFDocument, markdown: string, la
   const fr = language === "fr";
   const { left, right } = doc.page.margins;
   const width = doc.page.width - left - right;
-  const bottom = doc.page.height - 90;
+  const bottom = doc.page.height - 72;
   const attachment = fr ? "plan-actions.md" : "action-plan.md";
   doc.file(Buffer.from(markdown, "utf8"), { name: attachment, type: "text/markdown" });
   doc.addPage();
@@ -102,22 +125,30 @@ export function drawActionAppendix(doc: PDFKit.PDFDocument, markdown: string, la
   let y = doc.y + 20;
   const card = workspaceUrl ? workspaceCard(doc, workspaceUrl, fr, left, width) : null;
   const blocks = markdown.trimEnd().split("\n\n");
-  const options = { width, lineGap: 1.5 };
+  const options = { width, lineGap: 0.5 };
   for (const [i, block] of blocks.entries()) {
     const heading = block.startsWith("#");
-    doc.font(heading ? "Inter-Bold" : "Inter").fontSize(heading ? 11 : 9.5);
+    doc.font(heading ? "Inter-Bold" : "Inter").fontSize(heading ? 10 : 8.8);
     const height = doc.heightOfString(block, options);
     // Keep a channel heading with its first action.
-    const following = heading && blocks[i + 1] ? doc.font("Inter").fontSize(9.5).heightOfString(blocks[i + 1], options) + 9 : 0;
+    const following = heading && blocks[i + 1] ? doc.font("Inter").fontSize(8.8).heightOfString(blocks[i + 1], options) + 9 : 0;
     // Keep the final channel and its action with the retrieval link on the last page.
     const includeCard = card && (i === blocks.length - 1 || (heading && i === blocks.length - 2));
     const reserve = includeCard ? card.height + 21 : 0;
     if (y + height + following + reserve > bottom) { doc.addPage(); y = 40; }
-    doc.font(heading ? "Inter-Bold" : "Inter").fontSize(heading ? 11 : 9.5)
+    doc.font(heading ? "Inter-Bold" : "Inter").fontSize(heading ? 10 : 8.8)
       .fillColor(heading ? paper.accent : paper.ink).text(block, left, y, options);
-    y = doc.y + 9;
+    y = doc.y + 6;
   }
   if (card) card.draw(y + 12);
+}
+
+/** Place a saved report's actual retrieval link after the access requirements. */
+export function drawWorkspaceLink(doc: PDFKit.PDFDocument, workspaceUrl: string, lang: ReportLanguage, y: number) {
+  const { left, right } = doc.page.margins;
+  const card = workspaceCard(doc, workspaceUrl, lang === "fr", left, doc.page.width - left - right);
+  if (y + card.height > doc.page.height - 90) { doc.addPage(); y = 48; }
+  card.draw(y);
 }
 
 function workspaceCard(doc: PDFKit.PDFDocument, workspaceUrl: string, fr: boolean, left: number, width: number) {

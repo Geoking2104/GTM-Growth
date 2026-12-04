@@ -8,7 +8,7 @@ RUN apk add --no-cache python3 make g++ && corepack enable pnpm && pnpm install 
 
 COPY tsconfig.json ./
 COPY src ./src
-COPY site/console/report-metrics.* site/console/report-guides.* site/console/action-plan.* ./site/console/
+COPY site/console/report-metrics.* site/console/report-decision.* site/console/report-guides.* site/console/action-plan.* ./site/console/
 COPY site/preview.* site/i18n.* ./site/
 COPY site/fr/server-tables.* ./site/fr/
 COPY site/console/customer-journey-model.* ./site/console/
@@ -36,7 +36,7 @@ COPY --from=builder /app/dist ./dist
 COPY assets/logo-128.png ./assets/logo-128.png
 COPY assets/inter ./assets/inter
 COPY assets/report-art ./assets/report-art
-COPY site/console/report-metrics.js site/console/report-guides.js site/console/action-plan.js ./site/console/
+COPY site/console/report-metrics.js site/console/report-decision.js site/console/report-guides.js site/console/action-plan.js ./site/console/
 COPY site/preview.js site/i18n.js ./site/
 COPY site/fr/server-tables.js ./site/fr/server-tables.js
 COPY site/reports/opendpe.json ./site/reports/opendpe.json

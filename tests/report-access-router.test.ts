@@ -71,6 +71,11 @@ describe("email-gated report routes", () => {
     const markdown = await md.text();
     expect(markdown).toContain("Rapport gratuit");
     expect(markdown).not.toContain(evidence.excerpt);
+    const switched = await fetch(`${base}/download?id=${data.id}&format=actions-md&lang=en`, { headers: { Cookie: cookie } });
+    expect(switched.headers.get("content-disposition")).toContain("actions-en.md");
+    expect(await switched.text()).toContain("# Audit action plan");
+    const badLocale = await fetch(`${base}/download?id=${data.id}&format=pdf&lang=xx`, { headers: { Cookie: cookie } });
+    expect(badLocale.status).toBe(400);
     const actions = await fetch(`${base}/download?id=${data.id}&format=actions-md`, { headers: { Cookie: cookie } });
     expect(actions.headers.get("content-disposition")).toContain("example.org-2026-11-16-actions-fr.md");
     expect(await actions.text()).toContain(report.observedAt);

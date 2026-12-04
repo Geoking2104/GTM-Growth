@@ -98,10 +98,12 @@ const SUMMARY_KEY = {
 export function compareAuditSnapshots(previous: AuditSnapshot | null | undefined, current: AuditSnapshot | null | undefined): AuditComparison {
   if (!previous || !current) return { status: "not_comparable", reason: "no_previous_snapshot", note: "No previous completed snapshot of this URL is retained." };
   const previousReport = previous.report360, currentReport = current.report360;
-  if (previousReport.method !== currentReport.method) return { status: "not_comparable", reason: "method_mismatch", note: "Snapshots were produced with different methods and are not comparable." };
-  if (previousReport.scope !== currentReport.scope || previousReport.sourceUrl !== currentReport.sourceUrl || previous.finalUrl !== current.finalUrl)
+  if (previousReport.method !== "geo-v2-public-evidence" || previousReport.method !== currentReport.method) return { status: "not_comparable", reason: "method_mismatch", note: "Both snapshots must use the same public GEO v2 evidence method." };
+  if (previousReport.scope !== "single_public_url" || previousReport.scope !== currentReport.scope || previousReport.sourceUrl !== currentReport.sourceUrl || previous.finalUrl !== current.finalUrl)
     return { status: "not_comparable", reason: "scope_mismatch", note: "Snapshots cover different pages and are not comparable." };
-  if (!previous.geoV2?.gridVersion || previous.geoV2.gridVersion !== current.geoV2?.gridVersion)
+  if (!previous.geoV2?.gridVersion || previous.geoV2.gridVersion !== current.geoV2?.gridVersion ||
+      (previousReport.geoV2 && previousReport.geoV2.gridVersion !== previous.geoV2.gridVersion) ||
+      (currentReport.geoV2 && currentReport.geoV2.gridVersion !== current.geoV2.gridVersion))
     return { status: "not_comparable", reason: "grid_mismatch", note: "The control grids differ or their versions are unavailable." };
   const summary = { improved: 0, regressed: 0, unchanged: 0, newlyObserved: 0, newlyUnavailable: 0, newlyApplicable: 0, noLongerApplicable: 0 };
   const controls: AuditComparisonControl[] = [];

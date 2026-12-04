@@ -20,6 +20,8 @@ export interface GeoAuditOptions {
   timeoutMs?: number;
   /** Skip the /ai/*.json probes when the site is known not to publish them. */
   includeAiDiscovery?: boolean;
+  /** Only for explicit offline replay of version 1.0 evidence. */
+  historicalV1?: boolean;
 }
 
 /** Normalize user input into an absolute http(s) URL. */
@@ -136,43 +138,46 @@ export async function runGeoAudit(options: GeoAuditOptions): Promise<GeoAuditRes
 
   const doc = HtmlDoc.parse(page.body);
   const schemaResult = auditSchema(doc);
-  const metaResult = auditMeta(doc, page.headers);
+  const metaResult = auditMeta(doc, page.headers, options.historicalV1);
   const contentResult = auditContent(doc, page.url);
   const signalsResult = auditSignals(doc, schemaResult.data);
   const brandResult = auditBrand(doc, schemaResult.data, metaResult.data, contentResult.data);
 
   const includeAiDiscovery = options.includeAiDiscovery !== false;
+  // Public v2 evidence is attributed to the final page after redirects. Historical
+  // v1.0 replay retains the original resource selection for reproducibility.
+  const artifactBase = options.historicalV1 ? baseUrl : page.url || baseUrl;
   const [robotsRes, llmsRes, llmsFullRes, wellKnown, summary, faq, service] =
     await Promise.all([
-      fetchQuiet(fetcher, rootUrl(baseUrl, "/robots.txt"), {
+      fetchQuiet(fetcher, rootUrl(artifactBase, "/robots.txt"), {
         timeoutMs: options.timeoutMs,
         accept: "text/plain,*/*",
       }),
-      fetchQuiet(fetcher, rootUrl(baseUrl, "/llms.txt"), {
+      fetchQuiet(fetcher, rootUrl(artifactBase, "/llms.txt"), {
         timeoutMs: options.timeoutMs,
         accept: "text/plain,*/*",
       }),
-      fetchQuiet(fetcher, rootUrl(baseUrl, "/llms-full.txt"), {
+      fetchQuiet(fetcher, rootUrl(artifactBase, "/llms-full.txt"), {
         timeoutMs: options.timeoutMs,
         accept: "text/plain,*/*",
       }),
       includeAiDiscovery
-        ? fetchQuiet(fetcher, rootUrl(baseUrl, "/.well-known/ai.txt"), {
+        ? fetchQuiet(fetcher, rootUrl(artifactBase, "/.well-known/ai.txt"), {
             timeoutMs: options.timeoutMs,
           })
         : Promise.resolve(null),
       includeAiDiscovery
-        ? fetchQuiet(fetcher, rootUrl(baseUrl, "/ai/summary.json"), {
+        ? fetchQuiet(fetcher, rootUrl(artifactBase, "/ai/summary.json"), {
             timeoutMs: options.timeoutMs,
           })
         : Promise.resolve(null),
       includeAiDiscovery
-        ? fetchQuiet(fetcher, rootUrl(baseUrl, "/ai/faq.json"), {
+        ? fetchQuiet(fetcher, rootUrl(artifactBase, "/ai/faq.json"), {
             timeoutMs: options.timeoutMs,
           })
         : Promise.resolve(null),
       includeAiDiscovery
-        ? fetchQuiet(fetcher, rootUrl(baseUrl, "/ai/service.json"), {
+        ? fetchQuiet(fetcher, rootUrl(artifactBase, "/ai/service.json"), {
             timeoutMs: options.timeoutMs,
           })
         : Promise.resolve(null),

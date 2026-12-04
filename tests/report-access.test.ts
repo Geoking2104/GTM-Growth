@@ -171,7 +171,7 @@ describe("report downloads", () => {
     expect(md).toContain(language === "fr" ? "1/42 contrôles faits" : "1/42 checks done");
     expect(md).toContain(language === "fr" ? "41 à vérifier" : "41 to verify");
     expect(md).toContain(language === "fr" ? "Note de visibilité IA sur 100 : pas encore calculée" : "AI visibility score out of 100: not calculated yet");
-    expect(md).toContain(language === "fr" ? "Référentiel de contrôle GEO v2\\.0\\.0" : "GEO check framework v2\\.0\\.0");
+    expect(md).toContain(language === "fr" ? "Référentiel de contrôle GEO v2\\.1\\.0" : "GEO check framework v2\\.1\\.0");
     expect(md).toContain(language === "fr" ? "À vérifier · preuve requise" : "To verify · evidence needed");
     expect(md).toContain(language === "fr" ? "M01 · Titre descriptif" : "M01 · Descriptive title");
     if (language === "fr") expect(md).not.toContain("Descriptive title");

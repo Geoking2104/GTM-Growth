@@ -5,7 +5,7 @@ RUN corepack enable pnpm && pnpm install --frozen-lockfile
 COPY tsconfig.json ./
 COPY src ./src
 # The common TypeScript build also imports the report modules shared with the website.
-COPY site/console/customer-journey-model.* site/console/report-metrics.* site/console/report-guides.* site/console/action-plan.* ./site/console/
+COPY site/console/customer-journey-model.* site/console/report-metrics.* site/console/report-decision.* site/console/report-guides.* site/console/action-plan.* ./site/console/
 COPY site/preview.* site/i18n.* ./site/
 COPY site/fr/server-tables.* ./site/fr/
 RUN pnpm run build && pnpm prune --prod

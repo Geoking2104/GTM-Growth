@@ -1,9 +1,7 @@
 /* Libellés de la console authentifiée (FR/EN). Les outils gardent leurs libellés
  * de paramètres en français ; la navigation, le tableau de bord et les actions sont traduits. */
-const param = new URLSearchParams(location.search).get("lang");
-if (param === "fr" || param === "en") localStorage.setItem("gtm-console-lang", param);
-const saved = localStorage.getItem("gtm-console-lang");
-export const LANG = saved === "fr" || saved === "en" ? saved : (document.documentElement.lang === "en" ? "en" : "fr");
+import { selectedReportLocale } from "./report-locale.js";
+export const LANG = selectedReportLocale() || (document.documentElement.lang === "en" ? "en" : "fr");
 document.documentElement.lang = LANG;
 
 const DICT = {

@@ -37,7 +37,7 @@ import { queryCrux } from "../google/crux.js";
 import { measurePageWeight } from "./weight.js";
 import { logger } from "../utils/logger.js";
 import { phase2Routes } from "./phase2.js";
-import { runGeoAudit } from "../geo/audit.js";
+import { runFreeReadWithAudit } from "../freeread/index.js";
 import { buildPlatformReadiness } from "../geo/platforms.js";
 import { auditIndexNow } from "../indexnow/readiness.js";
 import { buildAnalysisBoard } from "../analysis/board.js";
@@ -108,7 +108,7 @@ export const phase1Routes: ConsoleRoute[] = [
     // préparation par moteur, citabilité, IndexNow) pour le tableau de bord de la console.
     path: "/overview",
     handler: async ({ url, body }) => {
-      const audit = await runGeoAudit({ url, fetcher: fetchPublicPage });
+      const { read, audit } = await runFreeReadWithAudit({ url, fetcher: fetchPublicPage });
       const platforms = buildPlatformReadiness(audit);
       const citability = await runCitability({ url: audit.finalUrl, fetcher: fetchPublicPage }).catch(() => undefined);
       const host = new URL(audit.finalUrl).hostname;
@@ -116,7 +116,8 @@ export const phase1Routes: ConsoleRoute[] = [
       const board = buildAnalysisBoard({ audit, platforms, citability, indexnow });
       return {
         url: audit.finalUrl, generatedAt: board.generatedAt,
-        geo: { score: audit.score, projectedScore: audit.projectedScore, band: audit.band, breakdown: audit.scoreBreakdown, max: audit.scoreMax, recommendations: audit.recommendations },
+        geoV2: read.geoV2, observedAt: read.report360.observedAt,
+        geo: { rubricVersion: "v1.1", score: audit.score, projectedScore: audit.projectedScore, band: audit.band, breakdown: audit.scoreBreakdown, max: audit.scoreMax, recommendations: audit.recommendations },
         platforms: platforms.map((p) => ({ id: p.id, label: p.label, score: p.score, band: p.band, mainGap: p.mainGap })),
         citability: citability ? { score: citability.score, points: citability.points, max: citability.max } : null,
         indexnow, board,

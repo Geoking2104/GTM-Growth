@@ -136,6 +136,7 @@
     "site/console/report-metrics.js",
     "site/console/report-guides.js",
     "site/console/action-plan.js",
+    "site/console/report-decision.js",
     "site/fr/server-tables.js",
     "site/preview.js",
     "site/i18n.js",

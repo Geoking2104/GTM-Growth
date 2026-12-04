@@ -31,7 +31,7 @@ export function schedule(action, lang, doc = document) {
   }
   return row;
 }
-export function enhancePlan(host, rows, lang, showChannel = true, question = null) {
+export function enhancePlan(host, rows, lang, showChannel = true, question = null, container = rows[0]?.parentElement) {
   const L = (fr, en) => (lang === "fr" ? fr : en);
   const labels = {
     channel: L("Canal", "Channel"),
@@ -119,7 +119,7 @@ export function enhancePlan(host, rows, lang, showChannel = true, question = nul
   gantt.setAttribute("aria-pressed", "false");
   gantt.onclick = () => gantt.setAttribute("aria-pressed", String(host.classList.toggle("plan-calendar")));
   controls.append(gantt, count);
-  rows[0]?.parentElement.before(controls);
+  container?.before(controls);
   if (question) question.oninput = filter;
   filter();
   return (channel) => {

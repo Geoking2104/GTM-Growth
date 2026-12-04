@@ -7,6 +7,7 @@
  */
 
 import type { HtmlDoc, HtmlNode } from "../geo/html.js";
+import { TITLE_MIN, TITLE_MAX } from "../geo/config.js";
 import { countWords } from "../geo/text.js";
 
 export type RowStatus = "pass" | "warn" | "fail" | "info";
@@ -161,7 +162,7 @@ export function seoTables(doc: HtmlDoc, finalUrl: string, headers: Record<string
       title: "SEO — metadata",
       subtitle: "Measured on the HTML returned by the server.",
       rows: [
-        lengthRow("Title", title, 20, 60, "Aim for 20–60 characters so the title survives a snippet."),
+        lengthRow("Title", title, TITLE_MIN, TITLE_MAX, `Audit target: ${TITLE_MIN}–${TITLE_MAX} characters describing the page.`),
         lengthRow("Meta description", description, 70, 160, "Aim for 70–160 characters: engines reuse it verbatim."),
         { label: "Canonical", value: canonical ? clamp(canonical, 60) : "missing", status: canonicalStatus, note: canonicalNote },
         {

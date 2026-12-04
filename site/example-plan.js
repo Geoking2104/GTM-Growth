@@ -1,4 +1,15 @@
 import { enhancePlan, copyAction } from "./plan-controls.js";
+import { selectedReportLocale } from "./console/report-locale.js";
+if (location.pathname === "/reports/opendpe.html") {
+  const selected = selectedReportLocale();
+  if (selected) {
+    for (const link of document.querySelectorAll('a[href^="/report/"]')) {
+      const destination = new URL(link.href);
+      destination.searchParams.set("lang", selected);
+      link.href = destination.href;
+    }
+  }
+}
 const lang = document.documentElement.lang === "fr" ? "fr" : "en";
 for (const plan of document.querySelectorAll("[data-example-plan]")) {
   const disclosure = plan.closest("details");

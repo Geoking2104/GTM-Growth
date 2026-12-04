@@ -10,7 +10,7 @@ const snapshot = (body: string) => runFreeRead({
     : { url, status: 200, ok: true, headers: {}, body },
 });
 const poor = "<html><head></head><body></body></html>";
-const rich = `<html lang="fr"><head><title>Benchmark</title><meta name="description" content="Desc"><meta property="og:title" content="T"></head><body><h1>Benchmark</h1><h2>Section</h2><p>Texte</p><script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization"}</script></body></html>`;
+const rich = `<html lang="fr"><head><title>Benchmark | Documentation</title><meta name="description" content="Desc"><meta property="og:title" content="T"></head><body><h1>Benchmark</h1><h2>Section</h2><p>Texte</p><script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization"}</script></body></html>`;
 
 describe("Public audit snapshot comparison", () => {
   it("guards against missing snapshots and mismatching method or page", async () => {
@@ -19,6 +19,13 @@ describe("Public audit snapshot comparison", () => {
     const previousMethod = structuredClone(await snapshot(rich)) as FreeReadResult;
     previousMethod.report360.method = "geo-v1-public-page";
     expect(compareAuditSnapshots(previousMethod, current)).toMatchObject({ status: "not_comparable", reason: "method_mismatch" });
+    const previousGrid = structuredClone(current);
+    previousGrid.geoV2.gridVersion = "v2.0.0";
+    expect(compareAuditSnapshots(previousGrid, current)).toMatchObject({ status: "not_comparable", reason: "grid_mismatch" });
+    expect(current.geoV2.gridVersion).toBe("v2.1.0");
+    const mixed = { ...current, report360: { ...current.report360, geoV2: { ...current.geoV2, gridVersion: "v2.0.0" } } };
+    expect(compareAuditSnapshots(mixed, current)).toMatchObject({ status: "not_comparable", reason: "grid_mismatch" });
+    expect(compareAuditSnapshots(previousMethod, previousMethod)).toMatchObject({ status: "not_comparable", reason: "method_mismatch" });
     const previousPage = structuredClone(await snapshot(rich)) as FreeReadResult;
     previousPage.finalUrl = "https://moved.example/";
     previousPage.report360.sourceUrl = "https://moved.example/";

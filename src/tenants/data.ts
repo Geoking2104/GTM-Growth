@@ -19,8 +19,8 @@ function tenantDir(tenantId: string): string {
   return path.join(reportsRoot(), tenantId);
 }
 
-export function tenantReportFilename(url: string, executedAt: Date): string {
-  return `gtm-growth-${auditFileStem(url, executedAt)}-geo-${randomUUID().slice(0, 8)}.pdf`;
+export function tenantReportFilename(url: string, executedAt: Date, language?: "fr" | "en"): string {
+  return `gtm-growth-${auditFileStem(url, executedAt, language)}-geo-${randomUUID().slice(0, 8)}.pdf`;
 }
 
 function validReportFilename(file: string): boolean {

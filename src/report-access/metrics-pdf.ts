@@ -1,4 +1,5 @@
-import { completionStats, seoCompletion, sourcePerformance, sitemapMonths } from "../../site/console/report-metrics.js";
+import { controlStats } from "../../site/console/report-decision.js";
+import { seoCompletion, sourcePerformance, sitemapMonths } from "../../site/console/report-metrics.js";
 import { auditUrlShape } from "../../site/preview.js";
 import { dictFor } from "../../site/i18n.js";
 import { translateLiveTables } from "../../site/fr/server-tables.js";
@@ -15,143 +16,52 @@ export function drawMetrics(
   report: FreeReport360,
   lang: ReportLanguage,
   names: Record<string, [string, string]>
-): void {
-  const fr = lang === "fr",
-    x = 42,
-    w = doc.page.width - 2 * x;
-  const pct = (n: number | null) => (n === null ? "—" : `${n}${fr ? " %" : "%"}`);
-  doc.addPage();
-  drawArtBand(doc, "geo", x, 29, w, 75, "#DCE7FA");
-  doc
-    .fillColor(paper.ink)
-    .font("Inter-Bold")
-    .fontSize(21)
-    .text(fr ? "Couverture des mesures" : "Measurement coverage", x, 120);
-  const seo = report.pillars.find((p) => p.id === "seo");
+): number {
+  const fr = lang === "fr", x = 42, w = doc.page.width - 2 * x;
   const checks = report.geoV2?.controls ?? [];
-  const observed = completionStats(checks);
-  const good = seoCompletion(seo);
-  const cards = [
-    [
-      fr ? "SEO · contrôles conformes" : "SEO · checks passed",
-      pct(good?.percent ?? null),
-      good
-        ? `${good.passed}/${good.total} · ${seo?.needsAttention} ${fr ? "à revoir" : "to review"}`
-        : fr
-          ? "Mesure indisponible"
-          : "Unavailable",
-    ],
-    [
-      fr ? "GEO · contrôles observés" : "GEO · observed checks",
-      pct(observed.percent),
-      observed.total
-        ? `${observed.observed}/${observed.total} · ${observed.unknown} ${fr ? "à vérifier" : "to verify"}`
-        : fr
-          ? "Mesure indisponible"
-          : "Unavailable",
-    ],
-  ];
-  for (const [i, [title, value, note]] of cards.entries()) {
-    const cw = (w - 12) / 2,
-      cx = x + i * (cw + 12);
-    doc.roundedRect(cx, 164, cw, 99, 8).fill(i ? "#EDF2FC" : "#F2EBFC");
-    doc
-      .fillColor(paper.ink)
-      .font("Inter-Bold")
-      .fontSize(10)
-      .text(title, cx + 12, 176, { width: cw - 24 });
-    doc.fontSize(23).text(value, cx + 12, 194);
-    doc
-      .fillColor(paper.muted)
-      .font("Inter")
-      .fontSize(9)
-      .text(note, cx + 12, 237);
+  const seo = seoCompletion(report.pillars.find(p => p.id === "seo"));
+  const display = (n: number | null) => n === null ? (fr ? "Indisponible" : "Unavailable") : `${n}${fr ? " %" : "%"}`;
+  doc.addPage();
+  drawArtBand(doc, "geo", x + w - 108, 15, 108, 39);
+  doc.font("Inter-Bold").fontSize(18).fillColor(paper.ink).text(fr ? "Couverture et conformité" : "Coverage and compliance", x, 31, { width: w - 117 });
+  const intro = fr
+    ? "La couverture compte les contrôles prouvés parmi tous les contrôles. La conformité compte les contrôles conformes parmi ceux qui sont prouvés. Un contrôle à vérifier ne compte pas comme un échec."
+    : "Coverage is the share of all checks with evidence. Compliance is the share of proven checks that passed. A pending check does not count as a failure.";
+  doc.font("Inter").fontSize(9).fillColor(paper.muted).text(intro, x, 63, { width: w, lineGap: 1 });
+  const social = report.pillars.find(p => p.id === "social")?.observedCount;
+  const seoText = seo ? `SEO · ${seo.passed}/${seo.total} · ${display(seo.percent)}` : `SEO · ${display(null)}`;
+  doc.font("Inter-Bold").fontSize(10).fillColor(paper.ink)
+    .text([seoText, social == null ? "" : `${fr ? "Liens de profils sociaux" : "Social profile links"} · ${social}`].filter(Boolean).join("      "), x, 98, { width: w });
+  const gaugeWidth = (w - 125) / 2;
+  doc.font("Inter-Bold").fontSize(9).fillColor(paper.accent)
+    .text(fr ? "Famille" : "Category", x, 124, { width: 112 })
+    .text(fr ? "Contrôles prouvés / total" : "Proven checks / total", x + 125, 124, { width: gaugeWidth - 8 })
+    .text(fr ? "Conformes / prouvés" : "Passed / proven", x + 125 + gaugeWidth, 124, { width: gaugeWidth - 8 });
+  let y = 142;
+  function gauge(left: number, numerator: number, denominator: number, percent: number | null, color: string) {
+    const gw = gaugeWidth - 16;
+    doc.roundedRect(left, y + 15, gw, 4, 2).fill(paper.line);
+    if (percent !== null && numerator > 0) doc.roundedRect(left, y + 15, gw * numerator / denominator, 4, 2).fill(color);
+    doc.font("Inter").fontSize(8.5).fillColor(paper.ink)
+      .text(`${numerator}/${denominator} · ${display(percent)}`, left, y + 2, { width: gw });
   }
-  doc
-    .fillColor(paper.ink)
-    .font("Inter-Bold")
-    .fontSize(14)
-    .text(fr ? "Détail des contrôles GEO" : "GEO check breakdown", x, 292);
-  const cols = [0, 122, 176, 236, 305, 340, 403, 461, w];
-  const headings = fr
-    ? ["Famille", "Observés", "% observé", "% traité", "OK", "À revoir", "Inconnus", "N/A"]
-    : ["Category", "Observed", "% observed", "% resolved", "Pass", "Review", "Unknown", "N/A"];
-  const header = (y: number) => {
-    doc.roundedRect(x, y, w, 26, 4).fill(paper.ink);
-    headings.forEach((v, i) =>
-      doc
-        .font("Inter-Bold")
-        .fontSize(8)
-        .fillColor(paper.white)
-        .text(v, x + cols[i] + 6, y + 7, { width: cols[i + 1] - cols[i] - 9 })
-    );
-    return y + 30;
-  };
-  let y = header(321);
-  const row = (label: string, controls: typeof checks, total = false) => {
-    if (y + 40 > 745) {
-      doc.addPage();
-      y = header(45);
-    }
-    const stats = completionStats(controls);
-    const pass = controls.filter((c) => c.status === "measured" && c.outcome === "pass").length;
-    const values = [
-      label,
-      `${stats.observed}/${stats.total}`,
-      pct(stats.percent),
-      pct(stats.total ? Math.round((100 * (stats.observed + stats.notApplicable)) / stats.total) : null),
-      pass,
-      stats.observed - pass,
-      stats.unknown,
-      stats.notApplicable,
-    ];
-    doc.roundedRect(x, y, w, 32, 4).fill(total ? "#E6DCFA" : paper.soft);
-    values.forEach((v, i) =>
-      doc
-        .fillColor(i === 2 ? paper.accent : paper.ink)
-        .font(total || i === 2 ? "Inter-Bold" : "Inter")
-        .fontSize(8.5)
-        .text(String(v), x + cols[i] + 6, y + 9, { width: cols[i + 1] - cols[i] - 9 })
-    );
-    y += 36;
-  };
+  function row(label: string, subset: typeof checks) {
+    const stats = controlStats(subset);
+    doc.font("Inter-Bold").fontSize(9).fillColor(paper.ink).text(label, x, y + 3, { width: 118 });
+    gauge(x + 125, stats.proved, stats.total, stats.coverage, "#6935DC");
+    gauge(x + 125 + gaugeWidth, stats.passed, stats.proved, stats.compliance, "#287056");
+    doc.font("Inter").fontSize(7.5).fillColor(paper.muted).text(
+      fr ? `${stats.passed} conformes · ${stats.review} à corriger · ${stats.pending} à vérifier · ${stats.na} N/A`
+        : `${stats.passed} passed · ${stats.review} to fix · ${stats.pending} pending · ${stats.na} N/A`, x + 125, y + 21, { width: w - 125 });
+    y += 35;
+  }
   if (checks.length) {
-    for (const key of categoryKeys(report, names))
-      row(
-        names[key]?.[fr ? 0 : 1] ?? key,
-        checks.filter((c) => c.category === key)
-      );
-    row("Total", checks, true);
+    for (const key of categoryKeys(report, names)) row(names[key]?.[fr ? 0 : 1] ?? key, checks.filter(c => c.category === key));
+    row("Total", checks);
+  } else {
+    doc.font("Inter").fontSize(10).fillColor(paper.muted).text(fr ? "Aucun registre de contrôles disponible." : "No check ledger available.", x, y + 10);
   }
-  if (observed.total && report.geoV2?.status !== "failed") {
-    const done = observed.observed + observed.notApplicable;
-    const resolvedPercent = Math.round((100 * done) / 42);
-    doc
-      .fillColor(paper.ink)
-      .font("Inter-Bold")
-      .fontSize(10)
-      .text(
-        fr
-          ? `Traités : ${done}/42 (${resolvedPercent} %) · Restant à vérifier : ${42 - done}/42 (${100 - resolvedPercent} %)`
-          : `Resolved: ${done}/42 (${resolvedPercent}%) · Still to verify: ${42 - done}/42 (${100 - resolvedPercent}%)`,
-        x,
-        y + 5,
-        { width: w }
-      );
-    y = doc.y + 3;
-  }
-  doc
-    .fillColor(paper.muted)
-    .font("Inter")
-    .fontSize(9)
-    .text(
-      fr
-        ? "Le taux observé compte les contrôles mesurés. Le taux traité inclut aussi les contrôles non applicables (N/A)."
-        : "Observed counts measured checks. Resolved also includes checks confirmed as not applicable.",
-      x,
-      y + 7,
-      { width: w }
-    );
+  return y + 15;
 }
 
 /** Print the original public rows, values and evidence, including zero and missing statuses. */
@@ -177,31 +87,41 @@ export function drawPublicDetails(doc: PDFKit.PDFDocument, report: FreeReport360
     doc.fillColor(paper.accent).font("Inter-Bold").fontSize(11).text(name, x, y, { width: w });
     y = doc.y + 8;
   };
-  const entry = (label: string, value: string) => {
-    doc.font("Inter-Bold").fontSize(8.5);
-    const lh = doc.heightOfString(label, { width: lead - 12 });
-    doc.font("Inter").fontSize(8.5);
-    const h = Math.max(lh, doc.heightOfString(value, { width: w - lead - 10 })) + 12;
-    if (y + h > 750) {
-      y = page();
-      heading(section);
+  // An old snapshot can contain a very long sitemap or source cell. Split both columns
+  // against the real remaining height so PDFKit never writes through a running footer.
+  function takeCell(value: string, width: number, available: number, bold: boolean): string {
+    doc.font(bold ? "Inter-Bold" : "Inter").fontSize(8.5);
+    if (doc.heightOfString(value, { width }) <= available) return value;
+    let low = 1, high = value.length;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (doc.heightOfString(value.slice(0, mid), { width }) <= available) low = mid;
+      else high = mid - 1;
     }
-    doc
-      .fillColor(paper.ink)
-      .font("Inter-Bold")
-      .fontSize(8.5)
-      .text(label, x + 3, y + 3, { width: lead - 12 });
-    doc
-      .font("Inter")
-      .fontSize(8.5)
-      .text(value, x + lead, y + 3, { width: w - lead - 10 });
-    y += h;
-    doc
-      .moveTo(x, y - 3)
-      .lineTo(x + w, y - 3)
-      .lineWidth(0.5)
-      .strokeColor(paper.line)
-      .stroke();
+    const cut = value.lastIndexOf(" ", low - 1);
+    return value.slice(0, cut > low / 2 ? cut + 1 : low);
+  }
+  const entry = (label: string, value: string) => {
+    const labelWidth = lead - 12, valueWidth = w - lead - 10;
+    doc.font("Inter-Bold").fontSize(8.5);
+    const lh = doc.heightOfString(label, { width: labelWidth });
+    doc.font("Inter").fontSize(8.5);
+    const natural = Math.max(lh, doc.heightOfString(value, { width: valueWidth })) + 12;
+    if (y + Math.min(natural, 140) > 750) { y = page(); heading(section); }
+    let remainingLabel = label, remainingValue = value;
+    do {
+      const available = 750 - y - 12;
+      const a = takeCell(remainingLabel, labelWidth, available, true);
+      const b = takeCell(remainingValue, valueWidth, available, false);
+      doc.fillColor(paper.ink).font("Inter-Bold").fontSize(8.5).text(a, x + 3, y + 3, { width: labelWidth });
+      const end = doc.y;
+      doc.font("Inter").fontSize(8.5).text(b, x + lead, y + 3, { width: valueWidth });
+      y = Math.max(end, doc.y) + 9;
+      remainingLabel = remainingLabel.slice(a.length);
+      remainingValue = remainingValue.slice(b.length);
+      if (remainingLabel || remainingValue) { y = page(); heading(section); }
+    } while (remainingLabel || remainingValue);
+    doc.moveTo(x, y - 3).lineTo(x + w, y - 3).lineWidth(0.5).strokeColor(paper.line).stroke();
   };
   const address = auditUrlShape(new URL(details.requestedUrl ?? report.sourceUrl), dictFor(lang));
   heading(fr ? "Vérification de l’adresse" : "URL format checks");
@@ -295,23 +215,4 @@ export function drawPublicDetails(doc: PDFKit.PDFDocument, report: FreeReport360
   heading(fr ? "Profils sociaux observés" : "Observed social profiles");
   if (!details.profiles.length) entry(fr ? "Liens sortants" : "Outbound links", "0");
   for (const profile of details.profiles) entry(profile.platform, profile.url);
-  heading(fr ? "Sources à connecter" : "Sources to connect");
-  entry(
-    fr ? "Réponses des moteurs IA" : "AI engine answers",
-    fr
-      ? "Autorisez un compte API ou importez des réponses datées. Validez le coût avant toute requête."
-      : "Authorise an API account or import dated answers. Confirm costs before running a query."
-  );
-  entry(
-    fr ? "Conversions et parcours CRM" : "CRM conversions and journeys",
-    fr
-      ? "Reliez les événements GA4 ou CRM aux identités pour lesquelles vous disposez d’un consentement."
-      : "Connect GA4 or CRM events to explicitly linked identities with consent."
-  );
-  entry(
-    fr ? "Réseaux sociaux et liens entrants" : "Social networks and inbound links",
-    fr
-      ? "Confirmez les profils officiels. Connectez les statistiques autorisées et une source indépendante de liens entrants."
-      : "Confirm official profiles. Connect authorised analytics and an independent inbound-link source."
-  );
 }
