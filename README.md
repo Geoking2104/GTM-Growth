@@ -21,14 +21,14 @@ human approval.
 | Interfaces | Web console, public CLI (`gtm-growth`), MCP server with **108 documented tool contracts** |
 | Journey | One 5-stage loop: **Diagnose → Understand → Prepare → Measure → Coordinate** |
 | Public audit | Free single-page read plus the **GEO v2 42-control evidence ledger** and a five-pillar 360° report |
-| Catalogue | 31 specialist Agent Skills, 7 interactive MCP Apps, versioned reports and client sharing |
+| Catalogue | 34 specialist Agent Skills, 7 interactive MCP Apps, versioned reports and client sharing |
 | Evidence rule | Every figure carries its source and date; unknown stays unknown, never zero |
 | Data custody | Self-hosted on your infrastructure; no third-party analytics, no external CDN scripts |
 | Release | Package **0.23.0**, Node.js 24+, pnpm 11.25.0; latest source increment validated in PR #152 |
 
 ## Local-first Growth Intelligence
 
-The independent [Technical SEO health](docs/technical/TECHNICAL-SEO-HEALTH.md) pilot adds 51 versioned checks, static accessibility/security screening, observed hreflang, link graph, document performance and image checks, and comparable-sample release gates. An isolated offline operator worker compares raw/desktop/mobile DOM fields without importing them into production scores. Browser-only observations remain unknown until instrumented; GEO v2 is unchanged.
+The independent [Technical SEO health](docs/technical/TECHNICAL-SEO-HEALTH.md) pilot adds 64 versioned checks, static accessibility/security screening, observed hreflang, link graph, document performance and image checks, and comparable-sample release gates. An isolated offline operator worker compares raw/desktop/mobile DOM fields without importing them into production scores. Browser-only observations remain unknown until instrumented; GEO v2 is unchanged.
 
 **No paid third-party data API or mandatory proprietary SaaS is required for the new research, agent or report workflows.** Use authorised first-party evidence, local imports and local computation. Optional Google/Bing sources are not open-source software; they are optional sources of the customer's own data. Self-hosting, compute and optional provider usage may still incur costs. Existing commercial connectors remain separate, explicitly configured legacy options.
 
@@ -152,7 +152,7 @@ bash scripts/install-specialist-skills.sh codex all
 bash scripts/install-specialist-skills.sh claude keyword-research
 ```
 
-See the [skill catalogue](skills/README.md) for all 31 workflows, prerequisites and outputs. The installer skips existing skills. Use the console where a workflow requires an administrator's confirmation.
+See the [skill catalogue](skills/README.md) for all 34 workflows, prerequisites and outputs. The installer skips existing skills. Use the console where a workflow requires an administrator's confirmation.
 
 ## Deployment and optional services
 

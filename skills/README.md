@@ -1,6 +1,6 @@
 # GTM Growth specialist Agent Skills
 
-31 independent Apache-2.0 workflows; no mandatory paid model or data provider. Use the existing gtm-growth MCP connection. Private research tools require a selected OAuth member workspace. Local stdio can still use the existing public tools or authorised exports; private workspace tools fail closed. Console-only operations remain explicit. No automated publication, engine activation or CRM outreach.
+34 independent Apache-2.0 workflows; no mandatory paid model or data provider. Use the existing gtm-growth MCP connection. Private research tools require a selected OAuth member workspace. Local stdio can still use the existing public tools or authorised exports; private workspace tools fail closed. Console-only operations remain explicit. No automated publication, engine activation or CRM outreach.
 
 Install one or all skills from a checked-out repository using the safe installer (no replacement of existing skills):
 
@@ -44,3 +44,6 @@ Run from the target project directory; the script locates the source via its own
 | [web-performance-audit](web-performance-audit/SKILL.md) | Document measurements and performance review |
 | [image-seo-audit](image-seo-audit/SKILL.md) | Image declaration findings and retest |
 | [internal-link-optimization](internal-link-optimization/SKILL.md) | Observed click-depth and inbound-link map |
+| [eeat-trust-audit](eeat-trust-audit/SKILL.md) | Trust declarations and manual evidence review |
+| [html-validation-audit](html-validation-audit/SKILL.md) | HTML structure findings and retest |
+| [custom-audit-rules](custom-audit-rules/SKILL.md) | Scoped owner-approved acceptance criteria |
