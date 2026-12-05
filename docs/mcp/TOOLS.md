@@ -238,6 +238,10 @@ Source: `src/tools/free-seo.ts`. Read-only, no paid provider calls, no write too
 | `free_seo.prompt_hypotheses` | Generate deterministic question hypotheses, no AI demand or collection. |
 | `free_seo.site_audits` | List verified-host static crawl jobs and progress. |
 
+## MCP Apps
+
+See [MCP Apps](APPS.md) for the read-only UI resources attached to seven existing tools, supported result projections and compatibility limits. No tool contract or external write policy is changed.
+
 ## Versioning
 
 This reference is updated in the same pull request as any tool change. The
