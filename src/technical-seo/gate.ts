@@ -1,5 +1,5 @@
 import {TECHNICAL_RULE_VERSION,technicalRules,type TechnicalFinding} from "./rules.js";
-export type TechnicalPage={url:string;outcome:string;technical?:TechnicalFinding[]};
+export type TechnicalPage={url:string;outcome:string;technical?:TechnicalFinding[];linksCapped?:boolean};
 export type TechnicalSample={method:string;scope:string;createdAt:string;queue:string[];pages:TechnicalPage[];capped:boolean};
 export const TECHNICAL_METHOD="verified-static-crawl-v2/"+TECHNICAL_RULE_VERSION;
 /** Gates only on an explicitly selected comparable sample. Intentional noindex etc. require user-selected criteria. */
@@ -27,6 +27,6 @@ export function evaluateTechnicalGate(previous:TechnicalSample,current:Technical
  }
  const coverage=expected?Math.round(measured/expected*100):null;
  // A capped crawl is a bounded sample, not a complete site release gate.
- const status=coverage===null||coverage<minimumCoverage||findings.length||previous.capped||current.capped?"blocked":"passed";
+ const status=coverage===null||coverage<minimumCoverage||findings.length||previous.capped||current.capped||previous.pages.some(p=>p.linksCapped)||current.pages.some(p=>p.linksCapped)?"blocked":"passed";
  return {status,coverage,findings,scope:"matched-sample-only"};
 }

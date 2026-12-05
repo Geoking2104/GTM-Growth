@@ -5,7 +5,7 @@ const url="https://example.com/";
 const html='<!doctype html><html lang="en"><head><title>Page</title><meta name="description" content="Description"><link rel="canonical" href="/"><meta charset="utf-8"></head><body><main><img alt="" width="50" height="50" src="/image"><label for="q">Query</label><input id="q"><button>Go</button></main></body></html>';
 const checks=(body=html)=>assessTechnicalPage(url,body,{"content-type":"text/html","strict-transport-security":"max-age=31536000","content-security-policy":"default-src 'self'","x-content-type-options":"nosniff"});
 it("registers stable unique rules, distinguishes decorative alt and missing measurements",()=>{
- const rules=technicalRules(),result=checks();expect(rules).toHaveLength(36);expect(new Set(rules.map(r=>r.id)).size).toBe(36);
+ const rules=technicalRules(),result=checks();expect(rules).toHaveLength(51);expect(new Set(rules.map(r=>r.id)).size).toBe(51);
  expect(result.find(f=>f.id==="a11y.image.alt")?.status).toBe("pass");
  expect(result.find(f=>f.id==="a11y.form.label")?.status).toBe("pass");
  expect(result.find(f=>f.id==="a11y.contrast")?.status).toBe("unknown");

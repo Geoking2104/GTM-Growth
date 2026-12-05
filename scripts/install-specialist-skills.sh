@@ -7,7 +7,7 @@ case "${1:-}" in
   *) echo "Usage: $0 {codex|claude} {all|skill-name}" >&2; exit 1 ;;
 esac
 selected="${2:-}"
-names=(seo-project-setup seo-coach keyword-research keyword-clustering competitive-landscape competitor-analysis link-prospecting seo-audit ai-prompt-research ai-visibility-audit geo-readiness aeo-content-writer ai-crawler-analysis local-seo ga4-analytics gtm-tracking-audit campaign-strategist social-growth seo-report crm-journey ecommerce-growth growth-orchestrator accessibility-audit website-security-audit seo-release-regression international-seo mobile-first-audit javascript-seo-audit)
+names=(seo-project-setup seo-coach keyword-research keyword-clustering competitive-landscape competitor-analysis link-prospecting seo-audit ai-prompt-research ai-visibility-audit geo-readiness aeo-content-writer ai-crawler-analysis local-seo ga4-analytics gtm-tracking-audit campaign-strategist social-growth seo-report crm-journey ecommerce-growth growth-orchestrator accessibility-audit website-security-audit seo-release-regression international-seo mobile-first-audit javascript-seo-audit web-performance-audit image-seo-audit internal-link-optimization)
 if [[ "$selected" != "all" ]]; then
   found=false
   for name in "${names[@]}"; do [[ "$name" != "$selected" ]] || found=true; done

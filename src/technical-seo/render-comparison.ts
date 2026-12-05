@@ -3,6 +3,7 @@ import {HtmlDoc} from "../geo/html.js";
 import {canonicalJson,sha256} from "../geo/score/v2/calculate.js";
 import {verifySnapshotEnvelope,type SnapshotEnvelope} from "../geo/proof/snapshot.js";
 import {renderOfflineSnapshot,type RenderEvidence} from "../render/offline.js";
+import {snapshotPerformance} from "./performance.js";
 import type {TechnicalFinding} from "./rules.js";
 export const RENDER_METHOD="technical-offline-render-1";
 const desktop={width:1366,height:768},mobile={width:390,height:844};
@@ -41,7 +42,7 @@ export async function compareTechnicalRenders(envelope:SnapshotEnvelope,desktopE
  const raw=source&&source.url===envelope.snapshot.url&&source.status===200?fields(source.body,envelope.snapshot.url):null;
  const d=await validated(desktopEvidence,envelope),m=await validated(mobileEvidence,envelope);
  const comparisons=[compare(raw,d,ids[0]),compare(d,m,ids[1])];
- return {method:RENDER_METHOD,snapshotHash:envelope.snapshotHash,capturedAt:envelope.capturedAt,viewports:{desktop,mobile},comparisons,scope:"offline-snapshot-only",limits:["DOM differences are review signals, not proof of search exclusion","Missing resources invalidate a comparison","No live performance, computed accessibility or indexing measurement"]};
+ return {method:RENDER_METHOD,snapshotHash:envelope.snapshotHash,capturedAt:envelope.capturedAt,viewports:{desktop,mobile},comparisons,manifest:await snapshotPerformance(envelope),scope:"offline-snapshot-only",limits:["DOM differences are review signals, not proof of search exclusion","Missing resources invalidate a comparison","No live performance, computed accessibility or indexing measurement"]};
 }
 export async function renderTechnicalSnapshot(envelope:SnapshotEnvelope,browser:Browser){
  await verifySnapshotEnvelope(envelope);
