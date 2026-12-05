@@ -35,3 +35,5 @@ At creation a tenant administrator can specify up to 12 immutable custom checks 
 ## Production release scope
 
 The static verified crawl, 64 rule contracts, 34 specialist workflows, visual custom rule editor and technical Report Studio module are the release candidate. Browser-specific rules remain unknown in the retained crawl. The isolated offline renderer is operator-only and is not activated on OVH. A production browser queue, axe-core, real CWV and full normative HTML validation require separate instrument, license, VPS isolation and trusted-ingestion acceptance. No Docker socket or credentials are exposed to browser execution.
+
+See the [release acceptance checklist](TECHNICAL-SEO-RELEASE.md) for the separation between static production readiness and the unactivated browser-worker release.
