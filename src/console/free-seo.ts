@@ -5,6 +5,7 @@ import { clusterTopics, compareImportedRanks } from "./free-seo-analysis.js";
 import { freeBacklinkRoutes } from "./free-backlinks.js";
 import { freePromptRoutes } from "./free-prompt-research.js";
 import { freeRankHistoryRoutes } from "./free-rank-history.js";
+import { siteAuditProRoutes } from "./site-audit-pro.js";
 import { tokens } from "./keywords.js";
 import type { ConsoleRoute, HandlerContext } from "./util.js";
 
@@ -79,6 +80,7 @@ export function freeKeywordResearch(ctx: HandlerContext) {
 }
 export const freeSeoRoutes: ConsoleRoute[] = [
   ...freeBacklinkRoutes,
+  ...siteAuditProRoutes,
   ...freePromptRoutes,
   ...freeRankHistoryRoutes,
   {path:"/decision/growth-memory",needsUrl:false,handler:async ctx=>projectMemory(ctx)},

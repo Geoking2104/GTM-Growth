@@ -29,6 +29,7 @@ export interface EditorialIntervention {
   reviewId: string; pinId: string; revision: number; effectiveAt: string; verifiedAt: string; postId: number;
 }
 export interface DecisionState {
+  siteAuditJobs?: import("./site-audit-pro.js").SiteAuditJob[];
   freeRankHistory?: import("./free-rank-history.js").RankHistorySnapshot[];
   growthMemory?: { revision: number; memory: import("./free-seo.js").GrowthMemory; updatedAt: string };
   version: number; reviews: Review[]; audits: any[]; evidence: IntentEvidence[]; pins: IntentPin[];
