@@ -26,6 +26,10 @@ human approval.
 | Data custody | Self-hosted on your infrastructure; no third-party analytics, no external CDN scripts |
 | Release | Package **0.23.0**, Node.js 24+, pnpm 11.25.0, CI-validated |
 
+## Open-source expansion rule
+
+New SEO and agent features must run without paid third-party APIs or mandatory proprietary SaaS. Optional authorised first-party data and local imports remain distinct from open-source tooling. See the [open-source SEO roadmap](docs/product/OPEN-SOURCE-SEO-ROADMAP.md). Existing optional partner bridges are legacy paths, not prerequisites for new workflows.
+
 ## Why teams choose it
 
 - **One workspace instead of a tool stack.** Acquisition, content, local,

@@ -1,5 +1,7 @@
 import { renderMeasurementBanner, renderPortfolio } from './decision-flows.js';
 import { renderBilling } from "./billing.js";
+import { renderReportStudio } from "./report-studio.js";
+import { renderSkillLibrary } from "./skill-library.js";
 import { renderConnectedAgents } from "./connected-agents.js";
 import { renderCrm } from './crm.js';
 import { renderSocial } from './social.js';
@@ -327,7 +329,7 @@ const SECTIONS = {
       { id: "settings", label: t("t_settings"), needsDomain: false, async: async () => { const status = await api("/tracking/status", scope()).catch(() => null); return renderSettings(state.me, saveSettings, status?.serviceAccount ?? null, api); } },
       { id: "access", label: LANG === "fr" ? "Accès" : "Access", needsDomain: false, async: async () => renderAccessManagement(state.me, api) }]) },
     { id: "billing", icon: "billing", build: () => custom("billing", [{ id: "subscription", label: t("s_billing"), needsDomain: false, async: billingView }]) },
-    { id: "agents", icon: "agents", build: () => custom("agents", [{ id: "connections", label: LANG === "fr" ? "Agents connectés" : "Connected agents", needsDomain: false, async: async () => renderConnectedAgents({ tenant: state.me?.tenant?.id }) }]) },
+    { id: "agents", icon: "agents", build: () => custom("agents", [{ id: "connections", label: LANG === "fr" ? "Agents connectés" : "Connected agents", needsDomain: false, async: async () => renderConnectedAgents({ tenant: state.me?.tenant?.id }) }, { id: "skills", label: LANG === "fr" ? "Bibliothèque de compétences" : "Skill library", needsDomain: false, async: async () => renderSkillLibrary() }]) },
     { id: "gtm", icon: "tag", build: () => custom("gtm", [
       { id: "workspace", label: t("t_gtm"), needsDomain: false, async: async () => renderGtm(await api("/gtm/inventory", scope({ container: state.gtmContainer || undefined })), api, rerender) }]) },
     { id: "audit", icon: "audit", build: fromTool("audit") },
@@ -347,7 +349,7 @@ const SECTIONS = {
 };
 const ALL = [...SECTIONS.track, ...SECTIONS.act];
 ALL.push({ id: 'portfolio', icon: 'building', decision: true, build: () => custom('portfolio', [{ id: 'workspaces', label: 'Portfolio', icon: 'building', decision: true, needsDomain: false, async: async () => renderPortfolio({ me: state.me, request: portfolioRequest }) }]) });
-const decisionTab = (area, view) => ({ id: view.id, label: LANG === 'fr' ? view.fr : view.en, icon: view.icon, needsDomain: false, decision: true, async: area === 'ops' && view.id === 'campaigns' ? scenarioView : async () => renderDecisionHub(area, view.id, { state, api, scope }) });
+const decisionTab = (area, view) => ({ id: view.id, label: LANG === 'fr' ? view.fr : view.en, icon: view.icon, needsDomain: false, decision: true, async: area === 'ops' && view.id === 'campaigns' ? scenarioView : area === 'overview' && view.id === 'reports' ? async () => { const root = renderDecisionHub(area, view.id, { state, api, scope }); root.append(renderReportStudio({api,state})); return root; } : async () => renderDecisionHub(area, view.id, { state, api, scope }) });
 for (const area of ['diagnose', 'impact', 'settings']) ALL.push({ id: area, icon: DECISION_AREAS.find(a => a.id === area).icon, decision: true, build: () => custom(area, DECISION_VIEWS[area].map(view => decisionTab(area, view))) });
 for (const area of ['overview', 'ops']) {
   const section = ALL.find(s => s.id === area), original = section.build;

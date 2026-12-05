@@ -1,0 +1,26 @@
+import {el} from "./render.js";
+import {LANG} from "./i18n.js";
+const L=(fr,en)=>LANG==="fr"?fr:en;
+export function renderSiteAuditPro({api,state}){
+ const root=el("details","decision-details site-audit-pro"),form=el("form","decision-form"),message=el("p","c-note"),out=el("div"),select=el("select"),previous=el("select"),admin=state.me?.role==="tenant-admin";
+ root.append(el("summary","","Site Audit Pro"),el("p","c-note",L("Domaine HTTPS vérifié, pages sans paramètres. Crawl HTML progressif, sans redirection ni scripts. Les pages non liées dans l’échantillon sont seulement des candidates orphelines.","Verified HTTPS domain, query-free pages. Incremental HTML crawl, no redirects or scripts. Pages unlinked in the sample are only orphan candidates.")),form,select,message,out);
+ message.setAttribute("role","status");
+ const add=(name,input)=>{const label=el("label","decision-field",name);label.append(input);form.append(label);return input;};
+ const start=add(L("URL de départ","Start URL"),el("input"));start.type="url";start.required=true;start.value=state.url||"";start.disabled=!admin;
+ const seeds=add(L("Pages du sitemap ou liste de pages (une par ligne)","Sitemap page list (one URL per line)"),el("textarea"));seeds.rows=3;seeds.maxLength=100000;seeds.disabled=!admin;
+ const max=add(L("Budget de pages (100 maximum)","Page budget (100 max)"),el("input"));max.type="number";max.min="1";max.max="100";max.value="30";max.disabled=!admin;
+ const consent=add(L("Je confirme le périmètre et l’autorisation","I confirm scope and permission"),el("input"));consent.type="checkbox";consent.required=true;consent.disabled=!admin;
+ const create=el("button","btn btn-small",L("Créer un audit","Create audit"));create.type="submit";create.disabled=!admin;form.append(create);
+ const btn=(label,fn)=>{const b=el("button","btn btn-small",label);b.type="button";b.onclick=async()=>{b.disabled=true;try{await fn();}catch(e){message.textContent=e.message;}finally{b.disabled=false;}};return b;};
+ async function list(id){const d=await api("/decision/site-audit/list",{});for(const field of [select,previous]){const value=field===select?id||field.value:field.value;field.replaceChildren();for(const j of d.jobs){const o=el("option","",j.createdAt.slice(0,16)+" · "+j.start+" · "+j.processed+"/"+(j.processed+j.pending));o.value=j.id;field.append(o);}if(value)field.value=value;}if(select.value)await read();}
+ function draw(d){out.replaceChildren();message.textContent=d.processed+" "+L("pages traitées","pages processed")+" · "+d.pending+" "+L("en attente","pending")+" · "+(d.partial?L("Couverture partielle","Partial coverage"):L("Échantillon terminé","Sample finished"));out.append(el("h4","",L("Maillage observé","Observed linking")));
+ for(const p of d.pages){const item=el("article","free-seo-observation");item.append(el("strong","",p.url),el("p","c-note",(p.status??"—")+" · "+p.outcome+" · "+p.incomingObserved+" "+L("liens entrants observés","observed incoming links")),el("p","c-note",p.issues.join(" · ")));if(p.links.length){const links=el("details");links.append(el("summary","",L("Liens sortants observés","Observed outgoing links")));for(const u of p.links)links.append(el("p","c-note",u));item.append(links);}out.append(item);}
+ if(d.orphanCandidates.length)out.append(el("h4","",L("Pages candidates orphelines (à vérifier)","Potential orphan pages (review)")),el("p","c-note",d.orphanCandidates.join(" · ")));
+ }
+ async function read(){if(select.value)draw(await api("/decision/site-audit/read",{id:select.value}));else out.replaceChildren();}
+ form.onsubmit=async e=>{e.preventDefault();create.disabled=true;try{const d=await api("/decision/site-audit/create",{start:start.value,seeds:seeds.value.split("\n").map(v=>v.trim()).filter(Boolean),maxPages:Number(max.value),confirmed:consent.checked});await list(d.id);}catch(err){message.textContent=err.message;}finally{create.disabled=!admin;}};
+ root.append(btn(L("Actualiser / reprendre un audit","Refresh / resume audit"),()=>list()),btn(L("Lire l’état","Read status"),read));
+ if(admin)root.append(btn(L("Traiter la prochaine page","Process next page"),async()=>{if(select.value)draw(await api("/decision/site-audit/step",{id:select.value}));}),btn(L("Supprimer le relevé","Delete sample"),async()=>{if(select.value&&confirm(L("Supprimer cet audit ?","Delete this audit?"))){await api("/decision/site-audit/delete",{id:select.value,confirmed:true});await list();}}));
+ const compareLabel=el("label","decision-field",L("Audit antérieur à comparer","Previous audit to compare"));compareLabel.append(previous);root.append(compareLabel,btn(L("Comparer avant / après","Compare before / after"),async()=>{if(!previous.value||!select.value)return;const d=await api("/decision/site-audit/compare",{previous:previous.value,current:select.value});out.replaceChildren(el("h4","",d.status==="not-comparable"?L("Périmètres non comparables","Samples not comparable"):L("Pages HTML comparables","Comparable HTML pages")+" : "+d.matched));for(const p of d.changes)out.append(el("p","c-note",p.url+" · "+L("Corrigés : ","Resolved: ")+p.resolved.join(", ")+" · "+L("Nouveaux : ","New: ")+p.newIssues.join(", ")));}));
+ select.onchange=()=>read().catch(e=>{message.textContent=e.message;});root.ontoggle=()=>{if(root.open)void list().catch(e=>{message.textContent=e.message;});};return root;
+}
