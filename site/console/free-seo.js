@@ -1,4 +1,6 @@
 import { renderFreeBacklinks } from "./free-backlinks.js";
+import { renderFreePrompts } from "./free-prompts.js";
+import { renderRankHistory } from "./free-rank-history.js";
 import { el } from "./render.js";
 import { LANG } from "./i18n.js";
 const L=(fr,en)=>LANG==="fr"?fr:en;
@@ -31,11 +33,11 @@ export function renderFreeSeo({api,state}) {
     if(d.clusters?.length){const groups=el("details","decision-details");groups.append(el("summary","",L("Groupes lexicaux et pages cibles","Lexical clusters and target pages")+" ("+d.clusters.length+")"));for(const g of d.clusters){groups.append(el("strong","",g.label),el("p","c-note",g.queries.join(" · ")),el("p","c-note",g.pages.join(" · ")||L("Aucune page observée","No observed page")));}output.append(groups);}
     for(const row of d.rows){const item=el("article","free-seo-observation");item.append(el("strong","",row.query),el("p","c-note",L("Meilleure position observée par page : ","Best observed page position: ")+(row.bestObservedPagePosition??"—")));if(row.multiplePages)item.append(el("p","c-note",L("Plusieurs pages : cannibalisation à vérifier, non démontrée.","Multiple pages: review potential cannibalization, not proof.")));for(const o of row.observations)item.append(el("p","c-note",(o.page||"—")+" · "+L("Clics ","Clicks ")+(o.clicks??"—")+" · "+L("Impressions ","Impressions ")+(o.impressions??"—")));output.append(item);}
   }catch(e){message.textContent=e.message;}finally{search.disabled=false;}};
-  root.append(renderRankImport(api),renderFreeBacklinks({api,state}));
+  root.append(renderRankImport(api,state),renderRankHistory(api),renderFreeBacklinks({api,state}),renderFreePrompts({api,state}));
   return root;
 }
 
-function renderRankImport(api){
+function renderRankImport(api,state){
  const root=el("details","decision-details free-rank-panel"), form=el("form","decision-form"), result=el("div"), status=el("p","c-note");
  root.append(el("summary","",L("Analyse concurrentielle sur relevé importé","Competitor analysis from imported observations")),el("p","c-note",L("Saisissez un relevé autorisé, même date, moteur, marché, langue et appareil. Déclarez les concurrents dans la mémoire projet. Une absence dans l’import ne prouve pas une absence de classement.","Supply an authorised sample for one date, engine, market, language and device. Register competitors in project memory. Absence from the import is not proof of no ranking.")),form,status,result);
  status.setAttribute("role","status");
@@ -52,7 +54,9 @@ function renderRankImport(api){
  const run=el("button","btn btn-small",L("Comparer localement","Compare locally"));run.type="submit";form.append(run);
  form.onsubmit=async e=>{e.preventDefault();run.disabled=true;result.replaceChildren();try{
    const rows=input.value.trim().split(/\r?\n/).filter(Boolean).map(line=>{const parts=line.split("\t");if(parts.length!==4)throw new Error(L("Chaque ligne doit avoir quatre colonnes séparées par une tabulation.","Each row must contain four tab-separated columns."));const [domain,query,page,position]=parts;return {domain,query,page,position:Number(position)};});
-   const d=await api("/decision/free-rank-comparison",{observedOn:date.value,engine:engine.value,market:market.value,language:language.value,device:device.value,depth:Number(depth.value),authorised:consent.checked,rows});
+   const sample={observedOn:date.value,engine:engine.value,market:market.value,language:language.value,device:device.value,depth:Number(depth.value),authorised:consent.checked,rows};
+   const d=await api("/decision/free-rank-comparison",sample);
+   if(state.me?.role==="tenant-admin"){const save=el("button","btn btn-small",L("Conserver ce relevé","Keep this sample"));save.type="button";save.onclick=async()=>{if(!confirm(L("Conserver ce relevé dans l’espace client ?","Keep this sample in the workspace?")))return;save.disabled=true;try{await api("/decision/free-rank-history/save",{confirmed:true,sample});status.textContent=L("Relevé enregistré.","Sample saved.");}catch(err){status.textContent=err.message;save.disabled=false;}};result.append(save);}
    status.textContent=d.observedOn+" · "+d.importedObservations+" "+L("observations importées · coût API : 0","imported observations · API cost: 0");
    for(const row of d.rows){const box=el("article","free-seo-observation");box.append(el("strong","",row.query),el("p","c-note",row.own?row.own.domain+" #"+row.own.position+" · "+row.own.page:L("Site propre absent de l’échantillon","Own site missing from sample")));for(const rival of row.competitors)box.append(el("p","c-note",rival.domain+" #"+rival.position+" · "+rival.page));if(row.gap==="competitor-ahead")box.append(el("p","c-note",L("Concurrent devant dans le relevé","Competitor ahead in sample")));result.append(box);}
  }catch(err){status.textContent=err.message;}finally{run.disabled=false;}};

@@ -3,6 +3,8 @@ import { decisionPrincipal, ownedPage } from "./decision-context.js";
 import { changeDecision, readDecision, logDecision, type IntentEvidence } from "./decision-store.js";
 import { clusterTopics, compareImportedRanks } from "./free-seo-analysis.js";
 import { freeBacklinkRoutes } from "./free-backlinks.js";
+import { freePromptRoutes } from "./free-prompt-research.js";
+import { freeRankHistoryRoutes } from "./free-rank-history.js";
 import { tokens } from "./keywords.js";
 import type { ConsoleRoute, HandlerContext } from "./util.js";
 
@@ -77,6 +79,8 @@ export function freeKeywordResearch(ctx: HandlerContext) {
 }
 export const freeSeoRoutes: ConsoleRoute[] = [
   ...freeBacklinkRoutes,
+  ...freePromptRoutes,
+  ...freeRankHistoryRoutes,
   {path:"/decision/growth-memory",needsUrl:false,handler:async ctx=>projectMemory(ctx)},
   {path:"/decision/growth-memory/save",needsUrl:false,adminOnly:true,handler:async ctx=>saveProjectMemory(ctx)},
   {path:"/decision/free-rank-comparison",needsUrl:false,handler:async ctx=>compareImportedRanks(ctx)},
