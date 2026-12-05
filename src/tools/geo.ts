@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { readFile, unlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { z } from "zod";
 import { runGeoAudit } from "../geo/audit.js";
 import { runSiteGeoAudit, collectSitemapEntries } from "../geo/site.js";
@@ -12,6 +16,7 @@ import { checkLlmsDrift } from "../geo/drift.js";
 import { runContentRiskScan } from "../geo/risks.js";
 import { analyzePositioning } from "../geo/positioning.js";
 import { buildPlatformReadiness } from "../geo/platforms.js";
+import { writeGeoReportPdf } from "../report/pdf.js";
 import { success, fail } from "./response.js";
 import { strict } from "./schema.js";
 
@@ -255,6 +260,52 @@ export const geoTools = [
           platforms: buildPlatformReadiness(audit),
         });
       } catch (err) { return fail(err); }
+    },
+  },
+
+  {
+    name: "geo_report_pdf",
+    description:
+      "Render the client-ready GEO report PDF for one URL — the exact document the console \"Générer le PDF\" button and the CLI geo-report command produce: fresh GEO audit, seven-engine readiness, citability, cover, action plan and evidence tables. Returns { filename, bytes, score, band, pdfBase64 }; the base64 payload is the PDF, refused above 2 MB instead of truncated (use the console or CLI export for such URLs). Read-only: fetches the same public URLs an AI crawler reads; nothing is stored or sent.",
+    schema: strict({
+      url: z.string(),
+      brandName: z.string().optional(),
+      contactUrl: z.string().optional(),
+      includeAiDiscovery: z.boolean().optional(),
+    }),
+    handler: async (args: any) => {
+      const MAX_PDF_BYTES = 2_000_000;
+      try {
+        const audit = await runGeoAudit({ url: args.url, includeAiDiscovery: args.includeAiDiscovery });
+        const citability = await runCitability({ url: args.url }).catch(() => undefined);
+        const platforms = buildPlatformReadiness(audit);
+        const outPath = join(tmpdir(), `gtm-mcp-${randomUUID()}.pdf`);
+        try {
+          await writeGeoReportPdf({ audit, platforms, citability, outPath, brandName: args.brandName, contactUrl: args.contactUrl });
+          const pdf = await readFile(outPath);
+          if (pdf.byteLength > MAX_PDF_BYTES) {
+            return fail(`PDF export is ${pdf.byteLength} bytes, above the 2 MB bound; use the console or CLI export for this URL.`);
+          }
+          const host = (() => {
+            try {
+              return new URL(args.url.startsWith("http") ? args.url : `https://${args.url}`).hostname;
+            } catch {
+              return "site";
+            }
+          })();
+          return success({
+            filename: `${host}-geo-report.pdf`,
+            bytes: pdf.byteLength,
+            score: audit.score,
+            band: audit.band,
+            pdfBase64: pdf.toString("base64"),
+          });
+        } finally {
+          await unlink(outPath).catch(() => undefined);
+        }
+      } catch (err) {
+        return fail(err);
+      }
     },
   },
 ];

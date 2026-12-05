@@ -166,8 +166,9 @@ Officially intended for job postings and livestream structured data; other uses 
 | `geo_content_risks` | url | Hidden text, LLM instructions, thin copy |
 | `geo_positioning` | url, competitors[1–5], maxTerms? | Vocabulary overlap, unique themes |
 | `geo_platform_readiness` | url | Per-engine score, band, main gap |
+| `geo_report_pdf` | url, brandName?, contactUrl?, includeAiDiscovery? | Client-ready GEO report PDF (the console/CLI document) as base64 with filename, bytes, score and band; refused above 2 MB |
 
-All five are read-only and need no `confirm`. `kind` is `website`, `organization`, `faq`, `article`, `product`, or `localbusiness`; `kind: "faq"` requires real `faqs[]`. Score bands: 86–100 excellent, 68–85 good, 36–67 foundation, 0–35 critical. Rubric and limits — `references/geo.md`.
+All GEO tools are read-only and need no `confirm`. `kind` is `website`, `organization`, `faq`, `article`, `product`, or `localbusiness`; `kind: "faq"` requires real `faqs[]`. Score bands: 86–100 excellent, 68–85 good, 36–67 foundation, 0–35 critical. Rubric and limits — `references/geo.md`.
 
 ## Common error patterns
 
