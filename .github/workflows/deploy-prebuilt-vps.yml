@@ -125,5 +125,12 @@ jobs:
             cmp "$expected" "$RUNNER_TEMP/$locale.html"
             grep -F 'id="growth-intelligence"' "$RUNNER_TEMP/$locale.html" >/dev/null
           done
+          # Verify the exact console modules too: an updated homepage alone
+          # cannot prove the technical audit and report UI was delivered.
+          for file in site/console/site-audit-pro.js site/console/custom-rule-editor.js site/console/skill-library.js site/console/report-studio.js; do
+            path="${file#site}"
+            curl -fsSL --retry 3 --max-time 30 "https://gtm.kayroslab.com${path}?release=$GITHUB_SHA" -o "$RUNNER_TEMP/console-module.js"
+            cmp "$file" "$RUNNER_TEMP/console-module.js"
+          done
           curl -fsS --retry 3 --max-time 20 https://gtm.kayroslab.com/api/health/readiness
           echo "Public FR/EN release and API readiness verified at $GITHUB_SHA"

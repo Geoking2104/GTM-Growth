@@ -247,3 +247,11 @@ See [MCP Apps](APPS.md) for the read-only UI resources attached to seven existin
 This reference is updated in the same pull request as any tool change. The
 tool inventory above is generated from the descriptions in `src/tools/*.ts`;
 the two must never drift. CI runs the full tool tree (`pnpm test`).
+
+## Technical SEO health (member OAuth)
+
+| Tool | Purpose |
+| --- | --- |
+| `free_seo.technical_rules` | Bilingual versioned static rule registry; no network. |
+| `free_seo.technical_findings` | Paged retained observations for a verified-domain audit. |
+| `free_seo.technical_gate` | Required-rule comparison of completed same-scope samples; read only. |

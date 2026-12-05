@@ -14,12 +14,15 @@ Confirm the selected workspace, exact authorised domain or property, language, o
 ## Tools
 
 - `free_seo.site_audits`
+- `free_seo.technical_rules`
+- `free_seo.technical_findings`
+- `free_seo.technical_gate`
 - `geo_audit`
 - `inspect_url`
 
 ## Workflow
 
-List retained verified-site audits; direct the administrator to the console to create/resume multipage crawls. For a single authorised URL, use GEO audit and optional index inspection. Keep partial coverage explicit.
+List retained verified-site audits; direct the administrator to the console to create/resume multipage crawls. For a single authorised URL, use GEO audit and optional index inspection. Keep partial coverage explicit. Read the separate technical rule registry, findings and measured coverage from new crawl samples; compare only matching version and scope. Required release checks must be selected by the owner. Never blend technical pass rate into GEO.
 
 ## Deliverable
 

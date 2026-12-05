@@ -4,7 +4,7 @@ import type {StudioRevision} from "./studio.js";
 
 const escape=(s:unknown)=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
 const md=(s:unknown)=>String(s??"").replace(/[\r\n]/g," ").replace(/[\\|<>&*_#\[\]~]/g,"\\$&");
-const names={keywords:["Requêtes SEO","SEO queries"],ranks:["Positions","Rank history"],audits:["Audits techniques","Technical audits"],geo:["Préparation GEO","GEO readiness"]};
+const names={keywords:["Requêtes SEO","SEO queries"],ranks:["Positions","Rank history"],audits:["Audits techniques","Technical audits"],geo:["Préparation GEO","GEO readiness"],technical:["Santé technique SEO","Technical SEO health"]};
 const labels=(r:StudioRevision)=>{const fr=r.template.language==="fr";return {fr,L:(a:string,b:string)=>fr?a:b};};
 const gantt=(r:StudioRevision)=>{if(!r.actions.length)return [];const dates=r.actions.flatMap(a=>[Date.parse(a.start),Date.parse(a.end)]),min=Math.min(...dates),max=Math.max(...dates)+86400000;return r.actions.map(a=>({a,left:100*(Date.parse(a.start)-min)/(max-min),width:100*(Date.parse(a.end)+86400000-Date.parse(a.start))/(max-min)}));};
 export function studioHtml(r:StudioRevision){
@@ -15,7 +15,7 @@ export function studioHtml(r:StudioRevision){
 }
 export function studioMarkdown(r:StudioRevision){
  const {fr,L}=labels(r),out=["# "+md(r.title),md(r.template.brand?.name??"GTM Growth")+" · v"+r.revision+" · "+r.createdAt,"## "+L("Synthèse déclarée","Declared summary"),md(r.summary||"—")];
- for(const s of r.sections){out.push("## "+names[s.module][fr?0:1],md(s.scope)+" · "+s.status+" · "+s.rows.length+"/"+s.totalRows,md(s.note),"| "+s.columns.map(md).join(" | ")+" |","| "+s.columns.map(()=>"---").join(" | ")+" |",...s.rows.map(row=>"| "+row.map(md).join(" | ")+" |"));}
+ for(const s of r.sections){out.push("## "+names[s.module][fr?0:1],md(s.scope)+" · "+s.status+" · "+s.rows.length+"/"+s.totalRows,md(s.note),["| "+s.columns.map(md).join(" | ")+" |","| "+s.columns.map(()=>"---").join(" | ")+" |",...s.rows.map(row=>"| "+row.map(md).join(" | ")+" |")].join("\n"));}
  out.push("## "+L("Plan d’action proposé","Proposed action plan"),...r.actions.map(a=>"- "+md(a.channel+" · "+a.title+" · "+a.owner+" · "+a.start+" — "+a.end+" · "+a.criterion)));
  return out.join("\n\n")+"\n";
 }
