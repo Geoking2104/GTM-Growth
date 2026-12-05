@@ -58,6 +58,8 @@ describe("versioned public 360 report", () => {
     expect(JSON.stringify(report.geoV2)).not.toContain('"scoreRange"');
     expect(report.pillars.find(p => p.id === "geo")).toMatchObject({ coverage: "partial", observedChecks: 1, needsAttention: 1 });
     expect(report.sourcePreview).toMatchObject({ kind: "observed_html_reconstruction", heading: "My site", screenshotUrl: null });
+    // H2/H3 counts come from the observed page signals (fallback to list lengths).
+    expect(report.sourcePreview?.headingCounts).toEqual({ h2: 2, h3: 0 });
     expect(report.pillars.find(p => p.id === "seo")).toMatchObject({ coverage: "measured", observedChecks: 3, needsAttention: 2 });
     expect(report.pillars.find(p => p.id === "crm")).toMatchObject({ coverage: "not_measured", observedCount: null });
     expect(report.pillars.find(p => p.id === "social")).toMatchObject({ coverage: "partial", observedCount: 1 });

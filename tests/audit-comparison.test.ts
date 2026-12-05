@@ -10,7 +10,7 @@ const snapshot = (body: string) => runFreeRead({
     : { url, status: 200, ok: true, headers: {}, body },
 });
 const poor = "<html><head></head><body></body></html>";
-const rich = `<html lang="fr"><head><title>Benchmark</title><meta name="description" content="Desc"><meta property="og:title" content="T"></head><body><h1>Benchmark</h1><h2>Section</h2><p>Texte</p><script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization"}</script></body></html>`;
+const rich = `<html lang="fr"><head><title>Benchmark — measured audit page</title><meta name="description" content="Desc"><meta property="og:title" content="T"></head><body><h1>Benchmark</h1><h2>Section</h2><p>Texte</p><script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization"}</script></body></html>`;
 
 describe("Public audit snapshot comparison", () => {
   it("guards against missing snapshots and mismatching method or page", async () => {

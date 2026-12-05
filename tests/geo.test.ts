@@ -21,7 +21,7 @@ import {
   parseSitemapIndex,
 } from "../src/geo/sitemap.js";
 import type { Fetcher, FetchResult } from "../src/geo/http.js";
-import { CATEGORY_MAX } from "../src/geo/config.js";
+import { CATEGORY_MAX, META_TITLE_PARTIAL_SCORE, WEIGHTS } from "../src/geo/config.js";
 import { tools } from "../src/tools/index.js";
 
 describe("html reader", () => {
@@ -157,6 +157,27 @@ describe("meta", () => {
     expect(ids).toContain("meta.x_robots_noindex");
     expect(ids).toContain("meta.noai");
     expect(result.checks.filter((c) => c.max === 0)).toHaveLength(2);
+  });
+
+  it("scores the title against the shared 20–60 character rule", () => {
+    const titleCheck = (title: string | null) => {
+      const head = title === null ? "" : `<title>${title}</title>`;
+      return auditMeta(HtmlDoc.parse(`<html><head>${head}</head><body></body></html>`), {})
+        .checks.find((c) => c.id === "meta.title")!;
+    };
+    const missing = titleCheck(null);
+    expect(missing.status).toBe("fail");
+    expect(missing.earned).toBe(0);
+    expect(missing.evidence).toBe("No <title>");
+    const short = titleCheck("Acme");
+    expect(short.status).toBe("partial");
+    expect(short.earned).toBe(META_TITLE_PARTIAL_SCORE);
+    expect(short.evidence).toContain("4 characters (target 20–60)");
+    expect(short.fix).toContain("20–60");
+    const compliant = titleCheck("Acme AI search audits");
+    expect(compliant.status).toBe("pass");
+    expect(compliant.earned).toBe(WEIGHTS.meta_title);
+    expect(compliant.fix).toBeUndefined();
   });
 });
 
