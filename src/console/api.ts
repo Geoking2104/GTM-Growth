@@ -68,6 +68,7 @@ import { dataAgentRoutes } from "./data-agent.js";
 import { journeyRoutes } from "./journey.js";
 import { commerceRoutes } from "./commerce.js";
 import { decisionInboxRoutes } from './decision-inbox.js';
+import { freeSeoRoutes } from "./free-seo.js";
 import { decisionIntentRoutes } from './decision-intent.js';
 import { decisionEditorialRoutes } from './decision-editorial.js';
 import { ReportAccessError } from '../report-access/service.js';
@@ -444,7 +445,7 @@ export function discoverTenant(store: TenantStore, query: { email?: string; host
 
 export function allConsoleRoutes(visibilityJobs?: VisibilityJobStore | null, cloud?: CloudAccess): ConsoleRoute[] {
   const meterPartnerCost = cloud ? (tenantId: string, costUsd: number) => cloud!.meterPartnerCost(tenantId, costUsd) : undefined;
-  return [...phase1Routes, ...phase2Routes, ...phase3Routes, ...analyticsRoutes, ...gtmRoutes, ...aiVisibilityRoutes, ...aiProviderRoutes, ...aiConnectionRoutes, ...aiTrackerRoutes, ...competitionRoutes, ...operationsRoutes, ...(meterPartnerCost ? marketRoutes(marketDataConfig(), { meterPartnerCost }) : marketRoutes()), ...aiCrawlerRoutes(), ...actionRoutes(), ...aeoWriterRoutes(), ...visibilityScheduleRoutes(visibilityJobs), ...applyPreviewRoutes, ...applyWriteRoutes, ...localSeoRoutes, ...socialRoutes, ...crmRoutes, ...visualCatalogRoutes, ...dataAgentRoutes, ...journeyRoutes, ...commerceRoutes, ...decisionInboxRoutes, ...decisionIntentRoutes, ...decisionEditorialRoutes, ...decisionPortfolioRoutes, ...measurementRoutes, ...scenarioRoutes];
+  return [...phase1Routes, ...phase2Routes, ...phase3Routes, ...analyticsRoutes, ...gtmRoutes, ...aiVisibilityRoutes, ...aiProviderRoutes, ...aiConnectionRoutes, ...aiTrackerRoutes, ...competitionRoutes, ...operationsRoutes, ...(meterPartnerCost ? marketRoutes(marketDataConfig(), { meterPartnerCost }) : marketRoutes()), ...aiCrawlerRoutes(), ...actionRoutes(), ...aeoWriterRoutes(), ...visibilityScheduleRoutes(visibilityJobs), ...applyPreviewRoutes, ...applyWriteRoutes, ...localSeoRoutes, ...socialRoutes, ...crmRoutes, ...visualCatalogRoutes, ...dataAgentRoutes, ...journeyRoutes, ...commerceRoutes, ...decisionInboxRoutes, ...decisionIntentRoutes, ...freeSeoRoutes, ...decisionEditorialRoutes, ...decisionPortfolioRoutes, ...measurementRoutes, ...scenarioRoutes];
 }
 
 export function mountConsoleApi(app: Express, options: ConsoleOptions = {}): void {

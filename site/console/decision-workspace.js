@@ -1,3 +1,4 @@
+import { renderFreeSeo } from "./free-seo.js";
 import { renderInbox, renderIntent, renderMeasurement, renderMeasurementBanner } from './decision-flows.js';
 import { el } from './render.js';
 import { LANG } from './i18n.js';
@@ -49,7 +50,7 @@ export function decisionCard(item, status) {
 export function renderDecisionHub(area, viewId, { state, api, scope }) {
   if (area === 'ops' && viewId === 'inbox') return renderInbox({ api });
   if (area === 'diagnose' && viewId === 'tracking') return renderMeasurement({ api, state });
-  if (area === 'diagnose' && viewId === 'intent') return renderIntent({ api, state });
+  if (area === 'diagnose' && viewId === 'intent') { const root = renderIntent({ api, state }); root.prepend(renderFreeSeo({ api, state })); return root; }
   const view = DECISION_VIEWS[area]?.find(v => v.id === viewId);
   const root = el('section', 'decision-hub');
   if (!view) return root;

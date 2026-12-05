@@ -78,6 +78,10 @@ Full catalog — `references/tools.md`.
 
 Dates: `today`, `yesterday`, `7daysAgo`, `28daysAgo`, or `YYYY-MM-DD`. Default to 7 or 28 days if vague.
 
+## Free SEO research
+
+Follow [the free SEO research workflow](references/free-seo-research.md) for source-backed research without paid third-party APIs.
+
 ## Standard workflows
 
 ### A. Weekly analytics briefing (marketer)
