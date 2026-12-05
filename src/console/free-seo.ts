@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { decisionPrincipal, ownedPage } from "./decision-context.js";
 import { changeDecision, readDecision, logDecision, type IntentEvidence } from "./decision-store.js";
+import { clusterTopics, compareImportedRanks } from "./free-seo-analysis.js";
 import { tokens } from "./keywords.js";
 import type { ConsoleRoute, HandlerContext } from "./util.js";
 
@@ -68,12 +69,14 @@ export function freeKeywordResearch(ctx: HandlerContext) {
   });
   const periods = [...new Set(rows.map(r=>r.period))].sort().reverse();
   const period = input.period ?? periods[0] ?? null;
+  const researchRows=analyseKeywords(rows.filter(r=>r.period===period),input.seed);
   return {source:input.source,scope,period,periods,sourceStatus:!scope?"not-configured":!rows.length?"no-retained-evidence":"available",
-    rows:analyseKeywords(rows.filter(r=>r.period===period),input.seed), coverage:"retained-query-page-sample", thirdPartyCostUsd:0,
+    rows:researchRows, clusters:clusterTopics(researchRows), coverage:"retained-query-page-sample", thirdPartyCostUsd:0,
     limits:["Not market-wide demand","Multiple pages are a review signal, not proven cannibalization","Intent is a lexical hypothesis"]};
 }
 export const freeSeoRoutes: ConsoleRoute[] = [
   {path:"/decision/growth-memory",needsUrl:false,handler:async ctx=>projectMemory(ctx)},
   {path:"/decision/growth-memory/save",needsUrl:false,adminOnly:true,handler:async ctx=>saveProjectMemory(ctx)},
+  {path:"/decision/free-rank-comparison",needsUrl:false,handler:async ctx=>compareImportedRanks(ctx)},
   {path:"/decision/free-keywords",needsUrl:false,handler:async ctx=>freeKeywordResearch(ctx)},
 ];
