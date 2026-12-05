@@ -226,6 +226,18 @@ Source: `src/tools/custom-events.ts`. Service-account GA4 read access; optional 
 | `analyze_custom_event` | Analyze a specific event in GA4: volume, users, daily trend, and classification (custom vs standard). |
 | `suggest_custom_event_config` | Propose a ready-to-use GTM configuration for a custom GA4 event: tag type, parameters, trigger, dataLayer example, and implementation steps. Optionally checks if the event is already configured in a GTM workspace. |
 
+## Free SEO research (OAuth member only)
+
+Source: `src/tools/free-seo.ts`. Read-only, no paid provider calls, no write tools. Explicit current member workspace required; static and unscoped credentials refused.
+
+| Tool | Stable contract |
+| --- | --- |
+| `free_seo.project_memory` | Read editable business context (read-only via MCP). |
+| `free_seo.keywords` | Read retained query/page evidence and lexical clusters by source, scope and period. |
+| `free_seo.rank_history` | Read comparable imported rank history. |
+| `free_seo.prompt_hypotheses` | Generate deterministic question hypotheses, no AI demand or collection. |
+| `free_seo.site_audits` | List verified-host static crawl jobs and progress. |
+
 ## Versioning
 
 This reference is updated in the same pull request as any tool change. The

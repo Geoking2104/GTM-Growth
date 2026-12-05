@@ -78,6 +78,10 @@ Full catalog — `references/tools.md`.
 
 Dates: `today`, `yesterday`, `7daysAgo`, `28daysAgo`, or `YYYY-MM-DD`. Default to 7 or 28 days if vague.
 
+## Specialist skills
+
+See [the 22-skill library](../README.md). Private research requires a selected OAuth member workspace; use the documented console fallback for writes and unavailable tools.
+
 ## Free SEO research
 
 Follow [the free SEO research workflow](references/free-seo-research.md) for source-backed research without paid third-party APIs.
