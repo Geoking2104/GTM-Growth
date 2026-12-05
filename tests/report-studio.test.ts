@@ -1,0 +1,28 @@
+import {beforeEach,afterEach,expect,it,vi} from "vitest";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import {saveStudioTemplate,generateStudioReport,studioRead,studioList} from "../src/report/studio.js";
+import {studioHtml,studioMarkdown,studioPdf} from "../src/report/studio-export.js";
+import {changeDecision,closeDecisionStores} from "../src/console/decision-store.js";
+import type {HandlerContext} from "../src/console/util.js";
+let dir:string;
+beforeEach(()=>{dir=mkdtempSync(path.join(tmpdir(),"studio-"));vi.stubEnv("DECISION_PATH",path.join(dir,"decision.db"));});
+afterEach(()=>{closeDecisionStores();rmSync(dir,{recursive:true,force:true});vi.unstubAllEnvs();});
+const ctx=(body:Record<string,unknown>,tenant="acme",role="tenant-admin")=>({url:"",body,user:{sub:"user"},tenancy:{tenant:{id:tenant,status:"active",domains:["example.com"],gscProperties:[],bingSites:[]},memberships:[{id:tenant,role}]}} as unknown as HandlerContext);
+it("versions templates and immutable snapshots, escapes HTML, exports PDF and refuses other tenants",async()=>{
+ const t=saveStudioTemplate(ctx({revision:0,template:{name:"SEO",language:"fr",modules:["geo"],brand:{name:"Acme",accentColor:"#123456"}}}));
+ changeDecision("acme",s=>{s.overviews=[{url:"https://example.com/",at:"2026-12-01",score:0}];});
+ const payload={previous:0,templateId:t.id,templateRevision:t.revision,title:"Audit <script>alert(1)</script>",summary:"",actions:[{channel:"SEO",title:"Fix",owner:"Team",start:"2026-12-01",end:"2026-12-02",criterion:"Check"}],confirmed:true};
+ const result=generateStudioReport(ctx(payload));
+ changeDecision("acme",s=>{s.overviews=[{url:"https://example.com/",at:"2026-12-02",score:50}];});
+ const second=generateStudioReport(ctx({...payload,id:result.id,previous:1}));
+ expect(second.revision.revision).toBe(2);
+ const first=studioRead(ctx({id:result.id,revision:1}));
+ expect(first.sections[0].rows[0][2]).toBe("0");
+ expect(studioHtml(first)).not.toContain("<script>");expect(studioHtml(first)).toContain("&lt;script&gt;");
+ expect(studioMarkdown(first)).toContain("Fix");expect((await studioPdf(first)).subarray(0,4).toString()).toBe("%PDF");
+ expect(studioList(ctx({},"other")).reports).toEqual([]);expect(()=>studioRead(ctx({id:result.id,revision:1},"other"))).toThrow();
+ expect(()=>generateStudioReport(ctx({...payload,id:result.id,previous:1}))).toThrow("DECISION_CHANGED");
+ expect(()=>saveStudioTemplate(ctx({revision:0,template:{name:"SEO",language:"fr",modules:["geo"]}},"acme","tenant-user"))).toThrow();
+});
