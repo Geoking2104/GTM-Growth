@@ -41,6 +41,8 @@ async function verifyCardIllustrations(browser) {
   const routes = [
     ['/fr/#offres', '.pricing-grid .plan', ['apply_mode', 'billing', 'overview', 'assistant']],
     ['/#platform', '.vh-depth-grid > a', ['catalog', 'apply_mode', 'tracking']],
+    ['/#growth-intelligence', '.gi-grid > .gi-card', ['keywords', 'audit', 'prompts', 'agents', 'report', 'overview']],
+    ['/fr/#growth-intelligence', '.gi-grid > .gi-card', ['keywords', 'audit', 'prompts', 'agents', 'report', 'overview']],
     ['/guides/marketing/', '.evidence-lanes article', ['prompts', 'ga4', 'crm']],
     ['/fr/guides/technical/', '.availability-list article', ['public', 'tracking', 'apply_mode']],
     ['/console/', '.public-login-card', ['agents']],
