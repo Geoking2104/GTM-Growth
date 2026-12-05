@@ -1,6 +1,6 @@
 # GTM Growth specialist Agent Skills
 
-22 independent Apache-2.0 workflows; no mandatory paid model or data provider. Use the existing gtm-growth MCP connection. Private research tools require a selected OAuth member workspace. Local stdio can still use the existing public tools or authorised exports; private workspace tools fail closed. Console-only operations remain explicit. No automated publication, engine activation or CRM outreach.
+25 independent Apache-2.0 workflows; no mandatory paid model or data provider. Use the existing gtm-growth MCP connection. Private research tools require a selected OAuth member workspace. Local stdio can still use the existing public tools or authorised exports; private workspace tools fail closed. Console-only operations remain explicit. No automated publication, engine activation or CRM outreach.
 
 Install one or all skills from a checked-out repository using the safe installer (no replacement of existing skills):
 
@@ -35,3 +35,6 @@ Run from the target project directory; the script locates the source via its own
 | [crm-journey](crm-journey/SKILL.md) | Journey and measurements |
 | [ecommerce-growth](ecommerce-growth/SKILL.md) | Ecommerce and feed plan |
 | [growth-orchestrator](growth-orchestrator/SKILL.md) | Cross-channel plan and acceptance |
+| [accessibility-audit](accessibility-audit/SKILL.md) | Static accessibility findings and manual browser verification |
+| [website-security-audit](website-security-audit/SKILL.md) | Passive header and resource findings |
+| [seo-release-regression](seo-release-regression/SKILL.md) | Comparable sample release decision |

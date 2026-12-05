@@ -277,11 +277,14 @@ export const SKILL_LIBRARY=[
     ],
     "outFr": "Plan transversal et recette",
     "outEn": "Cross-channel plan and acceptance"
-  }
+  },
+{"id":"accessibility-audit","fr":"Audit accessibilité","en":"Accessibility audit","category":"SEO","tools":["free_seo.technical_rules","free_seo.technical_findings"],"outFr":"Constats statiques et vérification navigateur","outEn":"Static accessibility findings and manual browser verification"},
+{"id":"website-security-audit","fr":"Audit sécurité web","en":"Website security audit","category":"SEO","tools":["free_seo.technical_rules","free_seo.technical_findings"],"outFr":"Constats passifs sur en-têtes et ressources","outEn":"Passive header and resource findings"},
+{"id":"seo-release-regression","fr":"Recette SEO avant/après","en":"SEO release regression","category":"SEO","tools":["free_seo.technical_rules","free_seo.technical_gate"],"outFr":"Décision de recette sur échantillons comparables","outEn":"Comparable sample release decision"}
 ];
 export function renderSkillLibrary(){
  const fr=LANG==="fr",root=el("section","free-skill-library"),search=el("input"),results=el("div");search.type="search";search.placeholder=fr?"Rechercher une compétence":"Find a skill";search.setAttribute("aria-label",search.placeholder);
- root.append(el("h3","","Agent Skills Library · 22"),el("p","c-note",fr?"Compétences installables, sans API payante obligatoire. Les outils privés requièrent un accès MCP OAuth autorisé. Certaines étapes restent dans la console.":"Installable skills, no mandatory paid API. Private tools require authorised OAuth MCP access. Some steps remain in the console."),search,results);
+ root.append(el("h3","","Agent Skills Library · "+SKILL_LIBRARY.length),el("p","c-note",fr?"Compétences installables, sans API payante obligatoire. Les outils privés requièrent un accès MCP OAuth autorisé. Certaines étapes restent dans la console.":"Installable skills, no mandatory paid API. Private tools require authorised OAuth MCP access. Some steps remain in the console."),search,results);
  const docs=el("a","",fr?"Guide d’installation":"Installation guide");docs.href="https://github.com/Geoking2104/GTM-Growth/blob/main/skills/README.md";root.append(docs);
  function draw(){results.replaceChildren();for(const category of ["SEO","AI","Growth","Context"]){const rows=SKILL_LIBRARY.filter(s=>s.category===category&&(s.id+" "+s.fr+" "+s.en).toLowerCase().includes(search.value.toLowerCase()));if(!rows.length)continue;const group=el("section","app-strip");group.append(el("h4","",category));for(const s of rows){const item=el("article","free-seo-observation"),link=el("a","",fr?"Lire / installer":"Read / install");link.href="https://github.com/Geoking2104/GTM-Growth/tree/main/skills/"+s.id;item.append(el("strong","",fr?s.fr:s.en),el("p","c-note",fr?s.outFr:s.outEn),el("p","c-note",s.tools.join(" · ")),link);group.append(item);}results.append(group);}}
  search.oninput=draw;draw();return root;

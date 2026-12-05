@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { decisionPrincipal, ownedPage, fingerprint } from "./decision-context.js";
 import { readDecision, changeDecision, logDecision } from "./decision-store.js";
 import { analysePage } from "./crawler.js";
+import { assessTechnicalPage,technicalRules,technicalCoverage,unknownTechnicalFindings,type TechnicalFinding } from "../technical-seo/rules.js";
+import { evaluateTechnicalGate,TECHNICAL_METHOD } from "../technical-seo/gate.js";
 import { DomainVerificationRegistry } from "../geo/rendering/domain-registry.js";
 import { authorizeVerifiedAuditTarget } from "../geo/rendering/verified-domain.js";
 import { createPublicFetcher } from "../http/public-fetch.js";
@@ -10,8 +12,8 @@ import { parseRobots } from "../geo/robots.js";
 import type { Fetcher } from "../geo/http.js";
 import type { ConsoleRoute, HandlerContext } from "./util.js";
 
-const METHOD="verified-static-crawl-v1", MAX_LINKS=100, MAX_JOBS=5;
-type Page={url:string;status:number|null;outcome:"html"|"blocked"|"unavailable"|"non-html";issues:string[];links:string[];observedAt:string;linksCapped:boolean};
+const METHOD=TECHNICAL_METHOD, MAX_LINKS=100, MAX_JOBS=5;
+type Page={url:string;status:number|null;outcome:"html"|"blocked"|"unavailable"|"non-html";issues:string[];links:string[];observedAt:string;linksCapped:boolean;technical?:TechnicalFinding[]};
 export type SiteAuditJob={id:string;start:string;seeds:string[];maxPages:number;method:string;scope:string;createdAt:string;queue:string[];pages:Page[];capped:boolean;lease:{token:string;until:number}|null;nextAt:number};
 const verify=(tenant:string,url:string)=>{
  const registry=new DomainVerificationRegistry();
@@ -60,7 +62,7 @@ function summary(job:SiteAuditJob){
   pages:job.pages.map(p=>({...p,incomingObserved:internal.get(p.url)??0})),
   edges:job.pages.flatMap(p=>p.links.map(target=>({from:p.url,to:target}))),
   orphanCandidates:job.seeds.filter(url=>job.pages.some(p=>p.url===url&&p.outcome==="html")&&!internal.has(url)),
-  coverage:"observed-html-links-only"};
+  coverage:"observed-html-links-only",technical:job.method===TECHNICAL_METHOD?technicalCoverage(job.pages.flatMap(p=>p.technical??unknownTechnicalFindings())):null};
 }
 function find(ctx:HandlerContext,id:string,dep:Deps){
  const {tenant}=decisionPrincipal(ctx),job=(readDecision(tenant.id).siteAuditJobs??[]).find(j=>j.id===id);
@@ -74,11 +76,11 @@ export async function stepSiteAudit(ctx:HandlerContext,dep:Deps=defaults){
    if(!job.queue.length)return null;
    // At most one crawl request per tenant, including other jobs. Expired leases can be reclaimed.
    if((s.siteAuditJobs??[]).some(j=>j.lease&&j.lease.until>dep.now())||(s.siteAuditJobs??[]).some(j=>j.nextAt>dep.now()))throw Error("AUDIT_BUSY_OR_COOLDOWN");
-   job.lease={token,until:dep.now()+60000};return {url:job.queue[0],start:job.start};
+   job.lease={token,until:dep.now()+60000};return {url:job.queue[0],start:job.start,method:job.method};
  });
  if(!claim)return summary(find(ctx,id,dep));
  const at=new Date(dep.now()).toISOString();
- let result:Page={url:claim.url,status:null,outcome:"unavailable",issues:[],links:[],observedAt:at,linksCapped:false};
+ let result:Page={url:claim.url,status:null,outcome:"unavailable",issues:[],links:[],observedAt:at,linksCapped:false,...(claim.method===TECHNICAL_METHOD?{technical:unknownTechnicalFindings()}: {})};
  try{
    eligible(ctx,claim.url,dep);
    const robots=await dep.fetch(new URL("/robots.txt",claim.start).href,{timeoutMs:5000,accept:"text/plain"});
@@ -91,7 +93,7 @@ export async function stepSiteAudit(ctx:HandlerContext,dep:Deps=defaults){
      if(response.status===200&&/text\/html|application\/xhtml\+xml/i.test(response.headers["content-type"]??"")){
        const analysed=analysePage(response.body,claim.url),links=new Set<string>();
        for(const raw of analysed.links){try{const u=clean(new URL(raw,claim.url).href,new URL(claim.start).origin);if(u!==claim.url)links.add(u);}catch{/* outside crawl scope */}}
-       result={...result,outcome:"html",issues:[...new Set(analysed.issues.map(i=>i.code))].slice(0,40),links:[...links].sort().slice(0,MAX_LINKS),linksCapped:links.size>MAX_LINKS};
+       result={...result,outcome:"html",issues:[...new Set(analysed.issues.map(i=>i.code))].slice(0,40),links:[...links].sort().slice(0,MAX_LINKS),linksCapped:links.size>MAX_LINKS,...(claim.method===TECHNICAL_METHOD?{technical:assessTechnicalPage(claim.url,response.body,response.headers)}:{})};
      }else if(response.status===200)result.outcome="non-html";
      else if(response.status===401||response.status===403||response.status===429)result.outcome="blocked";
    }
@@ -121,7 +123,19 @@ export function deleteSiteAudit(ctx:HandlerContext){
  const {tenant,actor}=decisionPrincipal(ctx,true),{id}=z.object({id:z.string().uuid(),confirmed:z.literal(true)}).strict().parse(ctx.body);
  return changeDecision(tenant.id,s=>{const job=s.siteAuditJobs?.find(j=>j.id===id);if(job?.lease&&job.lease.until>Date.now())throw Error("AUDIT_BUSY_OR_COOLDOWN");s.siteAuditJobs=(s.siteAuditJobs??[]).filter(j=>j.id!==id);logDecision(s,actor,"site-audit-deleted",id);return {ok:true};});
 }
+export function siteTechnicalRules(ctx:HandlerContext){decisionPrincipal(ctx);z.object({}).strict().parse(ctx.body);return {method:TECHNICAL_METHOD,rules:technicalRules()};}
+export function siteTechnicalFindings(ctx:HandlerContext,dep:Deps=defaults){
+ const input=z.object({id:z.string().uuid(),offset:z.number().int().min(0).max(100).default(0),limit:z.number().int().min(1).max(20).default(10)}).strict().parse(ctx.body),job=find(ctx,input.id,dep);
+ return {id:job.id,method:job.method,total:job.pages.length,offset:input.offset,technical:summary(job).technical,pages:job.pages.slice(input.offset,input.offset+input.limit).map(p=>({url:p.url,outcome:p.outcome,observedAt:p.observedAt,findings:p.technical??null}))};
+}
+export function siteTechnicalGate(ctx:HandlerContext,dep:Deps=defaults){
+ const i=z.object({previous:z.string().uuid(),current:z.string().uuid(),required:z.array(z.string().max(80)).min(1).max(40).refine(a=>new Set(a).size===a.length),minimumCoverage:z.number().min(0).max(100).default(80)}).strict().parse(ctx.body);
+ return evaluateTechnicalGate(find(ctx,i.previous,dep),find(ctx,i.current,dep),i.required,i.minimumCoverage);
+}
 export const siteAuditProRoutes:ConsoleRoute[]=[
+ {path:"/decision/site-audit/rules",needsUrl:false,handler:async ctx=>siteTechnicalRules(ctx)},
+ {path:"/decision/site-audit/findings",needsUrl:false,handler:async ctx=>siteTechnicalFindings(ctx)},
+ {path:"/decision/site-audit/gate",needsUrl:false,handler:async ctx=>siteTechnicalGate(ctx)},
  {path:"/decision/site-audit/create",needsUrl:false,adminOnly:true,handler:async ctx=>createSiteAudit(ctx)},
  {path:"/decision/site-audit/step",needsUrl:false,adminOnly:true,handler:ctx=>stepSiteAudit(ctx)},
  {path:"/decision/site-audit/list",needsUrl:false,handler:async ctx=>({jobs:siteAuditList(ctx)})},

@@ -18,15 +18,17 @@ human approval.
 | --- | --- |
 | License | Open source, **Apache-2.0**; self-hosting is free and unlimited |
 | Languages | Bilingual **FR/EN** console, public site, reports and guides |
-| Interfaces | Web console, public CLI (`gtm-growth`), MCP server with **105 documented tool contracts** |
+| Interfaces | Web console, public CLI (`gtm-growth`), MCP server with **108 documented tool contracts** |
 | Journey | One 5-stage loop: **Diagnose → Understand → Prepare → Measure → Coordinate** |
 | Public audit | Free single-page read plus the **GEO v2 42-control evidence ledger** and a five-pillar 360° report |
-| Catalogue | 22 specialist Agent Skills, 7 interactive MCP Apps, versioned reports and client sharing |
+| Catalogue | 25 specialist Agent Skills, 7 interactive MCP Apps, versioned reports and client sharing |
 | Evidence rule | Every figure carries its source and date; unknown stays unknown, never zero |
 | Data custody | Self-hosted on your infrastructure; no third-party analytics, no external CDN scripts |
 | Release | Package **0.23.0**, Node.js 24+, pnpm 11.25.0; latest source increment validated in PR #152 |
 
 ## Local-first Growth Intelligence
+
+The independent [Technical SEO health](docs/technical/TECHNICAL-SEO-HEALTH.md) pilot adds 30 versioned checks, static accessibility/security screening and comparable-sample release gates. Browser-only observations remain unknown until instrumented; GEO v2 is unchanged.
 
 **No paid third-party data API or mandatory proprietary SaaS is required for the new research, agent or report workflows.** Use authorised first-party evidence, local imports and local computation. Optional Google/Bing sources are not open-source software; they are optional sources of the customer's own data. Self-hosting, compute and optional provider usage may still incur costs. Existing commercial connectors remain separate, explicitly configured legacy options.
 
@@ -38,7 +40,7 @@ human approval.
 | Backlink Intelligence | Deduplicated host/page samples, competitive link gaps, local [Common Crawl extractor](docs/technical/COMMON-CRAWL-LINKS.md) and explicitly confirmed CRM prospect creation |
 | AI Prompt Explorer | FR/EN question hypotheses from topics and observed queries; inactive native-tracker drafts, no automatic collection |
 | [Site Audit Pro](docs/technical/SITE-AUDIT-PRO.md) | Verified HTTPS domains, persistent static crawl frontier, up to 100 pages, observed links, potential orphans and comparable before/after findings |
-| [Agent Skills Library](skills/README.md) | 22 standalone workflows, installable individually or together; five member-scoped local-research MCP tools |
+| [Agent Skills Library](skills/README.md) | 25 standalone workflows, installable individually or together; five member-scoped local-research MCP tools |
 | [MCP Apps](docs/mcp/APPS.md) | Seven read-only result views, interactive filters, pagination, rank/traffic charts, original textual fallback |
 | [Report Studio](docs/product/REPORT-STUDIO.md) | Reusable FR/EN templates, four retained evidence modules, versioned snapshots, brand name/colour, proposed action schedule and HTML/PDF/Markdown exports |
 | [Agency Client Portal](docs/product/AGENCY-CLIENT-PORTAL.md) | Member-based Portfolio; opt-in, expiring and revocable read-only report links pinned to one revision |
@@ -95,11 +97,11 @@ behavior, configuration requirements, incomplete work and release evidence.
 - **Public CLI** (`gtm-growth`): audits and GEO checks from the command line,
   `gtm-growth doctor` for configuration health.
 - **MCP server**: the same engine exposed to MCP clients through
-  [105 stable tool contracts](docs/mcp/TOOLS.md) with read/write
+  [108 stable tool contracts](docs/mcp/TOOLS.md) with read/write
   classification, `confirm` gates and env flags on every write; the reference
   is generated from the tool sources, so it cannot drift.
 - **Interactive MCP Apps**: seven sandboxed read-only result views, without client-side network calls; the original textual tool response remains available. Host support must be verified.
-- **Agent Skills**: 22 independent workflows with a non-overwriting installer. The five private local-research tools require an explicitly selected OAuth member workspace.
+- **Agent Skills**: 25 independent workflows with a non-overwriting installer. The five private local-research tools require an explicitly selected OAuth member workspace.
 - **Personal agents (PAP)**: an opt-in, read-only agent facade with
   per-user, per-workspace authorisation sources, durable revocation, plus a
   propose-only operations surface behind `PAP_OPERATIONS_ENABLED` (off by
@@ -150,7 +152,7 @@ bash scripts/install-specialist-skills.sh codex all
 bash scripts/install-specialist-skills.sh claude keyword-research
 ```
 
-See the [skill catalogue](skills/README.md) for all 22 workflows, prerequisites and outputs. The installer skips existing skills. Use the console where a workflow requires an administrator's confirmation.
+See the [skill catalogue](skills/README.md) for all 25 workflows, prerequisites and outputs. The installer skips existing skills. Use the console where a workflow requires an administrator's confirmation.
 
 ## Deployment and optional services
 
