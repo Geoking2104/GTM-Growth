@@ -22,6 +22,8 @@ Release review **0.23.0** · **2026-11-19**. The pnpm migration, CLI bootstrap,
 `doctor` and release checks are available in source. Publication and runtime
 activation require their own evidence. [Upgrade guide](../UPGRADING.md)
 
+Increment of **5 December 2026 (Europe/Paris)**: the [local-first research roadmap](../product/OPEN-SOURCE-SEO-ROADMAP.md), [22 specialist skills](../../skills/README.md), [MCP Apps](../mcp/APPS.md), [Report Studio](../product/REPORT-STUDIO.md) and [Agency Client Portal](../product/AGENCY-CLIENT-PORTAL.md) are implemented as initial source increments. Local project memory, retained search evidence, lexical clustering, rank and backlink imports, a Common Crawl sample extractor, confirmed CRM prospects, prompt hypotheses and verified-host static crawl jobs are available without mandatory paid APIs. Seven read-only interactive views and five new member OAuth MCP reads accompany the specialist skills. Report sharing is opt-in. The [PR #152 CI](https://github.com/Geoking2104/GTM-Growth/actions/runs/47573545951) passed all eight jobs; independent production and real-host acceptance remain separate. See linked contracts for limits and remaining work.
+
 Increment of **27 November 2026 (Europe/Paris)**: the
 [native AI tracker](../product/AI-TRACKER-NATIVE.md) is implemented in source
 (PR #114 backend, PR #115 front): dedicated SQLite storage, official-API

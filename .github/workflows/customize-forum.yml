@@ -62,7 +62,7 @@ jobs:
               (.post_stream.posts[] | select(.post_number == 1)) as $post |
               .id == $id and .visible == true and
               (.fancy_title | length > 0) and
-              ($post.cooked | contains("https://openseo.so/docs/skills")) and
+              ($post.cooked | contains("https://github.com/Geoking2104/GTM-Growth/blob/main/skills/README.md")) and
               (if $locale == "fr" then .fancy_title_localized == true and $post.is_localized == true
                else .locale == "en" and ($post.is_localized != true) end)'
           done
