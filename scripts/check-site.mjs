@@ -40,7 +40,7 @@ for (const [i, document] of documents.entries()) {
   const intelligence = document.querySelector('#growth-intelligence');
   assert.ok(intelligence, 'Local-first capability section');
   assert.equal(intelligence.querySelectorAll('.gi-card').length, 6);
-  assert.deepEqual([...intelligence.querySelectorAll('.gi-metrics strong')].map(n => n.textContent), ['42','22','7','105']);
+  assert.deepEqual([...intelligence.querySelectorAll('.gi-metrics strong')].map(n => n.textContent), ['42','34','7','108']);
   assert.ok(intelligence.querySelector('a[href="/console/?lang='+locale+'#overview/reports"]'));
   assert.ok(document.querySelector('a[href="#growth-intelligence"]'));
   const text = document.querySelector('#offres').textContent;

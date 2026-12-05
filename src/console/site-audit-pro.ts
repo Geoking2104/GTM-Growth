@@ -56,10 +56,10 @@ export function createSiteAudit(ctx:HandlerContext,dep:Deps=defaults){
  const seeds=[...new Set(input.seeds.map(v=>{const url=clean(v,origin);ownedPage(ctx,url);return url;}))].filter(v=>v!==start).sort();
  if(seeds.length+1>input.maxPages)throw Error("AUDIT_SEEDS_EXCEED_BUDGET");
  const job:SiteAuditJob={id:randomUUID(),start,seeds,maxPages:input.maxPages,method:METHOD,scope:fingerprint([METHOD,start,seeds,input.maxPages,input.customRules]),customRules:input.customRules,createdAt:new Date(dep.now()).toISOString(),queue:[start,...seeds],pages:[],capped:false,lease:null,nextAt:0};
- return changeDecision(tenant.id,s=>{const jobs=s.siteAuditJobs??[];if(jobs.length>=MAX_JOBS)throw Error("AUDIT_HISTORY_CAPACITY");s.siteAuditJobs=[...jobs,job];logDecision(s,actor,"site-audit-created",job.id);return summary(job);});
+ return changeDecision(tenant.id,s=>{const jobs=s.siteAuditJobs??[];if(jobs.length>=MAX_JOBS)throw Error("AUDIT_HISTORY_CAPACITY");s.siteAuditJobs=[...jobs,job];logDecision(s,actor,"site-audit-created",job.id);return summarizeSiteAudit(job);});
 }
-function evaluatedPages(job:SiteAuditJob){return job.method===TECHNICAL_METHOD?resolveLinkFindings({...job,pages:resolveInternationalFindings(job.pages)}):job.pages;}
-function summary(job:SiteAuditJob){
+export function evaluatedPages(job:SiteAuditJob){return job.method===TECHNICAL_METHOD?resolveLinkFindings({...job,pages:resolveInternationalFindings(job.pages)}):job.pages;}
+export function summarizeSiteAudit(job:SiteAuditJob){
  const evaluated=evaluatedPages(job);
  const internal=new Map<string,number>();
  for(const page of job.pages.filter(p=>p.outcome==="html"))for(const target of page.links)if(target!==page.url)internal.set(target,(internal.get(target)??0)+1);
@@ -84,7 +84,7 @@ export async function stepSiteAudit(ctx:HandlerContext,dep:Deps=defaults){
    if((s.siteAuditJobs??[]).some(j=>j.lease&&j.lease.until>dep.now())||(s.siteAuditJobs??[]).some(j=>j.nextAt>dep.now()))throw Error("AUDIT_BUSY_OR_COOLDOWN");
    job.lease={token,until:dep.now()+60000};return {url:job.queue[0],start:job.start,method:job.method,customRules:job.customRules??[]};
  });
- if(!claim)return summary(find(ctx,id,dep));
+ if(!claim)return summarizeSiteAudit(find(ctx,id,dep));
  const at=new Date(dep.now()).toISOString();
  let result:Page={url:claim.url,status:null,outcome:"unavailable",issues:[],links:[],observedAt:at,linksCapped:false,custom:customFindings(claim.customRules,claim.url,null),...(claim.method===TECHNICAL_METHOD?{technical:unknownTechnicalFindings()}: {})};
  try{
@@ -114,7 +114,7 @@ export async function stepSiteAudit(ctx:HandlerContext,dep:Deps=defaults){
    job.queue.shift();job.pages.push(result);job.lease=null;job.nextAt=dep.now()+2000;
    const known=new Set([...job.queue,...job.pages.map(p=>p.url)]);
    for(const link of result.links){if(known.has(link))continue;if(known.size>=job.maxPages){job.capped=true;continue;}known.add(link);job.queue.push(link);}
-   logDecision(s,actor,"site-audit-page",job.id);return summary(job);
+   logDecision(s,actor,"site-audit-page",job.id);return summarizeSiteAudit(job);
  });
 }
 export function siteAuditList(ctx:HandlerContext,dep:Deps=defaults){
@@ -132,10 +132,15 @@ export function deleteSiteAudit(ctx:HandlerContext){
  const {tenant,actor}=decisionPrincipal(ctx,true),{id}=z.object({id:z.string().uuid(),confirmed:z.literal(true)}).strict().parse(ctx.body);
  return changeDecision(tenant.id,s=>{const job=s.siteAuditJobs?.find(j=>j.id===id);if(job?.lease&&job.lease.until>Date.now())throw Error("AUDIT_BUSY_OR_COOLDOWN");s.siteAuditJobs=(s.siteAuditJobs??[]).filter(j=>j.id!==id);logDecision(s,actor,"site-audit-deleted",id);return {ok:true};});
 }
+/** A report may only retain evidence from an exact, currently verified member audit. */
+export function technicalReportSample(ctx:HandlerContext,auditId:string){
+ const job=find(ctx,idInput.parse({id:auditId}).id,defaults);
+ return {id:job.id,start:job.start,method:job.method,createdAt:job.createdAt,summary:summarizeSiteAudit(job)};
+}
 export function siteTechnicalRules(ctx:HandlerContext){decisionPrincipal(ctx);z.object({}).strict().parse(ctx.body);return {method:TECHNICAL_METHOD,rules:technicalRules()};}
 export function siteTechnicalFindings(ctx:HandlerContext,dep:Deps=defaults){
  const input=z.object({id:z.string().uuid(),offset:z.number().int().min(0).max(100).default(0),limit:z.number().int().min(1).max(20).default(10)}).strict().parse(ctx.body),job=find(ctx,input.id,dep);
- return {id:job.id,method:job.method,total:job.pages.length,offset:input.offset,technical:summary(job).technical,linkGraph:job.method===TECHNICAL_METHOD?linkGraph(job):null,pages:evaluatedPages(job).slice(input.offset,input.offset+input.limit).map(p=>({url:p.url,outcome:p.outcome,observedAt:p.observedAt,document:p.document??null,custom:p.custom??null,findings:p.technical??null}))};
+ return {id:job.id,method:job.method,total:job.pages.length,offset:input.offset,technical:summarizeSiteAudit(job).technical,linkGraph:job.method===TECHNICAL_METHOD?linkGraph(job):null,pages:evaluatedPages(job).slice(input.offset,input.offset+input.limit).map(p=>({url:p.url,outcome:p.outcome,observedAt:p.observedAt,document:p.document??null,custom:p.custom??null,findings:p.technical??null}))};
 }
 export function siteTechnicalGate(ctx:HandlerContext,dep:Deps=defaults){
  const i=z.object({previous:z.string().uuid(),current:z.string().uuid(),required:z.array(z.string().max(80)).min(1).max(64).refine(a=>new Set(a).size===a.length),minimumCoverage:z.number().min(0).max(100).default(80)}).strict().parse(ctx.body);
@@ -151,7 +156,7 @@ export const siteAuditProRoutes:ConsoleRoute[]=[
  {path:"/decision/site-audit/create",needsUrl:false,adminOnly:true,handler:async ctx=>createSiteAudit(ctx)},
  {path:"/decision/site-audit/step",needsUrl:false,adminOnly:true,handler:ctx=>stepSiteAudit(ctx)},
  {path:"/decision/site-audit/list",needsUrl:false,handler:async ctx=>({jobs:siteAuditList(ctx)})},
- {path:"/decision/site-audit/read",needsUrl:false,handler:async ctx=>summary(find(ctx,idInput.parse(ctx.body).id,defaults))},
+ {path:"/decision/site-audit/read",needsUrl:false,handler:async ctx=>summarizeSiteAudit(find(ctx,idInput.parse(ctx.body).id,defaults))},
  {path:"/decision/site-audit/compare",needsUrl:false,handler:async ctx=>compareSiteAudits(ctx)},
  {path:"/decision/site-audit/delete",needsUrl:false,adminOnly:true,handler:async ctx=>deleteSiteAudit(ctx)}
 ];

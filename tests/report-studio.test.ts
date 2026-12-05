@@ -4,10 +4,13 @@ import {tmpdir} from "node:os";
 import path from "node:path";
 import {saveStudioTemplate,generateStudioReport,studioRead,studioList} from "../src/report/studio.js";
 import {studioHtml,studioMarkdown,studioPdf} from "../src/report/studio-export.js";
+import Database from "better-sqlite3";
+import {DomainVerificationRegistry} from "../src/geo/rendering/domain-registry.js";
+import {createSiteAudit,stepSiteAudit,deleteSiteAudit} from "../src/console/site-audit-pro.js";
 import {changeDecision,closeDecisionStores} from "../src/console/decision-store.js";
 import type {HandlerContext} from "../src/console/util.js";
 let dir:string;
-beforeEach(()=>{dir=mkdtempSync(path.join(tmpdir(),"studio-"));vi.stubEnv("DECISION_PATH",path.join(dir,"decision.db"));});
+beforeEach(()=>{dir=mkdtempSync(path.join(tmpdir(),"studio-"));vi.stubEnv("DECISION_PATH",path.join(dir,"decision.db"));vi.stubEnv("GEO_DOMAIN_REGISTRY_PATH",path.join(dir,"registry.db"));});
 afterEach(()=>{closeDecisionStores();rmSync(dir,{recursive:true,force:true});vi.unstubAllEnvs();});
 const ctx=(body:Record<string,unknown>,tenant="acme",role="tenant-admin")=>({url:"",body,user:{sub:"user"},tenancy:{tenant:{id:tenant,status:"active",domains:["example.com"],gscProperties:[],bingSites:[]},memberships:[{id:tenant,role}]}} as unknown as HandlerContext);
 it("versions templates and immutable snapshots, escapes HTML, exports PDF and refuses other tenants",async()=>{
@@ -25,4 +28,22 @@ it("versions templates and immutable snapshots, escapes HTML, exports PDF and re
  expect(studioList(ctx({},"other")).reports).toEqual([]);expect(()=>studioRead(ctx({id:result.id,revision:1},"other"))).toThrow();
  expect(()=>generateStudioReport(ctx({...payload,id:result.id,previous:1}))).toThrow("DECISION_CHANGED");
  expect(()=>saveStudioTemplate(ctx({revision:0,template:{name:"SEO",language:"fr",modules:["geo"]}},"acme","tenant-user"))).toThrow();
+});
+
+it("exports exact technical audit evidence and refuses access after source deletion",async()=>{
+ const reg=new DomainVerificationRegistry();reg.close();
+ const db=new Database(path.join(dir,"registry.db"));
+ db.prepare("INSERT INTO domain_grants (hostname,tenant_id,actor_id,verified_at,expires_at,status) VALUES (?,?,?,?,?,?)").run("example.com","acme","user",new Date(Date.now()-1000).toISOString(),new Date(Date.now()+3600000).toISOString(),"verified");db.close();
+ const dep={now:Date.now,verify:()=>{},fetch:async(url:string)=>({url,status:url.endsWith("robots.txt")?404:200,ok:true,headers:{"content-type":"text/html"},body:"<html><body><main>Page</main></body></html>"})};
+ const j=createSiteAudit(ctx({start:"https://example.com/",maxPages:1,confirmed:true}),dep);await stepSiteAudit(ctx({id:j.id}),dep);
+ const t=saveStudioTemplate(ctx({revision:0,template:{name:"Technical",language:"en",modules:["technical"]}}));
+ const report=generateStudioReport(ctx({previous:0,templateId:t.id,templateRevision:t.revision,title:"Technical evidence",summary:"",actions:[],auditId:j.id,confirmed:true}));
+ const revision=studioRead(ctx({id:report.id,revision:1}));
+ expect(revision.sections[0].auditRef?.id).toBe(j.id);
+ expect(revision.sections[0].note).toContain("Coverage");
+ expect(studioHtml(revision)).toContain("Technical SEO health");
+ expect(studioMarkdown(revision)).toMatch(/\|[^\n]+\|\n\| ---/);
+ expect((await studioPdf(revision)).subarray(0,4).toString()).toBe("%PDF");
+ deleteSiteAudit(ctx({id:j.id,confirmed:true}));
+ expect(()=>studioRead(ctx({id:report.id,revision:1}))).toThrow("REPORT_SOURCE_SCOPE_CHANGED");
 });

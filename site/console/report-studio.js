@@ -2,7 +2,7 @@ import {renderAgencyShares} from "./agency-shares.js";
 import {el} from "./render.js";
 import {LANG} from "./i18n.js";
 const L=(fr,en)=>LANG==="fr"?fr:en;
-const options=[["keywords","Requêtes SEO","SEO queries"],["ranks","Positions","Rank history"],["audits","Audits techniques","Technical audits"],["geo","Préparation GEO","GEO readiness"]];
+const options=[["keywords","Requêtes SEO","SEO queries"],["ranks","Positions","Rank history"],["audits","Audits techniques","Technical audits"],["geo","Préparation GEO","GEO readiness"],["technical","Santé technique SEO","Technical SEO health"]];
 export function renderReportStudio({api,state}){
  const root=el("section","app-strip report-studio"),status=el("p","c-note"),out=el("div"),admin=state.me?.role==="tenant-admin";
  status.setAttribute("role","status");root.append(el("h3","","Report Studio"),el("p","c-note",L("Rapports versionnés à partir des preuves locales. Aucune collecte ni publication automatique.","Versioned reports from retained local evidence. No automatic collection or publication.")),status);
@@ -25,9 +25,12 @@ export function renderReportStudio({api,state}){
  const source=field(generation,L("Source SEO","SEO source"),el("select")),property=field(generation,L("Propriété","Property"),el("select"));
  for(const v of ["gsc","bing"]){const o=el("option","",v);o.value=v;source.append(o);}
  const fillProperties=()=>{property.replaceChildren();for(const v of (source.value==="gsc"?state.me?.tenant?.gscProperties:state.me?.tenant?.bingSites)||[]){const o=el("option","",v);o.value=v;property.append(o);}};source.onchange=fillProperties;fillProperties();
+ const audit=field(generation,L("Audit technique vérifié (pour le module santé technique)","Verified technical audit (for technical health module)"),el("select"));
+ const fillAudits=async()=>{const old=audit.value;const d=await api("/decision/site-audit/list",{});audit.replaceChildren();const blank=el("option","",L("Sélectionner un audit","Select an audit"));blank.value="";audit.append(blank);for(const j of d.jobs??[]){const o=el("option","",j.start+" · "+j.createdAt+" · "+j.processed+"/"+(j.processed+j.pending));o.value=j.id;audit.append(o);}if((d.jobs??[]).some(j=>j.id===old))audit.value=old;};
+ if(admin)generation.append(btn(L("Actualiser les audits","Refresh audits"),fillAudits));
  const actions=field(generation,L("Actions TSV : canal, titre, responsable, début AAAA-MM-JJ, fin, critère de recette (une par ligne)","Action TSV: channel, title, owner, start YYYY-MM-DD, end, acceptance criterion (one per line)"),el("textarea"));actions.rows=4;
  generation.append(el("p","c-note","SEO · GEO · AI · CRM · Social · Email · SMS · Analytics"));
- function payload(){const t=data.templates.find(t=>t.id===template.value);if(!t)throw Error(L("Choisissez un modèle.","Choose a template."));const rows=actions.value.split(/\r?\n/).filter(v=>v.trim()).map(line=>{const p=line.split("\t");if(p.length!==6)throw Error(L("Six colonnes TSV requises.","Six TSV columns required."));const [channel,title,owner,start,end,criterion]=p;return {channel,title,owner,start,end,criterion};});return {templateId:t.id,templateRevision:t.revision,title:title.value,summary:summary.value,source:source.value,property:property.value||undefined,actions:rows,confirmed:true};}
+ function payload(){const t=data.templates.find(t=>t.id===template.value);if(!t)throw Error(L("Choisissez un modèle.","Choose a template."));const rows=actions.value.split(/\r?\n/).filter(v=>v.trim()).map(line=>{const p=line.split("\t");if(p.length!==6)throw Error(L("Six colonnes TSV requises.","Six TSV columns required."));const [channel,title,owner,start,end,criterion]=p;return {channel,title,owner,start,end,criterion};});return {templateId:t.id,templateRevision:t.revision,title:title.value,summary:summary.value,source:source.value,property:property.value||undefined,auditId:audit.value||undefined,actions:rows,confirmed:true};}
  async function generate(append){if(!confirm(L("Créer un instantané local ?","Create a local snapshot?")))return;const r=append?data.reports.find(x=>x.id===report.value):null;if(append&&!r)throw Error(L("Choisissez un rapport.","Choose a report."));const d=await api("/decision/report-studio/generate",{...payload(),id:r?.id,previous:r?Math.max(...r.revisions.map(v=>v.revision)):0});await refresh(template.value,d.id,d.revision.revision);await read();}
  if(admin)generation.append(btn(L("Créer le rapport","Create report"),()=>generate(false)),btn(L("Nouvelle version du rapport sélectionné","New version of selected report"),()=>generate(true)));
  field(history,L("Rapport","Report"),report);field(history,L("Version","Version"),revision);
@@ -44,5 +47,5 @@ export function renderReportStudio({api,state}){
  if(admin)history.append(btn(L("Supprimer le rapport","Delete report"),async()=>{if(confirm(L("Supprimer toutes les versions ?","Delete all revisions?"))){await api("/decision/report-studio/delete",{id:ref().id,confirmed:true});selected=null;out.replaceChildren();await refresh();}}));
  if(admin)root.append(renderAgencyShares({api,getReportRef:ref}));
  if(!admin){editor.hidden=true;generation.hidden=true;}
- void refresh().catch(e=>{status.textContent=e.message;});return root;
+ void refresh().catch(e=>{status.textContent=e.message;});if(admin)void fillAudits().catch(()=>{});return root;
 }
