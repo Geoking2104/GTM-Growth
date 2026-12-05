@@ -18,17 +18,34 @@ human approval.
 | --- | --- |
 | License | Open source, **Apache-2.0**; self-hosting is free and unlimited |
 | Languages | Bilingual **FR/EN** console, public site, reports and guides |
-| Interfaces | Web console, public CLI (`gtm-growth`), MCP server with **100 documented tool contracts** |
+| Interfaces | Web console, public CLI (`gtm-growth`), MCP server with **105 documented tool contracts** |
 | Journey | One 5-stage loop: **Diagnose → Understand → Prepare → Measure → Coordinate** |
 | Public audit | Free single-page read plus the **GEO v2 42-control evidence ledger** and a five-pillar 360° report |
-| Catalogue | **35 documented functions** with outputs, prerequisites and validation status |
+| Catalogue | 22 specialist Agent Skills, 7 interactive MCP Apps, versioned reports and client sharing |
 | Evidence rule | Every figure carries its source and date; unknown stays unknown, never zero |
 | Data custody | Self-hosted on your infrastructure; no third-party analytics, no external CDN scripts |
-| Release | Package **0.23.0**, Node.js 24+, pnpm 11.25.0, CI-validated |
+| Release | Package **0.23.0**, Node.js 24+, pnpm 11.25.0; latest source increment validated in PR #152 |
 
-## Open-source expansion rule
+## Local-first Growth Intelligence
 
-New SEO and agent features must run without paid third-party APIs or mandatory proprietary SaaS. Optional authorised first-party data and local imports remain distinct from open-source tooling. See the [open-source SEO roadmap](docs/product/OPEN-SOURCE-SEO-ROADMAP.md). Existing optional partner bridges are legacy paths, not prerequisites for new workflows.
+**No paid third-party data API or mandatory proprietary SaaS is required for the new research, agent or report workflows.** Use authorised first-party evidence, local imports and local computation. Optional Google/Bing sources are not open-source software; they are optional sources of the customer's own data. Self-hosting, compute and optional provider usage may still incur costs. Existing commercial connectors remain separate, explicitly configured legacy options.
+
+| Capability | What is available in source |
+| --- | --- |
+| Growth Project Memory | Tenant-scoped objectives, audience, positioning, competitor domains and strategic pages; reviewed administrator changes |
+| Keyword Explorer | Retained Search Console/Bing query-page observations; source, scope, period and subject filters; lexical clusters and suggested page mapping |
+| Competitor & Rank Intelligence | Authorised dated SERP imports, comparable rank history by engine, market, language, device and depth; no invented market volume or live ranking |
+| Backlink Intelligence | Deduplicated host/page samples, competitive link gaps, local [Common Crawl extractor](docs/technical/COMMON-CRAWL-LINKS.md) and explicitly confirmed CRM prospect creation |
+| AI Prompt Explorer | FR/EN question hypotheses from topics and observed queries; inactive native-tracker drafts, no automatic collection |
+| [Site Audit Pro](docs/technical/SITE-AUDIT-PRO.md) | Verified HTTPS domains, persistent static crawl frontier, up to 100 pages, observed links, potential orphans and comparable before/after findings |
+| [Agent Skills Library](skills/README.md) | 22 standalone workflows, installable individually or together; five member-scoped local-research MCP tools |
+| [MCP Apps](docs/mcp/APPS.md) | Seven read-only result views, interactive filters, pagination, rank/traffic charts, original textual fallback |
+| [Report Studio](docs/product/REPORT-STUDIO.md) | Reusable FR/EN templates, four retained evidence modules, versioned snapshots, brand name/colour, proposed action schedule and HTML/PDF/Markdown exports |
+| [Agency Client Portal](docs/product/AGENCY-CLIENT-PORTAL.md) | Member-based Portfolio; opt-in, expiring and revocable read-only report links pinned to one revision |
+
+**Source status:** the increment was merged in [PR #152](https://github.com/Geoking2104/GTM-Growth/pull/152) after [all eight CI jobs passed](https://github.com/Geoking2104/GTM-Growth/actions/runs/47573545951). These are initial versions, not a claim of live production availability. Imported samples are not a complete web index; lexical clusters are not measured semantic or SERP overlap; Site Audit Pro is static and resumed explicitly. Real-host MCP Apps acceptance, additional report KPIs, richer local automation and recipient-specific authentication remain future work. External sharing is disabled unless the operator enables it.
+
+The [local-first research roadmap](docs/product/OPEN-SOURCE-SEO-ROADMAP.md) records limits, prerequisites and the remaining work.
 
 ## Why teams choose it
 
@@ -60,10 +77,10 @@ stage, output and prerequisites in the [capability register](docs/journey/CAPABI
 | Stage | What you get | Modules |
 | --- | --- | --- |
 | **1. Diagnose** | Free public page read (title, canonicals, robots directives, sitemaps, sources), GEO v2 42-control ledger, five-pillar 360° report (SEO, GEO, AI, CRM, Social), technical and performance audits, optional email-code delivery of the exact public snapshot (HTML, A4 PDF, Markdown) | Free read, GEO v1/v2, 360° report, technical audit, report access |
-| **2. Understand** | Keyword volumes, Google SERP positions and a 7×7 GBP local rank grid through the operator's DataForSEO-compatible bridge; domain backlink overview, link gap vs named competitors and disavow export; per-crawler crawl coverage from your server logs; buyer questions with confirmed product context | Market data, backlinks, AI-crawler analytics, customer journey context |
+| **2. Understand** | Project memory, observed query-page data, local lexical clusters, imported competitor ranks and backlinks, buyer-question hypotheses, and authorised crawler logs; optional separately configured legacy market data | Keyword Explorer, Domain Explorer, Backlink Intelligence, AI Prompt Explorer, customer journey |
 | **3. Prepare** | Corrective drafts and Apply Mode previews (robots/meta policy, llms.txt skeleton), answer-grounded content scoring and local AEO drafts, visual cross-channel campaign planning, social campaign preparation with product facts | Generators, Apply Mode previews, AEO writer, Campaign Studio, social |
 | **4. Measure** | GA4, Search Console and GTM views; AI-answer imports (Meteoria, Peec AI, Qwairy, Profound) and optional API collection (OpenAI, Claude, Mistral, Grok); share-of-voice and citation-gap views; matched-cohort period comparisons; commerce sync (Shopify, PrestaShop) and CRM timelines; durable scheduled collections behind an opt-in flag | Analytics, AI visibility, visibility jobs, commerce, CRM |
-| **5. Coordinate** | A unified cross-module inbox for approvals and proposals, product-grounded intent planning, one-dated-record GTM audit, member portfolio across workspaces, reports and a source-citing data assistant | Decision workflows, portfolio, reports, data agent |
+| **5. Coordinate** | Unified approvals, product-grounded intent planning, one-dated-record GTM audit, member Portfolio, versioned report templates and action schedules, optional client sharing, specialist skills and a source-citing data assistant | Decision workflows, Report Studio, Agency Client Portal, Agent Skills, data agent |
 
 Any third party can verify each claim: the
 [capability register](docs/journey/CAPABILITIES.md) separates implemented
@@ -78,9 +95,11 @@ behavior, configuration requirements, incomplete work and release evidence.
 - **Public CLI** (`gtm-growth`): audits and GEO checks from the command line,
   `gtm-growth doctor` for configuration health.
 - **MCP server**: the same engine exposed to MCP clients through
-  [100 stable tool contracts](docs/mcp/TOOLS.md) with read/write
+  [105 stable tool contracts](docs/mcp/TOOLS.md) with read/write
   classification, `confirm` gates and env flags on every write; the reference
   is generated from the tool sources, so it cannot drift.
+- **Interactive MCP Apps**: seven sandboxed read-only result views, without client-side network calls; the original textual tool response remains available. Host support must be verified.
+- **Agent Skills**: 22 independent workflows with a non-overwriting installer. The five private local-research tools require an explicitly selected OAuth member workspace.
 - **Personal agents (PAP)**: an opt-in, read-only agent facade with
   per-user, per-workspace authorisation sources, durable revocation, plus a
   propose-only operations surface behind `PAP_OPERATIONS_ENABLED` (off by
@@ -123,6 +142,15 @@ for HTTP development configure access first and use
 `HOST=127.0.0.1 pnpm run start:http`. See
 [technical setup](docs/technical/README.md#local-setup) and the
 [integration map](docs/technical/INTEGRATION-MAP.md).
+
+### Install specialist Agent Skills
+
+```bash
+bash scripts/install-specialist-skills.sh codex all
+bash scripts/install-specialist-skills.sh claude keyword-research
+```
+
+See the [skill catalogue](skills/README.md) for all 22 workflows, prerequisites and outputs. The installer skips existing skills. Use the console where a workflow requires an administrator's confirmation.
 
 ## Deployment and optional services
 
@@ -172,20 +200,16 @@ The [capability register](docs/journey/CAPABILITIES.md) is the single source
 of truth for what is implemented, what ships behind a flag and what is not
 built. In short:
 
-- **Implemented and CI-validated**: everything listed above, including the
-  pre-approved action catalog with its governed ledger and bilingual console
-  panel, the answer-grounded AEO writer, partner market data with metered
-  costs, backlink intelligence, AI-crawler analytics, the trust documentation
-  pack and the billing usage ledger.
+- **Implemented in source and CI-validated**: the local-first research and reporting increment above, alongside the existing governed action catalog, AEO writer, AI-crawler analytics, trust documentation and billing usage ledger. Provider-dependent features still require configured access.
 - **Ships off by default** (fail-closed, operator-activated): partner bridge
   (`MARKET_DATA_ENABLED`), agent operation proposals
   (`PAP_OPERATIONS_ENABLED`), durable scheduled collections
   (`VISIBILITY_JOBS_ENABLED`, requires PostgreSQL and Redis), scheduled report
-  follow-ups (`REPORT_FOLLOW_UPS_ENABLED`), Apply Mode writes, cloud billing
+  follow-ups (`REPORT_FOLLOW_UPS_ENABLED`), external report sharing (`AGENCY_SHARE_ENABLED`), Apply Mode writes, cloud billing
   (Solo and Agency plans; no live Mollie merchant connection is claimed).
 - **Not yet implemented / outside the code**: live deployment of the public
   GEO v2 renderer service, production Apply Mode writers deployment, named
-  vendor CRM adapters, autonomous outreach.
+  vendor CRM adapters, autonomous outreach, autonomous multipage crawl workers, externally embedded live client dashboards and recipient-specific SSO.
 
 Never infer a live capability from source availability: check the
 [dated release evidence](docs/journey/CAPABILITIES.md#release-evidence) before

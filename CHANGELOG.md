@@ -4,6 +4,14 @@
 
 ### Added
 
+- Local-first SEO intelligence: shared project memory, retained query/page evidence, lexical clusters, dated competitor rank imports and comparable rank history.
+- Backlink sample analysis, bounded local Common Crawl host-graph extraction and confirmed CRM prospect creation.
+- FR/EN AI prompt hypotheses and inactive tracker drafts; persistent verified-host static Site Audit Pro with observed internal links, orphan candidates and matched-sample comparisons.
+- 22 specialist Agent Skills, safe installer, five OAuth member-scoped MCP tools and seven read-only MCP Apps with textual fallback.
+- Versioned Report Studio with four evidence modules, text/colour branding, proposed action schedules and local HTML/PDF/Markdown exports.
+- Agency Client Portal with exact-revision, expiring/revocable report links, disabled by default. No recipient-specific identity claim or live cross-origin embedding.
+- PR #152 passed all eight CI jobs; source validation is not a production deployment receipt. No new paid API or mandatory proprietary dependency introduced.
+
 - On-entry bilingual GTM coach, goal-based next actions, illustrated customer
   journey and distinct colours for the five console areas.
 - Contextual explanations for cards, fields, charts, columns and actions, showing

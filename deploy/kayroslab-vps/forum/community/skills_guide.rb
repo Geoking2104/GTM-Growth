@@ -1,6 +1,6 @@
 # GTM Growth's bilingual Knowledge Base article. A single topic keeps replies together.
 module CommunitySkillsGuide
-  KEY = "gtm_growth_openseo_skills_guide"
+  KEY = "gtm_growth_native_skills_guide"
   EN_TITLE = "12 workflows for SEO and AI visibility in GTM Growth"
   FR_TITLE = "12 méthodes pour le SEO et la visibilité IA dans GTM Growth"
 
@@ -13,8 +13,17 @@ module CommunitySkillsGuide
       topic = marker.topic
       raise "Managed skills topic is unavailable or moved" unless topic && topic.category_id == category.id && topic.visible?
     else
-      post = PostCreator.create!(actor, title: EN_TITLE, category: category.id, tags: %w[seo geo ai-visibility], raw: en)
-      topic = post.topic
+      # Adopt the original system-authored guide by its stable title in the
+      # managed category, preserving topic ID and replies. Never adopt user posts.
+      candidates = Topic.where(category_id: category.id, title: EN_TITLE, user_id: actor.id).limit(2).to_a
+      raise "Multiple matching managed skills topics" if candidates.size > 1
+      topic = candidates.first
+      if topic
+        raise "Managed skills topic is unavailable" unless topic.visible? && topic.first_post&.user_id == actor.id
+      else
+        post = PostCreator.create!(actor, title: EN_TITLE, category: category.id, tags: %w[seo geo ai-visibility], raw: en)
+        topic = post.topic
+      end
       topic.custom_fields[KEY] = "1"
       topic.save_custom_fields
     end
