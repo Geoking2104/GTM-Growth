@@ -1,5 +1,7 @@
 Une boutique souhaite obtenir davantage de rendez-vous. Faut-il améliorer la page de réservation, corriger sa fiche Google ou examiner les réponses des assistants IA ? Partez de la décision à prendre. Choisissez une méthode ci-dessous et conservez les éléments qui permettront d’évaluer le résultat.
 
+**Utiliser GTM Growth avec un assistant.** Si votre équipe a connecté le serveur MCP `gtm-growth` et la propriété Search Console correspondante, essayez cette demande dans Claude Code ou Codex. « Pour notre page française de prise de rendez-vous, relève les cinq requêtes ayant généré le plus d’impressions sur les 28 derniers jours. Donne les clics et les impressions, puis propose une requête à examiner. » Utilisez cet export daté à l’étape 4. [Compétence GTM Growth](https://github.com/Geoking2104/GTM-Growth/tree/main/skills/gtm-growth) · [Connecter vos données](https://github.com/Geoking2104/GTM-Growth/blob/main/skills/gtm-growth/references/setup.md)
+
 ## Définir le périmètre
 
 1. **Rédiger la fiche projet.** Notez le domaine, la clientèle visée, le marché, la langue, un objectif de conversion et la page concernée. « Obtenir plus de rendez-vous d’essayage dans notre boutique parisienne grâce à la page de réservation en français » précise à la fois le résultat attendu et l’endroit où le mesurer.

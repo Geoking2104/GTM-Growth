@@ -1,5 +1,7 @@
 If a store wants more appointment requests, should it fix its booking page, update its Google listing, or check what AI assistants say about it? Start with the decision you need to make. Pick one workflow below and keep the evidence that will tell you whether your change helped.
 
+**Using GTM Growth with an agent.** If your team has connected the `gtm-growth` MCP server and the relevant Search Console property, try this request in Claude Code or Codex: “For our French appointment page, list the five queries with the most impressions over the last 28 days. Include clicks and impressions, then suggest one query worth investigating.” Use the dated export in workflow 4. [GTM Growth agent skill](https://github.com/Geoking2104/GTM-Growth/tree/main/skills/gtm-growth) · [Connect your data](https://github.com/Geoking2104/GTM-Growth/blob/main/skills/gtm-growth/references/setup.md)
+
 ## Set the scope
 
 1. **Write the project brief.** Record the domain, target audience, market, language, one conversion goal and the page where it happens. “More fittings booked at our Paris store through the French appointment page” gives the team a page and an outcome to measure.
