@@ -38,11 +38,13 @@ export async function renderOfflineSnapshot(
   envelope: SnapshotEnvelope,
   browser: Browser,
   timeoutMs = DEFAULT_RENDER_TIMEOUT_MS,
+  viewport?: {width:number;height:number},
 ): Promise<RenderEvidence> {
   await verifySnapshotEnvelope(envelope);
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 15_000) {
     throw new Error("Render timeout outside allowed bounds");
   }
+  if(viewport&&(!Number.isSafeInteger(viewport.width)||!Number.isSafeInteger(viewport.height)||viewport.width<320||viewport.width>1920||viewport.height<480||viewport.height>1080))throw Error("Viewport outside allowed bounds");
   const entry = envelope.snapshot.resources[0];
   const source = entry.response;
   const base: RenderEvidence = {
@@ -62,6 +64,7 @@ export async function renderOfflineSnapshot(
     serviceWorkers: "block",
     acceptDownloads: false,
     bypassCSP: false,
+    ...(viewport?{viewport,isMobile:viewport.width<600,hasTouch:viewport.width<600}:{}),
   });
   try {
     await context.route("**/*", async (route) => {

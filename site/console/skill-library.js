@@ -280,7 +280,10 @@ export const SKILL_LIBRARY=[
   },
 {"id":"accessibility-audit","fr":"Audit accessibilité","en":"Accessibility audit","category":"SEO","tools":["free_seo.technical_rules","free_seo.technical_findings"],"outFr":"Constats statiques et vérification navigateur","outEn":"Static accessibility findings and manual browser verification"},
 {"id":"website-security-audit","fr":"Audit sécurité web","en":"Website security audit","category":"SEO","tools":["free_seo.technical_rules","free_seo.technical_findings"],"outFr":"Constats passifs sur en-têtes et ressources","outEn":"Passive header and resource findings"},
-{"id":"seo-release-regression","fr":"Recette SEO avant/après","en":"SEO release regression","category":"SEO","tools":["free_seo.technical_rules","free_seo.technical_gate"],"outFr":"Décision de recette sur échantillons comparables","outEn":"Comparable sample release decision"}
+{"id":"seo-release-regression","fr":"Recette SEO avant/après","en":"SEO release regression","category":"SEO","tools":["free_seo.technical_rules","free_seo.technical_gate"],"outFr":"Décision de recette sur échantillons comparables","outEn":"Comparable sample release decision"},
+{"id":"international-seo","fr":"Référencement international","en":"International SEO","category":"SEO","tools":["free_seo.technical_rules","free_seo.technical_findings","free_seo.site_audits"],"outFr":"Constats hreflang observés","outEn":"Observed hreflang graph findings"},
+{"id":"mobile-first-audit","fr":"Audit mobile-first","en":"Mobile-first audit","category":"SEO","tools":["free_seo.technical_findings"],"outFr":"Comparaison mobile/ordinateur hors ligne","outEn":"Offline mobile/desktop comparison"},
+{"id":"javascript-seo-audit","fr":"Audit SEO JavaScript","en":"JavaScript SEO audit","category":"SEO","tools":["free_seo.technical_findings","geo_audit"],"outFr":"Comparaison HTML/DOM hors ligne","outEn":"Offline raw/rendered comparison"}
 ];
 export function renderSkillLibrary(){
  const fr=LANG==="fr",root=el("section","free-skill-library"),search=el("input"),results=el("div");search.type="search";search.placeholder=fr?"Rechercher une compétence":"Find a skill";search.setAttribute("aria-label",search.placeholder);

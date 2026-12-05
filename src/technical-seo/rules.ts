@@ -1,7 +1,7 @@
 import {HtmlDoc,type HtmlNode} from "../geo/html.js";
 
 /** Independent technical SEO catalogue. No points enter the approved GEO grid. */
-export const TECHNICAL_RULE_VERSION="technical-static-1";
+export const TECHNICAL_RULE_VERSION="technical-static-2";
 export type Verdict="pass"|"fail"|"unknown"|"not-applicable";
 export type RuleCategory="core"|"accessibility"|"security"|"html"|"images"|"international"|"rendering"|"performance";
 type Input={url:string;html:string;headers:Record<string,string>;doc:HtmlDoc;nodes:HtmlNode[]};
@@ -57,6 +57,12 @@ const rules:Rule[]=[
  rule("html.charset","html","warning","Character encoding declared","Encodage déclaré","Declare UTF-8 in the response or early document head.","Déclarer UTF-8 dans la réponse ou l'en-tête du document.",i=>test(/charset\s*=/i.test(header(i,"content-type"))||i.doc.all("meta").some(n=>!!attr(n,"charset").trim()))),
  rule("images.dimensions","images","warning","Image dimension attributes","Dimensions des images","Declare intrinsic dimensions or reserve space in CSS; verify layout.","Déclarer les dimensions ou réserver l'espace CSS puis vérifier le rendu.",i=>count(i.doc.all("img"),n=>!(/^[1-9]\d*$/.test(attr(n,"width"))&&/^[1-9]\d*$/.test(attr(n,"height"))))),
  rule("international.hreflang.format","international","warning","Valid declared hreflang targets","Cibles hreflang déclarées valides","Use valid language tags and absolute HTTP(S) alternate URLs.","Utiliser des langues valides et des URL alternatives HTTP(S) absolues.",i=>count(i.doc.all("link").filter(n=>rel(n,"alternate")&&present(n,"hreflang")),n=>{try{const u=new URL(attr(n,"href"));return !(attr(n,"hreflang").toLowerCase()==="x-default"||validLanguage(attr(n,"hreflang")))||!/^https?:$/.test(u.protocol)||!!u.username||!!u.password;}catch{return true;}})),
+ rule("international.hreflang.conflicts","international","warning","Conflicting same-language targets","Cibles contradictoires pour une langue","Review one intended target per language.","Vérifier une cible par langue.",unknown),
+ rule("international.hreflang.self","international","warning","Self-reference declared","Auto-référence déclarée","Include the current page in its alternate set.","Inclure la page dans ses variantes.",unknown),
+ rule("international.hreflang.reciprocity","international","warning","Observed reciprocal alternate links","Liens alternatifs réciproques observés","Add reciprocal links on observed variants.","Ajouter les liens réciproques sur les variantes observées.",unknown),
+ rule("international.hreflang.target-indexability","international","warning","No noindex on observed alternates","Absence de noindex sur les variantes observées","Review intended indexability of alternate pages.","Vérifier l’indexation souhaitée des variantes.",unknown),
+ rule("international.hreflang.target-canonical","international","warning","Observed alternate targets self-canonical","Variantes observées auto-canoniques","Review canonical declarations on alternate pages.","Vérifier les déclarations canonical des variantes.",unknown),
+ rule("international.hreflang.target-language","international","warning","Observed primary-language agreement","Cohérence de la langue principale observée","Check the actual page language; review region and script separately.","Vérifier la langue de page ; contrôler région et écriture séparément.",unknown),
  rule("rendering.mobile-parity","rendering","warning","Desktop/mobile parity","Parité ordinateur/mobile","Compare two isolated renders with recorded viewports.","Comparer deux rendus isolés avec leurs dimensions.",unknown),
  rule("rendering.dom-parity","rendering","warning","Raw/rendered DOM parity","Parité HTML/DOM rendu","Compare title, canonical, content and links in an isolated render.","Comparer titre, canonical, contenu et liens après rendu isolé.",unknown),
  rule("performance.local-cwv","performance","warning","Local browser performance","Performance navigateur locale","Run a local browser measurement; distinguish lab metrics from field data.","Mesurer localement et distinguer laboratoire et données terrain.",unknown)
