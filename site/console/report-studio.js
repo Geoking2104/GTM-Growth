@@ -1,3 +1,4 @@
+import {renderAgencyShares} from "./agency-shares.js";
 import {el} from "./render.js";
 import {LANG} from "./i18n.js";
 const L=(fr,en)=>LANG==="fr"?fr:en;
@@ -41,6 +42,7 @@ export function renderReportStudio({api,state}){
  history.append(btn(L("Lire la version","Read revision"),read));
  for(const format of ["html","md","pdf"])history.append(btn(format.toUpperCase(),async()=>{const args={...ref(),format};const d=await api("/decision/report-studio/export",args,format==="pdf"?{binary:true}:{});const blob=format==="pdf"?d:new Blob([d.content],{type:format==="html"?"text/html":"text/markdown"});const url=URL.createObjectURL(blob),a=el("a");a.href=url;a.download="gtm-growth-report-v"+args.revision+"."+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}));
  if(admin)history.append(btn(L("Supprimer le rapport","Delete report"),async()=>{if(confirm(L("Supprimer toutes les versions ?","Delete all revisions?"))){await api("/decision/report-studio/delete",{id:ref().id,confirmed:true});selected=null;out.replaceChildren();await refresh();}}));
+ if(admin)root.append(renderAgencyShares({api,getReportRef:ref}));
  if(!admin){editor.hidden=true;generation.hidden=true;}
  void refresh().catch(e=>{status.textContent=e.message;});return root;
 }

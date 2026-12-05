@@ -8,6 +8,9 @@ import {siteAuditList} from "../console/site-audit-pro.js";
 import {parseBrand,type WhiteLabelBrand} from "../report-access/brand.js";
 import type {ConsoleRoute,HandlerContext} from "../console/util.js";
 import {renderStudio} from "./studio-export.js";
+import type {Tenant} from "../tenants/store.js";
+import {DomainVerificationRegistry} from "../geo/rendering/domain-registry.js";
+import {authorizeVerifiedAuditTarget} from "../geo/rendering/verified-domain.js";
 
 const modules=z.enum(["keywords","ranks","audits","geo"]);
 const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{const d=new Date(v);return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v;});
@@ -20,7 +23,8 @@ export type StudioRevision={revision:number;createdAt:string;template:StudioTemp
 export type StudioReport={id:string;revisions:StudioRevision[]};
 const id=z.string().uuid();
 const reportRef=z.object({id,revision:z.number().int().positive()}).strict();
-const scope=(ctx:HandlerContext)=>{const {tenant}=decisionPrincipal(ctx);return fingerprint([tenant.domains.slice().sort(),tenant.gscProperties.slice().sort(),(tenant.bingSites??[]).slice().sort()]);};
+const tenantScope=(tenant:Tenant)=>fingerprint([tenant.domains.slice().sort(),tenant.gscProperties.slice().sort(),(tenant.bingSites??[]).slice().sort()]);
+const scope=(ctx:HandlerContext)=>tenantScope(decisionPrincipal(ctx).tenant);
 const val=(x:unknown)=>x===null||x===undefined?"—":String(x);
 const section=(module:StudioSection["module"],scope:string,columns:string[],rows:string[][],note:string):StudioSection=>({module,scope,status:rows.length?"available":"unavailable",columns,rows:rows.slice(0,100),totalRows:rows.length,note});
 const copy=(v:unknown)=>String(v??"").slice(0,2000);
@@ -77,20 +81,31 @@ export function studioList(ctx:HandlerContext){
  const {tenant,admin}=decisionPrincipal(ctx),s=readDecision(tenant.id),fp=scope(ctx);
  return {editable:admin,templates:s.studioTemplates??[],reports:(s.studioReports??[]).map(r=>({id:r.id,revisions:r.revisions.filter(v=>v.scopeFingerprint===fp).map(v=>({revision:v.revision,title:v.title,createdAt:v.createdAt,language:v.template.language}))})).filter(r=>r.revisions.length)};
 }
-export function studioRead(ctx:HandlerContext){
- const {tenant}=decisionPrincipal(ctx),i=reportRef.parse(ctx.body);
- const r=readDecision(tenant.id).studioReports?.find(r=>r.id===i.id)?.revisions.find(v=>v.revision===i.revision);
- if(!r||r.scopeFingerprint!==scope(ctx))throw Error("REPORT_NOT_FOUND");
- // Audit grants may have been revoked; do not serve historical verified-domain details unless still authorised.
- if(r.sections.some(s=>s.module==="audits"&&s.rows.length)){
-  const allowed=new Set(siteAuditList({...ctx,body:{}}).map(a=>a.start));
-  if(r.sections.some(s=>s.module==="audits"&&s.rows.some(row=>!allowed.has(row[0]))))throw Error("REPORT_SOURCE_SCOPE_CHANGED");
+/** Internal read boundary: caller must already establish member or exact share authority. */
+export function readStudioForTenant(tenant:Tenant,reportId:string,revision:number){
+ if(tenant.status!=="active")throw Error("REPORT_NOT_FOUND");
+ const s=readDecision(tenant.id),r=s.studioReports?.find(v=>v.id===reportId)?.revisions.find(v=>v.revision===revision);
+ if(!r||r.scopeFingerprint!==tenantScope(tenant))throw Error("REPORT_NOT_FOUND");
+ // Recheck the live grant and the retained crawl source, even for an immutable share.
+ const auditUrls=r.sections.filter(v=>v.module==="audits").flatMap(v=>v.rows.map(row=>row[0]));
+ if(auditUrls.length){
+  const registry=new DomainVerificationRegistry();
+  try{for(const url of new Set(auditUrls)){
+    if(!s.siteAuditJobs?.some(j=>j.start===url))throw Error("REPORT_SOURCE_SCOPE_CHANGED");
+    const grant=registry.activeGrant(tenant.id,new URL(url).hostname);
+    if(!grant)throw Error("REPORT_SOURCE_SCOPE_CHANGED");
+    authorizeVerifiedAuditTarget(url,grant);
+  }}finally{registry.close();}
  }
  return r;
 }
+export function studioRead(ctx:HandlerContext){
+ const {tenant}=decisionPrincipal(ctx),i=reportRef.parse(ctx.body);
+ return readStudioForTenant(tenant,i.id,i.revision);
+}
 export function deleteStudioReport(ctx:HandlerContext){
  const {tenant,actor}=decisionPrincipal(ctx,true),i=z.object({id,confirmed:z.literal(true)}).strict().parse(ctx.body);
- return changeDecision(tenant.id,s=>{s.studioReports=(s.studioReports??[]).filter(r=>r.id!==i.id);logDecision(s,actor,"studio-report-deleted",i.id);return {ok:true};});
+ return changeDecision(tenant.id,s=>{s.studioReports=(s.studioReports??[]).filter(r=>r.id!==i.id);s.agencyShares=(s.agencyShares??[]).filter(v=>v.reportId!==i.id);logDecision(s,actor,"studio-report-deleted",i.id);return {ok:true};});
 }
 export const studioRoutes:ConsoleRoute[]=[
  {path:"/decision/report-studio/list",needsUrl:false,handler:async ctx=>studioList(ctx)},
