@@ -56,7 +56,7 @@ jobs:
   host-health:
     needs: public-probes
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
     environment: production
     steps:
       - name: Authenticate with pinned SSH and read host health
@@ -78,7 +78,7 @@ jobs:
           printf '%s\n' "$VPS_DEPLOY_KEY" >"$tmp/key"
           chmod 600 "$tmp/key"
           echo "Stage 3: authenticated SSH and read-only checks"
-          timeout 120s ssh -T -p 22 -i "$tmp/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$tmp/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$VPS_DEPLOY_USER@51.210.9.71" 'bash -s' <<'REMOTE'
+          timeout 180s ssh -T -p 22 -i "$tmp/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$tmp/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$VPS_DEPLOY_USER@51.210.9.71" 'bash -s' <<'REMOTE'
           set +e
           echo "Authenticated remote shell reached"
           date -u
@@ -103,6 +103,25 @@ jobs:
           echo "=== Docker health (no environment inspection) ==="
           timeout 15s docker ps --format '{{.Names}} | {{.Status}}'
           timeout 15s docker info --format 'Docker root: {{.DockerRootDir}}; containers: {{.Containers}}; images: {{.Images}}'
+          echo "=== Container memory and CPU (one bounded snapshot) ==="
+          timeout 20s docker stats --no-stream --format '{{.Name}} | CPU {{.CPUPerc}} | RAM {{.MemUsage}} | {{.MemPerc}} | PIDs {{.PIDs}}'
+          echo "=== Container restart and OOM state ==="
+          timeout 10s docker ps -aq | xargs -r docker inspect --format '{{.Name}} | restarts={{.RestartCount}} | oom={{.State.OOMKilled}} | state={{.State.Status}} | memory_limit_bytes={{.HostConfig.Memory}}'
+          echo "=== Largest host processes by resident memory (no command arguments) ==="
+          ps -eo comm,rss --sort=-rss | head -21
+          echo "=== Local HTTP and TLS checks ==="
+          curl -sS --connect-timeout 4 --max-time 8 -o /dev/null -w 'Local GTM readiness HTTP %{http_code}; total %{time_total}s\n' http://127.0.0.1:4300/api/health/readiness || true
+          for host in gtm.kayroslab.com forum.gtmgrowth.kayroslab.com www.opendpe.net; do
+            echo "Local nginx TLS: $host"
+            curl -sS --connect-timeout 4 --max-time 8 --resolve "$host:443:127.0.0.1" -o /dev/null -w 'HTTP %{http_code}; TLS %{ssl_verify_result}; total %{time_total}s\n' "https://$host/" || true
+          done
+          echo "=== Kernel memory kills, last 48h (process name and RSS only) ==="
+          if events=$(timeout 10s journalctl -k --since '48 hours ago' --no-pager -q -o cat 2>/dev/null); then
+            printf '%s\n' "$events" | sed -nE 's/.*Killed process [0-9]+ \(([^)]{1,32})\).*anon-rss:([0-9]+)kB.*/process=\1 anon_rss_kb=\2/p' | tail -25
+            printf '%s\n' "$events" | grep -Ec 'Killed process [0-9]+ ' || true
+          else echo "Kernel journal unavailable"; fi
+          echo "=== Aggregate TCP statistics ==="
+          ss -s
           echo "=== GTM checkout ==="
           git -c safe.directory=/opt/gtm-growth -C /opt/gtm-growth rev-parse HEAD
           git -c safe.directory=/opt/gtm-growth -C /opt/gtm-growth diff --quiet && git -c safe.directory=/opt/gtm-growth -C /opt/gtm-growth diff --cached --quiet && echo "Tracked files clean" || echo "Tracked changes or inaccessible checkout"
