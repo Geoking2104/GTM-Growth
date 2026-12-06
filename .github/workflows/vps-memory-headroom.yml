@@ -1,0 +1,90 @@
+name: VPS memory headroom - temporary swap
+on:
+  push:
+    branches: [ops/vps-infra-diagnostics]
+    paths: ['.github/workflows/vps-memory-headroom.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gtm-vps-memory-headroom
+  cancel-in-progress: false
+jobs:
+  temporary-swap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: production
+    steps:
+      - name: Validate host identity and activate bounded temporary swap
+        env:
+          VPS_DEPLOY_USER: ${{ secrets.VPS_SSH_USER }}
+          VPS_DEPLOY_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          chmod 700 "$tmp"
+          echo "Checking pinned SSH identity"
+          timeout 25s ssh-keyscan -T 10 -p 22 -t ed25519 51.210.9.71 >"$tmp/known_hosts" 2>/dev/null
+          [[ -s "$tmp/known_hosts" ]] || { echo "::error::Empty host key"; exit 1; }
+          presented="$(ssh-keygen -lf "$tmp/known_hosts" -E sha256 | awk '{print $2}' | sort -u)"
+          [[ "$presented" == 'SHA256:iWJ+4asSlFAKA9UllEF2ZjYneUzm9OeRfZaUqQf9Ruc' ]] || { echo "::error::SSH fingerprint mismatch"; exit 1; }
+          [[ -n "$VPS_DEPLOY_USER" && -n "$VPS_DEPLOY_KEY" ]]
+          printf '%s\n' "$VPS_DEPLOY_KEY" >"$tmp/key"
+          chmod 600 "$tmp/key"
+          timeout 240s ssh -T -p 22 -i "$tmp/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$tmp/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$VPS_DEPLOY_USER@51.210.9.71" 'if [ "$(id -u)" -eq 0 ]; then exec bash -s; else exec sudo -n bash -s; fi' <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          exec 9>/run/lock/gtm-memory-headroom.lock
+          flock -n 9 || { echo "Another memory intervention is active"; exit 1; }
+          file=/swapfile-gtm-headroom
+          echo "=== Before ==="
+          date -u
+          free -h
+          df -h /
+          swapon --show=NAME,SIZE,USED
+          swap_kb="$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo)"
+          available_kb="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)"
+          if [[ "$swap_kb" -gt 0 ]]; then
+            echo "Swap already configured; no additional swap will be created."
+            exit 0
+          fi
+          if [[ "$available_kb" -ge 2097152 ]]; then
+            echo "At least 2 GiB RAM available; intervention deferred."
+            exit 0
+          fi
+          disk_kb="$(df -Pk / | awk 'END {print $4}')"
+          [[ "$disk_kb" -ge 12582912 ]] || { echo "Refusing: at least 12 GiB free disk required before 4 GiB swap allocation."; exit 1; }
+          fs="$(findmnt -n -o FSTYPE --target /)"
+          case "$fs" in ext4|xfs) ;; *) echo "Refusing unreviewed filesystem: $fs"; exit 1;; esac
+          [[ ! -e "$file" && ! -L "$file" ]] || { echo "Refusing to overwrite an existing swapfile"; exit 1; }
+          created=0
+          cleanup() {
+            if [[ "$created" == 1 ]] && ! awk -v file="$file" '$1==file {found=1} END {exit !found}' /proc/swaps; then
+              rm -f -- "$file"
+            fi
+          }
+          trap cleanup EXIT
+          (set -o noclobber; : >"$file")
+          created=1
+          chmod 600 "$file"
+          fallocate -l 4G "$file"
+          [[ "$(stat -c '%a:%u:%s' "$file")" == '600:0:4294967296' ]]
+          mkswap "$file" >/dev/null
+          swapon "$file"
+          awk -v file="$file" '$1==file {found=1} END {exit !found}' /proc/swaps
+          echo "=== After ==="
+          free -h
+          df -h /
+          swapon --show=NAME,SIZE,USED
+          for unit in ssh nginx docker; do systemctl is-active "$unit"; done
+          curl -fsS --connect-timeout 4 --max-time 10 -o /dev/null -w 'Local GTM readiness HTTP %{http_code}\n' http://127.0.0.1:4300/api/health/readiness
+          echo "Temporary swap enabled; no fstab, sysctl, container or reboot changes."
+          REMOTE
+      - name: Verify public endpoints after intervention
+        run: |
+          set -euo pipefail
+          for url in https://gtm.kayroslab.com/ https://gtm.kayroslab.com/api/health/readiness https://forum.gtmgrowth.kayroslab.com/ https://www.opendpe.net/; do
+            echo "$url"
+            curl -fsS --retry 2 --connect-timeout 8 --max-time 15 -o /dev/null -w 'HTTP %{http_code}; total %{time_total}s\n' "$url"
+          done
