@@ -1,0 +1,114 @@
+name: VPS infrastructure read-only diagnostics
+on:
+  push:
+    branches: [ops/vps-infra-diagnostics]
+    paths: ['.github/workflows/vps-infra-diagnostics.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gtm-vps-infra-diagnostics
+  cancel-in-progress: false
+jobs:
+  public-probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test DNS TCP TLS and HTTP independently
+        run: |
+          python3 - <<'PY'
+          import socket, time
+          host="51.210.9.71"
+          for port in (22,80,443):
+              t=time.monotonic()
+              try:
+                  with socket.create_connection((host,port),timeout=7) as s:
+                      print(f"TCP {port}: connected in {time.monotonic()-t:.2f}s",flush=True)
+                      if port==22:
+                          s.settimeout(5)
+                          try: print("SSH protocol banner present:",s.recv(256).startswith(b"SSH-"),flush=True)
+                          except Exception as e: print("SSH banner:",type(e).__name__,flush=True)
+              except Exception as e: print(f"TCP {port}: {type(e).__name__} ({e})",flush=True)
+          for host in ("gtm.kayroslab.com","forum.gtmgrowth.kayroslab.com","www.opendpe.net"):
+              try: print(host, sorted({x[4][0] for x in socket.getaddrinfo(host,443,type=socket.SOCK_STREAM)}),flush=True)
+              except Exception as e: print(host,type(e).__name__,flush=True)
+          PY
+          for url in https://gtm.kayroslab.com/ https://gtm.kayroslab.com/api/health/readiness https://forum.gtmgrowth.kayroslab.com/ https://www.opendpe.net/; do
+            echo "HTTPS $url"
+            curl --silent --show-error --connect-timeout 8 --max-time 15 --output /dev/null --write-out 'HTTP %{http_code}; TLS %{ssl_verify_result}; connect %{time_connect}s; total %{time_total}s\n' "$url" || echo "curl exit=$?"
+          done
+      - name: Check pinned SSH host key without credentials
+        run: |
+          set -euo pipefail
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          if ! timeout 25s ssh-keyscan -T 10 -p 22 -t ed25519 51.210.9.71 >"$key" 2>/dev/null; then
+            echo "::warning::SSH host-key scan returned failure"
+            exit 0
+          fi
+          if [[ ! -s "$key" ]]; then echo "::warning::No host key received"; exit 0; fi
+          presented="$(ssh-keygen -lf "$key" -E sha256 | awk '{print $2}' | sort -u)"
+          if [[ "$presented" == 'SHA256:iWJ+4asSlFAKA9UllEF2ZjYneUzm9OeRfZaUqQf9Ruc' ]]; then
+            echo "Pinned ED25519 fingerprint matches"
+          else
+            echo "::warning::SSH fingerprint mismatch; never bypass host verification"
+          fi
+  host-health:
+    needs: public-probes
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment: production
+    steps:
+      - name: Authenticate with pinned SSH and read host health
+        env:
+          VPS_DEPLOY_USER: ${{ secrets.VPS_SSH_USER }}
+          VPS_DEPLOY_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          chmod 700 "$tmp"
+          echo "Stage 1: scan host key"
+          timeout 25s ssh-keyscan -T 10 -p 22 -t ed25519 51.210.9.71 >"$tmp/known_hosts" 2>/dev/null || { echo "::error::SSH keyscan failed"; exit 1; }
+          [[ -s "$tmp/known_hosts" ]] || { echo "::error::Empty SSH host key"; exit 1; }
+          presented="$(ssh-keygen -lf "$tmp/known_hosts" -E sha256 | awk '{print $2}' | sort -u)"
+          [[ "$presented" == 'SHA256:iWJ+4asSlFAKA9UllEF2ZjYneUzm9OeRfZaUqQf9Ruc' ]] || { echo "::error::SSH fingerprint mismatch"; exit 1; }
+          echo "Stage 2: pinned fingerprint matches"
+          [[ -n "$VPS_DEPLOY_USER" && -n "$VPS_DEPLOY_KEY" ]] || { echo "::error::Deployment credentials unavailable"; exit 1; }
+          printf '%s\n' "$VPS_DEPLOY_KEY" >"$tmp/key"
+          chmod 600 "$tmp/key"
+          echo "Stage 3: authenticated SSH and read-only checks"
+          timeout 120s ssh -T -p 22 -i "$tmp/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$tmp/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$VPS_DEPLOY_USER@51.210.9.71" 'bash -s' <<'REMOTE'
+          set +e
+          echo "Authenticated remote shell reached"
+          date -u
+          uname -srmo
+          uptime
+          echo "=== Memory and swap ==="
+          free -h
+          swapon --show=NAME,SIZE,USED
+          echo "=== Disk and inode capacity ==="
+          df -h / /opt /var/lib/docker
+          df -i / /opt /var/lib/docker
+          echo "=== System pressure ==="
+          for f in /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io; do
+            if [ -r "$f" ]; then echo "$f"; cat "$f"; fi
+          done
+          echo "=== Service state ==="
+          for unit in ssh sshd nginx docker containerd; do
+            printf '%s: ' "$unit"; timeout 5s systemctl is-active "$unit"
+          done
+          echo "=== Local listener ports ==="
+          ss -ltn | awk 'NR==1 || $4 ~ /:(22|80|443)$/'
+          echo "=== Docker health (no environment inspection) ==="
+          timeout 15s docker ps --format '{{.Names}} | {{.Status}}'
+          timeout 15s docker info --format 'Docker root: {{.DockerRootDir}}; containers: {{.Containers}}; images: {{.Images}}'
+          echo "=== GTM checkout ==="
+          git -c safe.directory=/opt/gtm-growth -C /opt/gtm-growth rev-parse HEAD
+          git -c safe.directory=/opt/gtm-growth -C /opt/gtm-growth diff --quiet && git -c safe.directory=/opt/gtm-growth -C /opt/gtm-growth diff --cached --quiet && echo "Tracked files clean" || echo "Tracked changes or inaccessible checkout"
+          echo "=== Kernel OOM records in last 24h (count only) ==="
+          if events=$(timeout 10s journalctl -k --since '24 hours ago' --no-pager -q 2>/dev/null); then
+            printf '%s\n' "$events" | grep -Eic 'out of memory|oom-kill|killed process' || true
+          else echo "Kernel journal unavailable"; fi
+          echo "=== Diagnostics finished; no services changed ==="
+          REMOTE
