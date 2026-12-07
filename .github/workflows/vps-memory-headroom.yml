@@ -81,10 +81,29 @@ jobs:
           curl -fsS --connect-timeout 4 --max-time 10 -o /dev/null -w 'Local GTM readiness HTTP %{http_code}\n' http://127.0.0.1:4300/api/health/readiness
           echo "=== Cache-only cleanup ==="
           before="$(df -B1 --output=avail /var/lib/docker | tail -1 | tr -d ' ')"
-          help="$(docker builder prune --help)"
-          grep -q -- '--keep-storage' <<<"$help"
-          grep -q -- '--filter' <<<"$help"
-          timeout 300s docker builder prune --force --filter 'until=168h' --keep-storage 4GB
+          # Docker CLI may expose legacy keep-storage or newer Buildx reserved-space.
+          # Never widen the cleanup to images/volumes or remove the retention filter.
+          docker version --format 'Docker client {{.Client.Version}} / server {{.Server.Version}}'
+          cache_status=0
+          if help="$(docker builder prune --help 2>&1)"; then
+            if ! grep -q -- '--filter' <<<"$help"; then
+              echo "::error::Builder age filter unavailable; skipping cleanup"
+              cache_status=1
+            elif grep -q -- '--keep-storage' <<<"$help"; then
+              echo "Using legacy builder prune with age and retention"
+              timeout 300s docker builder prune --force --filter 'until=168h' --keep-storage 4GB || cache_status=$?
+            elif grep -q -- '--reserved-space' <<<"$help"; then
+              echo "Using newer builder prune with age and reserved space"
+              timeout 300s docker builder prune --force --filter 'until=168h' --reserved-space 4GB || cache_status=$?
+            else
+              echo "::error::No supported builder retention option; skipping cleanup"
+              cache_status=1
+            fi
+          else
+            echo "::error::Docker builder help failed; skipping cleanup"
+            cache_status=1
+          fi
+          echo "Cache cleanup exit code: $cache_status"
           after="$(df -B1 --output=avail /var/lib/docker | tail -1 | tr -d ' ')"
           echo "Measured Docker filesystem free-byte delta: $((after-before))"
           docker system df
@@ -123,7 +142,8 @@ jobs:
           for unit in ssh nginx docker; do systemctl is-active "$unit"; done
           docker ps --format '{{.Names}} | {{.Status}}'
           curl -fsS --connect-timeout 4 --max-time 10 -o /dev/null -w 'Local GTM readiness HTTP %{http_code}\n' http://127.0.0.1:4300/api/health/readiness
-          echo "No containers, image tags, data volumes, application files, or services removed or restarted."
+          echo "No explicit container, image tag, data volume or application-file removal or service restart performed."
+          if [[ "$cache_status" -ne 0 ]]; then echo "::error::Cache cleanup did not complete; swap and service checks are separate"; exit "$cache_status"; fi
           REMOTE
       - name: Verify public endpoints after intervention
         run: |
