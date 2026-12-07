@@ -1,0 +1,151 @@
+name: GTM Growth VPS scoped storage cleanup
+on:
+  push:
+    branches: [ops/vps-infra-diagnostics]
+    paths: ['.github/workflows/vps-gtm-storage-cleanup.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gtm-growth-prebuilt-production
+  cancel-in-progress: false
+jobs:
+  public-probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test DNS TCP TLS and HTTP independently
+        run: |
+          python3 - <<'PY'
+          import socket, time
+          host="51.210.9.71"
+          for port in (22,80,443):
+              t=time.monotonic()
+              try:
+                  with socket.create_connection((host,port),timeout=7) as s:
+                      print(f"TCP {port}: connected in {time.monotonic()-t:.2f}s",flush=True)
+                      if port==22:
+                          s.settimeout(5)
+                          try: print("SSH protocol banner present:",s.recv(256).startswith(b"SSH-"),flush=True)
+                          except Exception as e: print("SSH banner:",type(e).__name__,flush=True)
+              except Exception as e: print(f"TCP {port}: {type(e).__name__} ({e})",flush=True)
+          for host in ("gtm.kayroslab.com","forum.gtmgrowth.kayroslab.com","www.opendpe.net"):
+              try: print(host, sorted({x[4][0] for x in socket.getaddrinfo(host,443,type=socket.SOCK_STREAM)}),flush=True)
+              except Exception as e: print(host,type(e).__name__,flush=True)
+          PY
+          for url in https://gtm.kayroslab.com/ https://gtm.kayroslab.com/api/health/readiness https://forum.gtmgrowth.kayroslab.com/ https://www.opendpe.net/; do
+            echo "HTTPS $url"
+            curl --silent --show-error --connect-timeout 8 --max-time 15 --output /dev/null --write-out 'HTTP %{http_code}; TLS %{ssl_verify_result}; connect %{time_connect}s; total %{time_total}s\n' "$url" || echo "curl exit=$?"
+          done
+      - name: Check pinned SSH host key without credentials
+        run: |
+          set -euo pipefail
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          if ! timeout 25s ssh-keyscan -T 10 -p 22 -t ed25519 51.210.9.71 >"$key" 2>/dev/null; then
+            echo "::warning::SSH host-key scan returned failure"
+            exit 0
+          fi
+          if [[ ! -s "$key" ]]; then echo "::warning::No host key received"; exit 0; fi
+          presented="$(ssh-keygen -lf "$key" -E sha256 | awk '{print $2}' | sort -u)"
+          if [[ "$presented" == 'SHA256:iWJ+4asSlFAKA9UllEF2ZjYneUzm9OeRfZaUqQf9Ruc' ]]; then
+            echo "Pinned ED25519 fingerprint matches"
+          else
+            echo "::warning::SSH fingerprint mismatch; never bypass host verification"
+          fi
+  host-health:
+    needs: public-probes
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: production
+    steps:
+      - name: Inspect project storage and remove only eligible old GTM release images
+        env:
+          VPS_DEPLOY_USER: ${{ secrets.VPS_SSH_USER }}
+          VPS_DEPLOY_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          chmod 700 "$tmp"
+          echo "Stage 1: scan host key"
+          timeout 25s ssh-keyscan -T 10 -p 22 -t ed25519 51.210.9.71 >"$tmp/known_hosts" 2>/dev/null || { echo "::error::SSH keyscan failed"; exit 1; }
+          [[ -s "$tmp/known_hosts" ]] || { echo "::error::Empty SSH host key"; exit 1; }
+          presented="$(ssh-keygen -lf "$tmp/known_hosts" -E sha256 | awk '{print $2}' | sort -u)"
+          [[ "$presented" == 'SHA256:iWJ+4asSlFAKA9UllEF2ZjYneUzm9OeRfZaUqQf9Ruc' ]] || { echo "::error::SSH fingerprint mismatch"; exit 1; }
+          echo "Stage 2: pinned fingerprint matches"
+          [[ -n "$VPS_DEPLOY_USER" && -n "$VPS_DEPLOY_KEY" ]] || { echo "::error::Deployment credentials unavailable"; exit 1; }
+          printf '%s\n' "$VPS_DEPLOY_KEY" >"$tmp/key"
+          chmod 600 "$tmp/key"
+          echo "Stage 3: authenticated SSH and scoped cleanup"
+          timeout 480s ssh -T -p 22 -i "$tmp/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$tmp/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$VPS_DEPLOY_USER@51.210.9.71" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /opt/gtm-growth
+          echo "=== Capacity before ==="
+          df -h / /opt /var/lib/docker
+          df -i /
+          free -h
+          swapon --show=NAME,SIZE,USED
+          gitx() { git -c safe.directory=/opt/gtm-growth "$@"; }
+          installed="$(gitx rev-parse HEAD)"
+          echo "Installed revision: $installed"
+          echo "=== Git object storage ==="
+          gitx count-objects -vH
+          printf 'Tracked paths: '; gitx ls-files | wc -l
+          printf 'Untracked nonignored paths: '; gitx ls-files --others --exclude-standard | wc -l
+          if ! gitx diff --quiet || ! gitx diff --cached --quiet; then
+            echo "Tracked changes present: inspection only, no cleanup"
+            exit 1
+          fi
+          echo "=== Source and generated directory sizes (no contents) ==="
+          for path in .git site src assets docs skills deploy node_modules dist build .cache .pnpm-store .worker-build .wrangler coverage qa-brand qa-landing qa-scenarios qa-data-agent; do
+            if [[ -d "$path" && ! -L "$path" ]]; then timeout 18s nice -n 15 du -xsh -- "$path" || echo "Size unavailable: $path"; fi
+          done
+          echo "=== Docker storage totals (inspection only) ==="
+          timeout 30s docker system df || true
+          echo "=== Old GTM release images ==="
+          export INSTALLED_REVISION="$installed"
+          export PROTECTED_RELEASE="68c625207c0bee0a8431fe55407c7df161529771"
+          python3 - <<'PY'
+          import datetime as dt, json, os, re, subprocess
+          def docker(*args):
+              return subprocess.check_output(["docker",*args],text=True,timeout=25).strip()
+          def container_images():
+              ids=docker("ps","-aq").split()
+              return set(docker("inspect","--format","{{.Image}}",*ids).split()) if ids else set()
+          pattern=re.compile(r"gtm-growth-release:([0-9a-f]{40})$")
+          rows=[]
+          for tag in docker("image","ls","--format","{{.Repository}}:{{.Tag}}","gtm-growth-release").splitlines():
+              m=pattern.fullmatch(tag)
+              if not m: continue
+              raw=docker("image","inspect","--format",'{{.Id}}|{{.Created}}|{{.Size}}|{{index .Config.Labels "org.opencontainers.image.revision"}}|{{json .RepoTags}}|{{json .RepoDigests}}',tag)
+              ident,created,size,label,tags,digests=raw.split("|",5)
+              if label!=m.group(1): print("Retain unverified tag:",tag);continue
+              date=dt.datetime.fromisoformat(created.replace("Z","+00:00"))
+              rows.append((date,tag,m.group(1),ident,int(size),json.loads(tags) or [],json.loads(digests) or []))
+          rows.sort(reverse=True)
+          used=container_images()
+          keep=set()
+          for row in rows:
+              keep.add(row[3])
+              if len(keep)==2: break
+          protected={os.environ["INSTALLED_REVISION"],os.environ["PROTECTED_RELEASE"]}
+          now=dt.datetime.now(dt.timezone.utc)
+          removed=0
+          for created,tag,sha,ident,size,tags,digests in rows:
+              print(f"Image {tag}: {size} bytes")
+              if sha in protected or ident in used or ident in keep or now-created<dt.timedelta(days=7) or set(tags)!={tag} or digests:
+                  print("Keep: active, protected, recent, rollback or shared");continue
+              if ident in container_images() or docker("image","inspect","--format","{{.Id}}",tag)!=ident:
+                  print("Keep: changed or referenced");continue
+              result=subprocess.run(["docker","image","rm",tag],text=True,capture_output=True,timeout=30)
+              if result.returncode==0:
+                  removed+=1;print("Removed obsolete unused GTM image:",tag)
+              else: print("Kept image: Docker refused non-forced removal")
+          print("Removed image tags:",removed)
+          PY
+          echo "=== Capacity after ==="
+          df -h / /opt /var/lib/docker
+          timeout 30s docker system df || true
+          echo "No volumes, shared cache, source files, dependencies, backups or other projects removed."
+          REMOTE
