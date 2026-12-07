@@ -7,6 +7,7 @@ services:
       - .env.local
     environment:
       NODE_ENV: production
+      NODE_OPTIONS: ${GTM_NODE_OPTIONS:---max-old-space-size=512}
       TRANSPORT: http
       HOST: 0.0.0.0
       PORT: 3000
@@ -66,6 +67,8 @@ services:
         condition: service_healthy
       audit-redis:
         condition: service_healthy
+    # Pilot memory ceiling; validate peak PDF, MCP and audit workload before release.
+    mem_limit: ${GTM_APP_MEMORY_LIMIT:-768m}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
@@ -127,6 +130,7 @@ services:
     environment:
       NODE_ENV: production
       AUDIT_JOBS_ENABLED: "true"
+      AUDIT_WORKER_CONCURRENCY: ${AUDIT_WORKER_CONCURRENCY:-1}
       AUDIT_DATABASE_URL: postgres://gtm_audits:${AUDIT_DB_PASSWORD:?Audit database password required}@audit-db:5432/gtm_audits
       AUDIT_REDIS_URL: redis://audit-redis:6379
       AUDIT_JOBS_SECRET: ${AUDIT_JOBS_SECRET:?Audit signing secret required}
@@ -175,6 +179,8 @@ services:
     depends_on:
       keycloak-db:
         condition: service_healthy
+    # Keycloak chooses its JVM heap with container memory awareness; do not lower blindly.
+    mem_limit: ${GTM_KEYCLOAK_MEMORY_LIMIT:-2g}
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]

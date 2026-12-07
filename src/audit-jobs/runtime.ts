@@ -8,9 +8,16 @@ import { AuditStore, AUDIT_ATTEMPTS } from "./store.js";
 import { auditAttempts, auditCompleted, auditDuration, auditWait } from "./metrics.js";
 
 const QUEUE = "public-audits";
+/** Restrict this pilot to at most two concurrent public audits per worker. */
+export function auditWorkerConcurrency(value = process.env.AUDIT_WORKER_CONCURRENCY): number {
+  if (value === undefined || value === "") return 2;
+  if (value === "1" || value === "2") return Number(value);
+  throw new Error("AUDIT_WORKER_CONCURRENCY must be 1 or 2");
+}
 export async function startAuditRuntime(options: { worker?: boolean; reader?: typeof runFreeRead } = {}) {
   if (process.env.AUDIT_JOBS_ENABLED !== "true") return null;
   if (!process.env.AUDIT_DATABASE_URL || !process.env.AUDIT_REDIS_URL) throw new Error("Audit database and dedicated queue Redis must be configured");
+  const concurrency = options.worker ? auditWorkerConcurrency() : 1;
   const pool = new Pool({ connectionString: process.env.AUDIT_DATABASE_URL, max: options.worker ? 3 : 5, connectionTimeoutMillis: 5000, statement_timeout: 10_000 });
   pool.on("error", () => logger.info("[audit] database connection interrupted"));
   const store = new AuditStore(pool, process.env.AUDIT_JOBS_SECRET || "");
@@ -54,7 +61,7 @@ export async function startAuditRuntime(options: { worker?: boolean; reader?: ty
       auditAttempts.inc({ status: "failed" }); auditDuration.observe({ status: "failed" }, (Date.now() - started) / 1000);
       throw new Error("audit_unavailable");
     }
-  }, { connection: redis, concurrency: 2, limiter: { max: 20, duration: 60_000 }, maxStalledCount: 2 }) : null;
+  }, { connection: redis, concurrency, limiter: { max: 20, duration: 60_000 }, maxStalledCount: 2 }) : null;
   worker?.on("error", () => logger.info("[audit] worker connection interrupted"));
   worker?.on("failed", () => logger.info("[audit] read failed; bounded retry policy applies"));
   const timer = setInterval(() => void dispatch(), 5000); timer.unref();
