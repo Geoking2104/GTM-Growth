@@ -1,0 +1,119 @@
+name: VPS remove stale dangling Docker build cache
+on:
+  push:
+    branches: [ops/vps-infra-diagnostics]
+    paths: ['.github/workflows/vps-build-cache-cleanup.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gtm-growth-prebuilt-production
+  cancel-in-progress: false
+jobs:
+  public-probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test DNS TCP TLS and HTTP independently
+        run: |
+          python3 - <<'PY'
+          import socket, time
+          host="51.210.9.71"
+          for port in (22,80,443):
+              t=time.monotonic()
+              try:
+                  with socket.create_connection((host,port),timeout=7) as s:
+                      print(f"TCP {port}: connected in {time.monotonic()-t:.2f}s",flush=True)
+                      if port==22:
+                          s.settimeout(5)
+                          try: print("SSH protocol banner present:",s.recv(256).startswith(b"SSH-"),flush=True)
+                          except Exception as e: print("SSH banner:",type(e).__name__,flush=True)
+              except Exception as e: print(f"TCP {port}: {type(e).__name__} ({e})",flush=True)
+          for host in ("gtm.kayroslab.com","forum.gtmgrowth.kayroslab.com","www.opendpe.net"):
+              try: print(host, sorted({x[4][0] for x in socket.getaddrinfo(host,443,type=socket.SOCK_STREAM)}),flush=True)
+              except Exception as e: print(host,type(e).__name__,flush=True)
+          PY
+          for url in https://gtm.kayroslab.com/ https://gtm.kayroslab.com/api/health/readiness https://forum.gtmgrowth.kayroslab.com/ https://www.opendpe.net/; do
+            echo "HTTPS $url"
+            curl --silent --show-error --connect-timeout 8 --max-time 15 --output /dev/null --write-out 'HTTP %{http_code}; TLS %{ssl_verify_result}; connect %{time_connect}s; total %{time_total}s\n' "$url" || echo "curl exit=$?"
+          done
+      - name: Check pinned SSH host key without credentials
+        run: |
+          set -euo pipefail
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          if ! timeout 25s ssh-keyscan -T 10 -p 22 -t ed25519 51.210.9.71 >"$key" 2>/dev/null; then
+            echo "::warning::SSH host-key scan returned failure"
+            exit 0
+          fi
+          if [[ ! -s "$key" ]]; then echo "::warning::No host key received"; exit 0; fi
+          presented="$(ssh-keygen -lf "$key" -E sha256 | awk '{print $2}' | sort -u)"
+          if [[ "$presented" == 'SHA256:iWJ+4asSlFAKA9UllEF2ZjYneUzm9OeRfZaUqQf9Ruc' ]]; then
+            echo "Pinned ED25519 fingerprint matches"
+          else
+            echo "::warning::SSH fingerprint mismatch; never bypass host verification"
+          fi
+  host-health:
+    needs: public-probes
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: production
+    steps:
+      - name: Remove stale dangling build cache with retention
+        env:
+          VPS_DEPLOY_USER: ${{ secrets.VPS_SSH_USER }}
+          VPS_DEPLOY_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          chmod 700 "$tmp"
+          echo "Stage 1: scan host key"
+          timeout 25s ssh-keyscan -T 10 -p 22 -t ed25519 51.210.9.71 >"$tmp/known_hosts" 2>/dev/null || { echo "::error::SSH keyscan failed"; exit 1; }
+          [[ -s "$tmp/known_hosts" ]] || { echo "::error::Empty SSH host key"; exit 1; }
+          presented="$(ssh-keygen -lf "$tmp/known_hosts" -E sha256 | awk '{print $2}' | sort -u)"
+          [[ "$presented" == 'SHA256:iWJ+4asSlFAKA9UllEF2ZjYneUzm9OeRfZaUqQf9Ruc' ]] || { echo "::error::SSH fingerprint mismatch"; exit 1; }
+          echo "Stage 2: pinned fingerprint matches"
+          [[ -n "$VPS_DEPLOY_USER" && -n "$VPS_DEPLOY_KEY" ]] || { echo "::error::Deployment credentials unavailable"; exit 1; }
+          printf '%s\n' "$VPS_DEPLOY_KEY" >"$tmp/key"
+          chmod 600 "$tmp/key"
+          echo "Stage 3: authenticated SSH and cache-only cleanup"
+          timeout 480s ssh -T -p 22 -i "$tmp/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$tmp/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$VPS_DEPLOY_USER@51.210.9.71" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          echo "=== Before scoped build-cache cleanup ==="
+          date -u
+          docker info --format 'Docker storage: {{.DockerRootDir}}'
+          df -h / /var/lib/docker
+          before="$(df -B1 --output=avail /var/lib/docker | tail -1 | tr -d ' ')"
+          free -h
+          docker system df
+          echo "=== Active services before ==="
+          docker ps --format '{{.Names}} | {{.Status}}'
+          echo "=== Read-only count of untracked GTM files by top-level directory ==="
+          cd /opt/gtm-growth
+          git -c safe.directory=/opt/gtm-growth ls-files --others --exclude-standard -z | python3 -c 'import sys,collections; paths=sys.stdin.buffer.read().split(b"\0"); allowed={b"site",b"deploy",b"docs",b"scripts",b"src",b"assets",b"tests",b"skills"}; counts=collections.Counter((p.split(b"/",1)[0].decode() if b"/" in p and p.split(b"/",1)[0] in allowed else "other or root (names withheld)") for p in paths if p); print(dict(counts))'
+          echo "=== Check supported cache-only operation ==="
+          help="$(docker builder prune --help)"
+          grep -q -- '--keep-storage' <<<"$help" || { echo "Unsupported builder retention option; refusing cleanup"; exit 1; }
+          grep -q -- '--filter' <<<"$help" || { echo "Unsupported builder age filter; refusing cleanup"; exit 1; }
+          echo "Removing only dangling builder cache older than 168 hours, with 4 GB retention target."
+          docker builder prune --force --filter 'until=168h' --keep-storage 4GB
+          echo "=== After scoped build-cache cleanup ==="
+          docker system df
+          df -h / /var/lib/docker
+          after="$(df -B1 --output=avail /var/lib/docker | tail -1 | tr -d ' ')"
+          echo "Measured filesystem free-byte delta: $((after-before))"
+          free -h
+          echo "=== Active services after ==="
+          docker ps --format '{{.Names}} | {{.Status}}'
+          for unit in ssh nginx docker; do systemctl is-active "$unit"; done
+          curl -fsS --connect-timeout 4 --max-time 10 -o /dev/null -w 'Local GTM readiness HTTP %{http_code}\n' http://127.0.0.1:4300/api/health/readiness
+          echo "No images, containers, volumes, source files, backups, or application configurations were removed."
+          REMOTE
+      - name: Verify public services after cache cleanup
+        if: always()
+        run: |
+          for url in https://gtm.kayroslab.com/ https://gtm.kayroslab.com/api/health/readiness https://forum.gtmgrowth.kayroslab.com/ https://www.opendpe.net/; do
+            echo "$url"
+            curl -fsS --connect-timeout 8 --max-time 15 -o /dev/null -w 'HTTP %{http_code}; total %{time_total}s\n' "$url" || echo "Endpoint unavailable"
+          done
