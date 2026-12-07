@@ -1,4 +1,4 @@
-name: VPS memory headroom - temporary swap
+name: VPS guarded memory and storage stabilization
 on:
   push:
     branches: [ops/vps-infra-diagnostics]
@@ -7,15 +7,15 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: gtm-vps-memory-headroom
+  group: gtm-growth-prebuilt-production
   cancel-in-progress: false
 jobs:
   temporary-swap:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 18
     environment: production
     steps:
-      - name: Validate host identity and activate bounded temporary swap
+      - name: Guarded swap, old build cache and memory attribution
         env:
           VPS_DEPLOY_USER: ${{ secrets.VPS_SSH_USER }}
           VPS_DEPLOY_KEY: ${{ secrets.VPS_SSH_KEY }}
@@ -25,61 +25,105 @@ jobs:
           trap 'rm -rf "$tmp"' EXIT
           chmod 700 "$tmp"
           echo "Checking pinned SSH identity"
-          timeout 25s ssh-keyscan -T 10 -p 22 -t ed25519 51.210.9.71 >"$tmp/known_hosts" 2>/dev/null
+          for attempt in 1 2 3 4; do
+            echo "SSH identity probe $attempt/4"
+            if timeout 20s ssh-keyscan -T 10 -p 22 -t ed25519 51.210.9.71 >"$tmp/known_hosts" 2>/dev/null && [[ -s "$tmp/known_hosts" ]]; then break; fi
+            sleep 8
+          done
           [[ -s "$tmp/known_hosts" ]] || { echo "::error::Empty host key"; exit 1; }
           presented="$(ssh-keygen -lf "$tmp/known_hosts" -E sha256 | awk '{print $2}' | sort -u)"
           [[ "$presented" == 'SHA256:iWJ+4asSlFAKA9UllEF2ZjYneUzm9OeRfZaUqQf9Ruc' ]] || { echo "::error::SSH fingerprint mismatch"; exit 1; }
           [[ -n "$VPS_DEPLOY_USER" && -n "$VPS_DEPLOY_KEY" ]]
           printf '%s\n' "$VPS_DEPLOY_KEY" >"$tmp/key"
           chmod 600 "$tmp/key"
-          timeout 240s ssh -T -p 22 -i "$tmp/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$tmp/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$VPS_DEPLOY_USER@51.210.9.71" 'if [ "$(id -u)" -eq 0 ]; then exec bash -s; else exec sudo -n bash -s; fi' <<'REMOTE'
+          timeout 720s ssh -T -p 22 -i "$tmp/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$tmp/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$VPS_DEPLOY_USER@51.210.9.71" 'if [ "$(id -u)" -eq 0 ]; then exec bash -s; else exec sudo -n bash -s; fi' <<'REMOTE'
           set -euo pipefail
           umask 077
           exec 9>/run/lock/gtm-memory-headroom.lock
           flock -n 9 || { echo "Another memory intervention is active"; exit 1; }
           file=/swapfile-gtm-headroom
-          echo "=== Before ==="
+          echo "=== Before intervention ==="
           date -u
           free -h
-          df -h /
+          df -h / /var/lib/docker
           swapon --show=NAME,SIZE,USED
           swap_kb="$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo)"
           available_kb="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)"
-          if [[ "$swap_kb" -gt 0 ]]; then
-            echo "Swap already configured; no additional swap will be created."
-            exit 0
+          if [[ "$swap_kb" -eq 0 && "$available_kb" -lt 2097152 ]]; then
+            disk_kb="$(df -Pk / | awk 'END {print $4}')"
+            [[ "$disk_kb" -ge 12582912 ]] || { echo "At least 12 GiB free required to allocate 4 GiB swap; refusing"; exit 1; }
+            fs="$(findmnt -n -o FSTYPE --target /)"
+            case "$fs" in ext4|xfs) ;; *) echo "Refusing unreviewed filesystem: $fs"; exit 1;; esac
+            [[ ! -e "$file" && ! -L "$file" ]] || { echo "Existing inactive swap file requires review; never overwrite"; exit 1; }
+            created=0
+            cleanup() {
+              if [[ "$created" == 1 ]] && ! awk -v file="$file" '$1==file {found=1} END {exit !found}' /proc/swaps; then
+                rm -f -- "$file"
+              fi
+            }
+            trap cleanup EXIT
+            (set -o noclobber; : >"$file")
+            created=1
+            chmod 600 "$file"
+            fallocate -l 4G "$file"
+            [[ "$(stat -c '%a:%u:%s' "$file")" == '600:0:4294967296' ]]
+            mkswap "$file" >/dev/null
+            swapon "$file"
+            awk -v file="$file" '$1==file {found=1} END {exit !found}' /proc/swaps
+            echo "Temporary swap activated; no fstab or sysctl changes"
+          else
+            echo "Swap already present or sufficient RAM; no swap file created."
           fi
-          if [[ "$available_kb" -ge 2097152 ]]; then
-            echo "At least 2 GiB RAM available; intervention deferred."
-            exit 0
-          fi
-          disk_kb="$(df -Pk / | awk 'END {print $4}')"
-          [[ "$disk_kb" -ge 12582912 ]] || { echo "Refusing: at least 12 GiB free disk required before 4 GiB swap allocation."; exit 1; }
-          fs="$(findmnt -n -o FSTYPE --target /)"
-          case "$fs" in ext4|xfs) ;; *) echo "Refusing unreviewed filesystem: $fs"; exit 1;; esac
-          [[ ! -e "$file" && ! -L "$file" ]] || { echo "Refusing to overwrite an existing swapfile"; exit 1; }
-          created=0
-          cleanup() {
-            if [[ "$created" == 1 ]] && ! awk -v file="$file" '$1==file {found=1} END {exit !found}' /proc/swaps; then
-              rm -f -- "$file"
-            fi
-          }
-          trap cleanup EXIT
-          (set -o noclobber; : >"$file")
-          created=1
-          chmod 600 "$file"
-          fallocate -l 4G "$file"
-          [[ "$(stat -c '%a:%u:%s' "$file")" == '600:0:4294967296' ]]
-          mkswap "$file" >/dev/null
-          swapon "$file"
-          awk -v file="$file" '$1==file {found=1} END {exit !found}' /proc/swaps
-          echo "=== After ==="
+          echo "=== Memory after swap stage ==="
           free -h
-          df -h /
           swapon --show=NAME,SIZE,USED
           for unit in ssh nginx docker; do systemctl is-active "$unit"; done
           curl -fsS --connect-timeout 4 --max-time 10 -o /dev/null -w 'Local GTM readiness HTTP %{http_code}\n' http://127.0.0.1:4300/api/health/readiness
-          echo "Temporary swap enabled; no fstab, sysctl, container or reboot changes."
+          echo "=== Cache-only cleanup ==="
+          before="$(df -B1 --output=avail /var/lib/docker | tail -1 | tr -d ' ')"
+          help="$(docker builder prune --help)"
+          grep -q -- '--keep-storage' <<<"$help"
+          grep -q -- '--filter' <<<"$help"
+          timeout 300s docker builder prune --force --filter 'until=168h' --keep-storage 4GB
+          after="$(df -B1 --output=avail /var/lib/docker | tail -1 | tr -d ' ')"
+          echo "Measured Docker filesystem free-byte delta: $((after-before))"
+          docker system df
+          echo "=== Container memory (one bounded snapshot) ==="
+          timeout 20s docker stats --no-stream --format '{{.Name}} | RAM {{.MemUsage}} | CPU {{.CPUPerc}} | PIDs {{.PIDs}}'
+          echo "=== Largest host processes: command names and cgroup only; no arguments or secrets ==="
+          ps -eo pid=,ppid=,comm=,rss= --sort=-rss | head -25
+          python3 - <<'PY'
+          import collections,os,re
+          # Aggregate proportional resident memory by service, counting shared pages proportionally.
+          totals=collections.defaultdict(int)
+          for p in os.listdir("/proc"):
+              if not p.isdigit(): continue
+              try:
+                  cg=open("/proc/"+p+"/cgroup").read()
+                  m=re.search(r"(?:docker-|/docker/)([0-9a-f]{12,64})",cg)
+                  if m: group="docker:"+m.group(1)[:12]
+                  else:
+                      units=re.findall(r"([a-zA-Z0-9_.@-]+\.service)",cg)
+                      group=units[-1] if units else "other host processes"
+                  with open("/proc/"+p+"/smaps_rollup") as f:
+                      for line in f:
+                          if line.startswith("Pss:"):
+                              totals[group]+=int(line.split()[1]);break
+              except (OSError,ValueError): pass
+          for group,kib in sorted(totals.items(),key=lambda x:-x[1])[:30]:
+              print(f"{group}: {kib//1024} MiB PSS")
+          PY
+          echo "=== Known TimesFM container ownership (selected Compose labels only) ==="
+          if docker container inspect deploy-timesfm-1 >/dev/null 2>&1; then
+            docker inspect --format 'project={{index .Config.Labels "com.docker.compose.project"}} service={{index .Config.Labels "com.docker.compose.service"}} directory={{index .Config.Labels "com.docker.compose.project.working_dir"}} memory={{.HostConfig.Memory}}' deploy-timesfm-1
+          fi
+          echo "=== Final health ==="
+          free -h
+          df -h / /var/lib/docker
+          for unit in ssh nginx docker; do systemctl is-active "$unit"; done
+          docker ps --format '{{.Names}} | {{.Status}}'
+          curl -fsS --connect-timeout 4 --max-time 10 -o /dev/null -w 'Local GTM readiness HTTP %{http_code}\n' http://127.0.0.1:4300/api/health/readiness
+          echo "No containers, image tags, data volumes, application files, or services removed or restarted."
           REMOTE
       - name: Verify public endpoints after intervention
         run: |
