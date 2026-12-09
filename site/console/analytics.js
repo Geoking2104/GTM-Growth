@@ -2,6 +2,7 @@
  * Même vocabulaire visuel que la vue d'ensemble (kpi-row, app-chart, app-table). */
 import { el, table } from "./render.js";
 import { renderDataGuide } from "./data-guidance.js";
+import { renderConnectorGuide } from "./connector-guide.js";
 import { LANG } from "./i18n.js";
 import { metricIcon } from "./visuals.js";
 
@@ -232,6 +233,9 @@ export function renderStatus(d, state) {
   out.push(el("h4", "c-pad", L("Propriétés GA4 visibles", "Visible GA4 properties")), table(d.ga4?.properties ?? [], [["account", L("Compte", "Account")], ["name", L("Propriété", "Property")], ["propertyId", "ID"]]));
   if (d.bing?.sites) out.push(el("h4", "c-pad", L("Sites Bing", "Bing sites")), table(d.bing.sites, [["url", "Site"], [(r) => yes(r.verified), L("Validé", "Verified")]]));
   for (const k of ["gsc", "ga4", "bing"]) if (d[k]?.error) out.push(el("p", "c-error c-pad", `${k.toUpperCase()} : ${d[k].error}`));
+  // U01.04: progressive connector onboarding — reason, permissions, prerequisites,
+  // local/import fallback and direct CTA for every module, proven state only.
+  out.push(renderConnectorGuide(d, state));
   return out;
 }
 
