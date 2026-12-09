@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,24 +6,29 @@ import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { billingConfigFromEnv, type BillingConfig } from "../src/billing/config.js";
-import { CloudAccess } from "../src/billing/access.js";
+import { CloudAccess, subscriptionAccess } from "../src/billing/access.js";
 import { mountConsoleApi } from "../src/console/api.js";
 import { mountBillingApi } from "../src/billing/api.js";
 import { MollieHttpGateway, type MollieGateway, type MolliePayment, type MollieSubscription, type MollieMandate } from "../src/billing/mollie.js";
 import { BillingService } from "../src/billing/service.js";
 import { BillingStore, plusCalendarMonth } from "../src/billing/store.js";
+import { deferredConsumerDates, parisCalendarDate, plusParisCalendarMonth } from "../src/billing/consumer-calendar.js";
 import type { TenantContext } from "../src/tenants/context.js";
 import { TenantStore } from "../src/tenants/store.js";
 
 const dirs: string[] = [];
 const stores: BillingStore[] = [];
 afterEach(() => {
+  vi.useRealTimers();
   for (const store of stores.splice(0)) store.close();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 const directory = () => { const dir = mkdtempSync(join(tmpdir(), "gtm-billing-")); dirs.push(dir); return dir; };
 const conf = (extra: Partial<BillingConfig> = {}): BillingConfig => ({
+  seller: null, audience: null, legalApproved: false, termsText: { en: "Test terms EN", fr: "Conditions de test FR" },
+  withdrawalUrls: { en: "", fr: "" }, receiptDeliveryApproved: false, mail: null,
+  consumerCalendarApproved: false, consumerNonWorkingDates: [],
   cloudTenants: ["acme", "globex"], limits: { version: "test-v1", solo: { monthlyOperations: 10, maxDomains: 1 }, agency: { monthlyOperations: 100, maxDomains: 5 } }, termsUrls: { en: "", fr: "" },
   mode: "test", checkoutEnabled: true, apiKey: "test_distinct_gtm_key", profileId: "pfl_gtm123",
   publicOrigin: "https://gtm.kayroslab.com", webhookUrl: "https://gtm.kayroslab.com/api/billing/mollie/webhook",
@@ -38,7 +43,9 @@ const ctx = (id = "acme", role: "tenant-user" | "tenant-admin" = "tenant-admin")
   role, platformAdmin: false, memberships: [{ id, role }],
 });
 const user = { sub: "u1", email: "owner@acme.fr", email_verified: true };
-const consent = (planKey: "solo" | "agency" = "solo") => ({ planKey, termsVersion: "pilot-v1", acceptedRecurring: true, amountCents: planKey === "solo" ? 3900 : 14900, limitsVersion: "test-v1" });
+const consent = (planKey: "solo" | "agency" = "solo") => ({ planKey, termsVersion: "pilot-v1", acceptedTerms: true, acceptedRecurring: true,
+  amountCents: planKey === "solo" ? 3900 : 14900, currency: "EUR", priceIncludesTax: null, limitsVersion: "test-v1",
+  customerType: "business", immediateServiceRequested: true, locale: "fr" });
 
 /** Fully in-memory Mollie test double. Never makes an external request or charges a card. */
 class FakeMollie implements MollieGateway {
@@ -376,6 +383,318 @@ describe("Cloud subscriptions / Mollie (no live charges)", () => {
     const meterRow = store.usage(account.id).find((u) => u.metric === "partner-data-usd-micros");
     expect(meterRow?.quantity).toBe(12000 + 3000 + 3500);
     expect(meterRow?.period).toBe(new Date().toISOString().slice(0, 7));
+  });
+});
+
+describe("billing contractual evidence and lifecycle regressions", () => {
+  it("keeps live entry blocked until the seller, terms, receipt delivery and consumer calendar are qualified", () => {
+    const env: NodeJS.ProcessEnv = {
+      BILLING_MODE: "live", BILLING_CHECKOUT_ENABLED: "true", MOLLIE_GTM_API_KEY: "live_fake_only", MOLLIE_GTM_PROFILE_ID: "pfl_testFixture",
+      BILLING_LIVE_APPROVED: "true", BILLING_PRICES_APPROVED: "true", BILLING_PRICE_INCLUDES_TAX: "true",
+      BILLING_SOLO_AMOUNT_CENTS: "3900", BILLING_AGENCY_AMOUNT_CENTS: "14900", BILLING_TERMS_VERSION: "test-v1",
+      BILLING_TERMS_URL_EN: "https://gtm.kayroslab.com/test-terms", BILLING_TERMS_URL_FR: "https://gtm.kayroslab.com/fr/test-terms",
+      BILLING_LIMITS_JSON: JSON.stringify({ version: "test-v1", solo: { monthlyOperations: 10, maxDomains: 1 }, agency: { monthlyOperations: 100, maxDomains: 5 } }),
+      BILLING_CLOUD_TENANTS: "acme", BILLING_RECONCILE_ENABLED: "true",
+    };
+    expect(() => billingConfigFromEnv(env)).toThrow(/Live billing blocked/);
+    Object.assign(env, { BILLING_SELLER_JSON: JSON.stringify({ legalName: "TEST ENTITY", registeredAddress: "Test address", registrationId: "TEST-ONLY", contactEmail: "test@example.invalid" }),
+      BILLING_AUDIENCE: "consumers_and_business", BILLING_LEGAL_APPROVED: "true", BILLING_TERMS_SNAPSHOT_JSON: JSON.stringify({ en: "Full test terms", fr: "Conditions complètes de test" }),
+      BILLING_SMTP_HOST: "smtp.example.invalid", BILLING_SMTP_PORT: "587", BILLING_SMTP_USER: "test", BILLING_SMTP_PASSWORD: "test-password",
+      BILLING_SMTP_FROM: "test@example.invalid", BILLING_RECEIPT_DELIVERY_APPROVED: "true",
+      BILLING_WITHDRAWAL_URL_EN: "https://gtm.kayroslab.com/console/#billing", BILLING_WITHDRAWAL_URL_FR: "https://gtm.kayroslab.com/console/?lang=fr#billing" });
+    expect(() => billingConfigFromEnv(env)).toThrow(/Live billing blocked/);
+    env.BILLING_CONSUMER_CALENDAR_APPROVED = "true";
+    expect(billingConfigFromEnv(env).mode).toBe("live"); // Configuration only; no API/SMTP request.
+    env.BILLING_CONSUMER_NON_WORKING_DATES_JSON = '["2026-02-31"]';
+    expect(() => billingConfigFromEnv(env)).toThrow(/non-working dates/);
+  });
+  it.each([true, false])("gates live service and subscription setup on durable confirmation (SMTP success=%s)", async success => {
+    const { config, store, mollie } = harness({ mode: "live", pricesApproved: true, priceIncludesTax: true,
+      seller: { legalName: "TEST ENTITY", registeredAddress: "Test address", registrationId: "TEST-ONLY", contactEmail: "test@example.invalid" },
+      audience: "business_only", legalApproved: true, receiptDeliveryApproved: true,
+      mail: { host: "smtp.example.invalid", port: 587, user: "test", password: "test", from: "test@example.invalid" },
+      termsUrls: { en: "https://gtm.kayroslab.com/test-terms", fr: "https://gtm.kayroslab.com/fr/test-terms" },
+    });
+    const create = mollie.createPayment.bind(mollie), createSub = mollie.createSubscription.bind(mollie);
+    mollie.createPayment = async (body, key) => { const payment = await create(body, key); payment.mode = "live"; return payment; };
+    mollie.createSubscription = async (customer, body, key) => { const sub = await createSub(customer, body, key); sub.mode = "live"; return sub; };
+    const service = new BillingService(config, store, mollie, async () => {
+      expect(service.status(ctx()).cloudAccess).toBe("read_only");
+      expect(mollie.createSubscriptionCalls).toBe(0);
+      if (!success) throw new Error("fake mailer failure");
+    });
+    await service.checkout(ctx(), user, { ...consent(), priceIncludesTax: true });
+    const payment = mollie.pay([...mollie.payments.values()][0].id);
+    await service.processPayment(payment.id);
+    expect(service.status(ctx()).cloudAccess).toBe(success ? "paid" : "read_only");
+    expect(service.status(ctx()).confirmationPending).toBe(!success);
+    expect(mollie.createSubscriptionCalls).toBe(success ? 1 : 0);
+    expect(service.status(ctx()).receipts[0].deliveryStatus).toBe(success ? "sent" : "uncertain");
+  });
+  it("confirms cancellation durably with its effective end date and reuses the receipt", async () => {
+    const { service, mollie } = harness();
+    await initial(service, mollie);
+    const end = service.status(ctx()).paidUntil!;
+    const remoteCancel = mollie.cancelSubscription.bind(mollie);
+    mollie.cancelSubscription = async () => { throw new Error("temporary provider failure"); };
+    await expect(service.cancel(ctx(), user, { confirm: "CANCEL_SUBSCRIPTION" })).rejects.toThrow("temporary provider failure");
+    expect(service.status(ctx())).toMatchObject({ cancelRequested: true, cancellationConfirmedAt: null });
+    expect(service.status(ctx()).receipts.filter(r => r.kind === "cancellation")).toHaveLength(0);
+    mollie.cancelSubscription = remoteCancel;
+    await service.cancel(ctx(), user, { confirm: "CANCEL_SUBSCRIPTION" });
+    await service.cancel(ctx(), user, { confirm: "CANCEL_SUBSCRIPTION" });
+    expect(service.status(ctx()).cancellationConfirmedAt).toBeTruthy();
+    const receipts = service.status(ctx()).receipts.filter(r => r.kind === "cancellation");
+    expect(receipts).toHaveLength(1);
+    expect(service.receipt(ctx(), receipts[0].id).content).toContain(`Date d'effet de la fin de service : ${end}`);
+    expect(mollie.cancelCalls).toBe(1);
+  });
+  it("preserves customer type and the initial service choice through plan changes", async () => {
+    const { service, mollie } = harness();
+    await service.checkout(ctx(), user, { ...consent(), customerType: "consumer", immediateServiceRequested: false });
+    const payment = mollie.pay([...mollie.payments.values()][0].id);
+    await service.processPayment(payment.id);
+    expect(service.status(ctx())).toMatchObject({ customerType: "consumer", immediateServiceRequested: false });
+    await expect(service.changePlan(ctx(), user, consent("agency"))).rejects.toMatchObject({ status: 409 });
+    await service.changePlan(ctx(), user, { ...consent("agency"), customerType: "consumer", immediateServiceRequested: false });
+    const receipt = service.status(ctx()).receipts.find(r => r.kind === "plan_change")!;
+    expect(service.receipt(ctx(), receipt.id).content).toContain("149.00 EUR");
+    expect(service.status(ctx()).pendingPlanStatus).toBe("scheduled");
+  });
+  it("requires confirmation of the displayed verified withdrawal destination and hides it from members", async () => {
+    const { service, mollie } = harness();
+    await initial(service, mollie);
+    expect(service.status(ctx(), user).withdrawalRecipientEmail).toBe(user.email);
+    expect(service.status(ctx("acme", "tenant-user"), user).withdrawalRecipientEmail).toBeNull();
+    await expect(service.withdraw(ctx(), user, { confirm: "CONFIRM_WITHDRAWAL", fullName: "Test Customer", locale: "fr", confirmationEmail: "other@example.invalid" })).rejects.toMatchObject({ status: 400 });
+    expect(service.status(ctx()).withdrawal).toBeNull();
+  });
+  it("uses the first verified server instant for contract conclusion, independently of an older paidAt", async () => {
+    const { service, store, mollie } = harness();
+    await service.checkout(ctx(), user, consent());
+    const payment = mollie.pay([...mollie.payments.values()][0].id, "paid", "2020-01-01T10:00:00.000Z");
+    const before = Date.now();
+    await service.processPayment(payment.id);
+    const concluded = service.status(ctx()).contractConcludedAt!;
+    expect(Date.parse(concluded)).toBeGreaterThanOrEqual(before);
+    expect(store.payment(payment.id)?.paid_at).toBe("2020-01-01T10:00:00.000Z");
+    await service.processPayment(payment.id);
+    expect(service.status(ctx()).contractConcludedAt).toBe(concluded);
+  });
+  it("computes French withdrawal end-of-day, holiday extensions and Paris daylight-saving transitions", () => {
+    expect(deferredConsumerDates("2026-11-29T10:00:00+01:00")).toEqual({ withdrawalDeadlineAt: "2026-12-14T22:59:59.999Z", serviceStartsAt: "2026-12-14T23:00:00.000Z" });
+    expect(deferredConsumerDates("2026-12-11T10:00:00+01:00").serviceStartsAt).toBe("2026-12-28T23:00:00.000Z");
+    // 14th day is Easter Monday, then an additional local non-working Tuesday.
+    expect(deferredConsumerDates("2026-03-23T10:00:00+01:00", ["2026-04-07"]).serviceStartsAt).toBe("2026-04-08T22:00:00.000Z");
+    expect(deferredConsumerDates("2026-03-15T23:30:00Z").serviceStartsAt).toBe("2026-03-30T22:00:00.000Z");
+    expect(plusParisCalendarMonth("2026-09-30T22:00:00Z")).toBe("2026-10-31T23:00:00.000Z");
+    expect(plusParisCalendarMonth("2026-01-30T23:00:00Z")).toBe("2026-02-27T23:00:00.000Z");
+    expect(plusParisCalendarMonth("2026-03-18T23:00:00Z")).toBe("2026-04-18T22:00:00.000Z");
+  });
+  it("schedules Mollie on the contractual Paris date after a full consumer month across DST", async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date("2026-03-04T10:00:00Z"));
+    const { service, mollie } = harness();
+    await service.checkout(ctx(), user, { ...consent(), customerType: "consumer", immediateServiceRequested: false });
+    const payment = mollie.pay([...mollie.payments.values()][0].id);
+    await service.processPayment(payment.id);
+    expect(service.status(ctx())).toMatchObject({ serviceStartsAt: "2026-03-18T23:00:00.000Z", paidUntil: "2026-04-18T22:00:00.000Z" });
+    expect([...mollie.subscriptions.values()][0].startDate).toBe("2026-04-19");
+  });
+  it("requires separate terms and renewal acceptance and the exact displayed offer before any provider object", async () => {
+    const { service, mollie, store } = harness();
+    for (const changed of [{ acceptedTerms: false }, { acceptedRecurring: false }, { currency: "USD" },
+      { priceIncludesTax: true }, { customerType: undefined }, { locale: "de" }, { immediateServiceRequested: undefined }]) {
+      await expect(service.checkout(ctx(), user, { ...consent(), ...changed })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(mollie.createPaymentCalls).toBe(0);
+    expect(store.allAccounts("test")).toHaveLength(0);
+  });
+  it("persists the accepted terms, price, tax, quotas, language and service choice with the authenticated actor", async () => {
+    const { service, store } = harness();
+    const checkout = await service.checkout(ctx(), user, consent());
+    const accepted = store.consent("checkout", checkout.attemptId)!;
+    expect(accepted).toMatchObject({ actor_sub: user.sub, actor_email: user.email });
+    expect(JSON.parse(accepted.snapshot_json)).toMatchObject({ acceptedTerms: true, acceptedRecurring: true,
+      amountCents: 3900, currency: "EUR", priceIncludesTax: null, locale: "fr", customerType: "business",
+      termsVersion: "pilot-v1", termsText: "Conditions de test FR", limitsVersion: "test-v1",
+      limits: { monthlyOperations: 10, maxDomains: 1 }, immediateServiceRequested: true });
+  });
+  it("never reuses an older checkout after its price or contractual snapshot changes", async () => {
+    const { config, service, mollie } = harness();
+    await service.checkout(ctx(), user, consent());
+    config.amounts.solo = 4100;
+    await expect(service.checkout(ctx(), user, { ...consent(), amountCents: 4100 })).rejects.toMatchObject({ status: 409 });
+    config.amounts.solo = 3900; config.termsText.fr = "Changed terms under an unchanged version";
+    await expect(service.checkout(ctx(), user, consent())).rejects.toMatchObject({ status: 409 });
+    expect(mollie.createPaymentCalls).toBe(1);
+  });
+  it("binds return-page reconciliation and downloadable receipts to the authenticated workspace", async () => {
+    const { service, mollie } = harness();
+    const checkout = await service.checkout(ctx(), user, consent());
+    await expect(service.refresh(ctx("globex"), user, { attemptId: checkout.attemptId })).rejects.toMatchObject({ status: 404 });
+    const unpaid = await service.refresh(ctx(), user, { attemptId: checkout.attemptId, status: "paid" });
+    expect(unpaid.cloudAccess).toBe("read_only");
+    mollie.pay([...mollie.payments.values()][0].id);
+    const verified = await service.refresh(ctx(), user, { attemptId: checkout.attemptId });
+    expect(verified.cloudAccess).toBe("paid");
+    expect(verified.receipts).toHaveLength(1);
+    expect(service.receipt(ctx(), verified.receipts[0].id).content).toContain("Conditions de test FR");
+    expect(() => service.receipt(ctx("globex"), verified.receipts[0].id)).toThrow(/introuvable/);
+  });
+  it("keeps an applied paid state when a concurrent provider read returns an earlier open snapshot", async () => {
+    const { service, mollie, store } = harness();
+    const { remote } = await initial(service, mollie);
+    const until = service.status(ctx()).paidUntil;
+    remote.status = "open";
+    await service.processPayment(remote.id);
+    expect(store.payment(remote.id)?.status).toBe("paid");
+    expect(store.attemptByPayment(remote.id)?.status).toBe("paid");
+    expect(service.status(ctx()).paidUntil).toBe(until);
+  });
+  it("never grants service or creates a subscription from a stale paid read following an initial refund", async () => {
+    const { service, mollie, store } = harness();
+    await service.checkout(ctx(), user, consent());
+    const remote = mollie.pay([...mollie.payments.values()][0].id);
+    remote.amountRefunded = { currency: "EUR", value: "39.00" };
+    await service.processPayment(remote.id);
+    delete remote.amountRefunded;
+    await service.processPayment(remote.id);
+    expect(store.payment(remote.id)?.status).toBe("refunded");
+    expect(service.status(ctx())).toMatchObject({ status: "review_required", cloudAccess: "read_only", paidUntil: null });
+    expect(mollie.createSubscriptionCalls).toBe(0);
+  });
+  it("does not create recurring charges if a refund arrives during mandate retrieval", async () => {
+    const { service, mollie } = harness();
+    await service.checkout(ctx(), user, consent());
+    const payment = mollie.pay([...mollie.payments.values()][0].id);
+    mollie.listMandates = async () => {
+      payment.amountRefunded = { currency: "EUR", value: "39.00" };
+      await service.processPayment(payment.id);
+      return [{ id: "mdt_valid", status: "valid" }];
+    };
+    await service.processPayment(payment.id);
+    expect(mollie.createSubscriptionCalls).toBe(0);
+    expect(service.status(ctx()).status).toBe("review_required");
+  });
+  it("reconciles historical renewal amounts after an upgrade and records the plan-change consent", async () => {
+    const { service, store, mollie } = harness();
+    await initial(service, mollie);
+    const remoteSub = [...mollie.subscriptions.values()][0];
+    const old = mollie.renewal(remoteSub);
+    mollie.pay(old.id, "paid", plusCalendarMonth(new Date().toISOString()));
+    await service.processPayment(old.id);
+    await service.changePlan(ctx(), user, consent("agency"));
+    const accepted = store.db.prepare("SELECT * FROM billing_consents WHERE action='change_plan'").all() as { snapshot_json: string }[];
+    expect(accepted).toHaveLength(1);
+    expect(JSON.parse(accepted[0].snapshot_json)).toMatchObject({ planKey: "agency", amountCents: 14900, acceptedTerms: true });
+    const renewed = mollie.renewal(remoteSub);
+    mollie.pay(renewed.id, "paid", plusCalendarMonth(plusCalendarMonth(new Date().toISOString())));
+    await service.processPayment(renewed.id);
+    const until = service.status(ctx()).paidUntil;
+    await expect(service.processPayment(old.id)).resolves.toMatchObject({ applied: false });
+    expect(service.status(ctx()).paidUntil).toBe(until);
+    expect((await service.reconcile()).errors).toBe(0);
+  });
+  it("defers consumer service for 14 days without shortening the first paid month", async () => {
+    const { service, store, mollie } = harness();
+    await service.checkout(ctx(), user, { ...consent(), customerType: "consumer", immediateServiceRequested: false });
+    const paidAt = new Date().toISOString();
+    mollie.pay([...mollie.payments.values()][0].id, "paid", paidAt);
+    await service.processPayment([...mollie.payments.values()][0].id);
+    const status = service.status(ctx());
+    const starts = deferredConsumerDates(status.contractConcludedAt!).serviceStartsAt;
+    expect(Date.parse(status.contractConcludedAt!)).toBeGreaterThanOrEqual(Date.parse(paidAt));
+    expect(status).toMatchObject({ serviceStartsAt: starts,
+      paidUntil: plusCalendarMonth(starts), cloudAccess: "read_only" });
+    expect([...mollie.subscriptions.values()][0].startDate).toBe(parisCalendarDate(plusCalendarMonth(starts, "Europe/Paris")));
+    const account = store.account("acme", "test")!;
+    expect(subscriptionAccess(store.subscription(account.id), 7, Date.parse(starts))).toBe("paid");
+    expect(service.receipt(ctx(), service.status(ctx()).receipts[0].id).content).toContain("pas une renonciation");
+  });
+  it("records an idempotent withdrawal separately from cancellation and does not claim a refund", async () => {
+    const { service, store, mollie } = harness();
+    await initial(service, mollie);
+    const body = { confirm: "CONFIRM_WITHDRAWAL", confirmationEmail: user.email, fullName: "Test Customer", locale: "fr" };
+    const first = await service.withdraw(ctx(), user, body);
+    const second = await service.withdraw(ctx(), user, body);
+    expect(first.withdrawal).toEqual(second.withdrawal);
+    expect(first.receipt.id).toBe(second.receipt.id);
+    expect(first.refundStatus).toBe("not_processed");
+    expect(service.status(ctx())).toMatchObject({ cloudAccess: "read_only", cancelRequested: true, status: "review_required" });
+    expect(mollie.cancelCalls).toBe(1);
+    expect(store.receipts(store.account("acme", "test")!.id)).toHaveLength(2);
+    expect(service.receipt(ctx(), first.receipt.id).content).toContain("ne confirme ni un montant remboursable ni un remboursement");
+  });
+  it("preserves the withdrawal request and receipt when remote cancellation is temporarily unavailable", async () => {
+    const { service, mollie } = harness();
+    await initial(service, mollie);
+    const cancel = mollie.cancelSubscription.bind(mollie);
+    mollie.cancelSubscription = async () => { throw new Error("offline"); };
+    const result = await service.withdraw(ctx(), user, { confirm: "CONFIRM_WITHDRAWAL", confirmationEmail: user.email, fullName: "Test Customer", locale: "en" });
+    expect(result.status.withdrawal?.id).toBe(result.withdrawal.id);
+    expect(result.status.cancelRequested).toBe(true);
+    expect(service.receipt(ctx(), result.receipt.id).content).toContain("withdrawal acknowledgement");
+    mollie.cancelSubscription = cancel;
+    expect((await service.reconcile()).errors).toBe(0);
+    expect([...mollie.subscriptions.values()][0].status).toBe("canceled");
+  });
+  it("persists durable receipt delivery evidence without treating uncertain SMTP as successful", async () => {
+    const { config, store, mollie } = harness();
+    let deliveries = 0;
+    const service = new BillingService(config, store, mollie, async () => { deliveries++; throw new Error("SMTP timeout after DATA"); });
+    await initial(service, mollie);
+    expect(service.status(ctx()).receipts[0].deliveryStatus).toBe("uncertain");
+    await service.deliverPendingReceipts();
+    expect(deliveries).toBe(1);
+    const restarting = new BillingService(config, store, mollie, async () => { deliveries++; });
+    await restarting.deliverPendingReceipts();
+    expect(deliveries).toBe(1);
+  });
+  it("sends the exact saved terms once and marks success only after the mailer accepts", async () => {
+    const { config, store, mollie } = harness();
+    const sent: string[] = [];
+    const service = new BillingService(config, store, mollie, async receipt => { sent.push(receipt.content); });
+    const { remote } = await initial(service, mollie);
+    config.termsText.fr = "A different later contract";
+    await service.processPayment(remote.id);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("Conditions de test FR");
+    expect(sent[0]).not.toContain("A different later contract");
+    expect(service.status(ctx()).receipts[0].deliveryStatus).toBe("sent");
+  });
+  it("offers only initial methods that can establish an enabled recurring mandate", async () => {
+    const { service, mollie } = harness();
+    let requested: unknown;
+    const create = mollie.createPayment.bind(mollie);
+    mollie.listMethods = async (sequence?: "first" | "recurring") => sequence === "first"
+      ? [{ id: "creditcard" }, { id: "bancontact" }, { id: "paybybank" }] : [{ id: "creditcard" }];
+    mollie.createPayment = async (body, key) => { requested = body; return create(body, key); };
+    await service.checkout(ctx(), user, consent());
+    expect(requested).toMatchObject({ method: ["creditcard"], locale: "fr_FR", sequenceType: "first" });
+    mollie.listMethods = async (sequence?: "first" | "recurring") => sequence === "first" ? [{ id: "bancontact" }] : [{ id: "creditcard" }];
+    expect((await service.connection()).providerReady).toBe(false);
+  });
+  it("waits for a delayed mandate before starting the one-hour subscription creation retry window", async () => {
+    const { service, store, mollie } = harness();
+    mollie.mandates = [];
+    await initial(service, mollie);
+    const account = store.account("acme", "test")!;
+    store.db.prepare("UPDATE billing_subscriptions SET created_at=? WHERE account_id=?").run("2020-01-01T00:00:00.000Z", account.id);
+    expect(store.subscription(account.id)?.setup_requested_at).toBeNull();
+    mollie.mandates = [{ id: "mdt_valid", status: "valid" }];
+    await service.ensureSubscription(account.id);
+    expect(mollie.createSubscriptionCalls).toBe(1);
+    expect(store.subscription(account.id)?.setup_requested_at).toBeTruthy();
+  });
+  it("does not retry an unknown subscription creation beyond the provider idempotency window", async () => {
+    const { service, store, mollie } = harness();
+    mollie.rejectSubscription = true;
+    await initial(service, mollie);
+    const account = store.account("acme", "test")!;
+    store.db.prepare("UPDATE billing_subscriptions SET setup_requested_at=? WHERE account_id=?").run("2020-01-01T00:00:00.000Z", account.id);
+    mollie.rejectSubscription = false;
+    await expect(service.ensureSubscription(account.id)).rejects.toThrow(/idempotency/);
+    expect(mollie.createSubscriptionCalls).toBe(1);
   });
 });
 

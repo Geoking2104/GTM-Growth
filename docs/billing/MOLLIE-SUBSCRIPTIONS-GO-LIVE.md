@@ -1,5 +1,13 @@
 # GTM Growth — Mise en ligne du moteur d'abonnement Mollie
 
+> **Archive de conception — 9 novembre 2026.** Ce document conserve le périmètre
+> initial et ses critères T01–T20/G1–G8. Ses constats « à créer », « non réalisé »,
+> variables proposées, règles de prix et états de déploiement sont historiques.
+> Pour le fonctionnement actuel, utiliser le [runbook opérateur EN](MOLLIE-SUBSCRIPTIONS-IMPLEMENTATION.md),
+> sa [version française](MOLLIE-SUBSCRIPTIONS-OPERATIONS-FR.md) et le
+> [guide client bilingue](CUSTOMER-GUIDE.md). Le code livré, une recette locale,
+> une recette Mollie Test et une activation Live sont quatre preuves distinctes.
+
 **Runbook d'architecture, d'implémentation et de déploiement**
 **Version :** 1.0 — 9 novembre 2026
 **Application :** <https://gtm.kayroslab.com/fr/> · Console : <https://gtm.kayroslab.com/console/>

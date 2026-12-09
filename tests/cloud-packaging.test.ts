@@ -25,8 +25,9 @@ describe("U01.06 — cloud conversion and re-entry", () => {
   });
 
   it("keeps checkout gated behind operator approval", () => {
-    expect(billing).toContain("status.checkoutEnabled && status.enrolled && !status.plan && admin && status.termsVersion");
-    expect(billing).toContain("Subscriptions are not open pending");
-    expect(billing).toContain("Souscriptions non ouvertes");
+    expect(billing).toContain("status.checkoutEnabled && status.enrolled && admin && termsUrl && status.termsVersion && status.limitsVersion");
+    expect(billing).toContain("checkoutAvailable && !status.plan && !pendingReturn");
+    expect(billing).toContain("Subscriptions are not yet open");
+    expect(billing).toContain("Les souscriptions ne sont pas encore ouvertes");
   });
 });
