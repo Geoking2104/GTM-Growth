@@ -1,0 +1,14 @@
+/var/log/nginx/gtm.kayroslab.com.access.log
+/var/log/nginx/auth.kayroslab.com.access.log {
+    daily
+    missingok
+    rotate 14
+    compress
+    delaycompress
+    notifempty
+    create 0640 www-data adm
+    sharedscripts
+    postrotate
+        [ -s /run/nginx.pid ] && kill -USR1 "$(cat /run/nginx.pid)"
+    endscript
+}

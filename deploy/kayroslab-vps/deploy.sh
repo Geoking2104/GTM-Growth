@@ -40,7 +40,28 @@ cd "${APP_DIR}"
 # its production theme cache. The database and other applications are preserved.
 GTM_THEME_REVISION="$(find deploy/kayroslab-vps/keycloak/themes -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)"
 export GTM_THEME_REVISION
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d --build --remove-orphans
+compose=(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}")
+# Optional release image built on a trusted GitHub runner. Do not fetch npm
+# dependencies or rebuild on the shared VPS. The normal manual path is unchanged.
+if [[ -n "${GTM_PREBUILT_IMAGE:-}" ]]; then
+  [[ "$GTM_PREBUILT_IMAGE" =~ ^gtm-growth-release:[0-9a-f]{40}$ ]] || { echo "Invalid release image tag." >&2; exit 1; }
+  revision="$(git rev-parse HEAD)"
+  [[ "$GTM_PREBUILT_IMAGE" == "gtm-growth-release:$revision" ]] || { echo "Release image does not match the checkout." >&2; exit 1; }
+  [[ "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$GTM_PREBUILT_IMAGE")" == "$revision" ]] || { echo "Release image label mismatch." >&2; exit 1; }
+  override="$(mktemp "${DEPLOY_DIR}/.release-compose.XXXXXX.yml")"
+  trap 'rm -f "$override"' EXIT
+  printf 'services:\n  gtm-growth:\n    image: %s\n  audit-worker:\n    image: %s\n' "$GTM_PREBUILT_IMAGE" "$GTM_PREBUILT_IMAGE" > "$override"
+  compose+=(-f "$override")
+  "${compose[@]}" config -q
+  "${compose[@]}" up -d --no-build --pull never
+  expected_id="$(docker image inspect --format '{{.Id}}' "$GTM_PREBUILT_IMAGE")"
+  for service in gtm-growth audit-worker; do
+    container="$("${compose[@]}" ps -q "$service")"
+    [[ -n "$container" && "$(docker inspect --format '{{.Image}}' "$container")" == "$expected_id" ]] || { echo "Wrong image for $service" >&2; exit 1; }
+  done
+else
+  "${compose[@]}" up -d --build --remove-orphans
+fi
 for attempt in $(seq 1 36); do
   if curl --max-time 5 -fsS http://127.0.0.1:4300/api/health/readiness >/dev/null; then break; fi
   if [ "$attempt" = 36 ]; then echo "Audit dependencies did not become ready." >&2; exit 1; fi
@@ -53,13 +74,18 @@ for attempt in $(seq 1 36); do
   if [ "$attempt" = 36 ]; then echo "Keycloak did not become ready." >&2; exit 1; fi
   sleep 5
 done
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T gtm-growth node --input-type=module < scripts/check-keycloak-brand.mjs
+"${compose[@]}" exec -T gtm-growth node --input-type=module < scripts/check-keycloak-brand.mjs
 # Browser modules require a JavaScript MIME type; HTTP 200 alone can be a SPA
 # fallback or an octet-stream download. Match the public bundle to this checkout.
 STUDIO_JOINT_SHA256="$(sha256sum site/assets/vendor/joint-core/joint.js | cut -d ' ' -f 1)"
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T \
+"${compose[@]}" exec -T \
   -e "STUDIO_JOINT_SHA256=${STUDIO_JOINT_SHA256}" gtm-growth \
   node --input-type=module < scripts/check-campaign-studio.mjs
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" ps
+"${compose[@]}" ps
 
+# Print only the public identity of the Google service account (client_email is
+# not a secret: the console already shows it under "Statut des accès"). The
+# private key is never read into output. Failure here never fails the release.
+"${compose[@]}" exec -T gtm-growth \
+  node --input-type=commonjs -e 'try { const j = JSON.parse(require("fs").readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS, "utf8")); console.log("Google service account (public identity): " + (j.client_email || "absent")); } catch { console.log("Google service account: absent"); }' || true
 echo "GTM Growth containers updated. Verify: curl -fsS http://127.0.0.1:4300/health"

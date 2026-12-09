@@ -3,7 +3,7 @@
  * navigation accents, and localized product-preview primitives. */
 @font-face {
   font-family: Inter;
-  src: url("fr/assets/InterVariable.woff2") format("woff2");
+  src: url("fr/assets/InterVariable-latin.woff2") format("woff2");
   font-weight: 100 900;
   font-display: swap;
 }
@@ -250,3 +250,6 @@ html[lang="fr"] .foot-links .privacy-settings { color: var(--gg-muted); font-siz
 .error-page p { color: var(--gg-muted); max-width: 34rem; margin: 0 auto .6rem; }
 .error-page .error-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch; gap: .75rem; margin-top: 1.4rem; }
 body.error-page .error-actions .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; background: #2563eb; color: #fff; }
+
+/* WCAG AA: GitHub link on dark site headers (4.5:1 minimum). */
+.site-header .nav .nav-gh { color: #a3a9b5 !important; }

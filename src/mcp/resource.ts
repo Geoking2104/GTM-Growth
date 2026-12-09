@@ -56,3 +56,45 @@ export function wwwAuthenticate(config: McpResourceConfig, opts?: { error?: stri
   if (opts?.description) parts.push(`error_description="${opts.description.replace(/"/g, "")}"`);
   return parts.join(", ");
 }
+
+/** RFC 8414 / OIDC discovery paths on the resource origin (clients probe these first). */
+export const AUTHORIZATION_SERVER_DISCOVERY_PATHS = [
+  "/.well-known/oauth-authorization-server",
+  "/.well-known/oauth-authorization-server/mcp",
+  "/.well-known/openid-configuration",
+  "/.well-known/openid-configuration/mcp",
+] as const;
+
+export function authorizationServerDiscoveryUrl(issuer: string, internalBase?: string): string {
+  const path = new URL(issuer).pathname.replace(/\/$/, "");
+  const base = (internalBase || new URL(issuer).origin).replace(/\/$/, "");
+  return `${base}${path}/.well-known/openid-configuration`;
+}
+
+export type AuthorizationServerMetadata = Record<string, unknown>;
+
+const AS_CACHE_MS = 60_000;
+let asCache: { at: number; value: AuthorizationServerMetadata } | null = null;
+
+export async function loadAuthorizationServerMetadata(
+  config: McpResourceConfig,
+  env: NodeJS.ProcessEnv = process.env,
+  loader?: (url: string) => Promise<AuthorizationServerMetadata>,
+): Promise<AuthorizationServerMetadata> {
+  const now = Date.now();
+  if (asCache && now - asCache.at < AS_CACHE_MS) return asCache.value;
+  const url = authorizationServerDiscoveryUrl(config.issuer, env.KEYCLOAK_INTERNAL_URL);
+  const fetchMeta = loader ?? (async (target: string) => {
+    const res = await fetch(target, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(3000) });
+    if (!res.ok) throw new Error(`authorization server metadata ${res.status}`);
+    return (await res.json()) as AuthorizationServerMetadata;
+  });
+  const value = await fetchMeta(url);
+  asCache = { at: now, value };
+  return value;
+}
+
+/** Test-only: drop the in-process metadata cache. */
+export function clearAuthorizationServerMetadataCache(): void {
+  asCache = null;
+}

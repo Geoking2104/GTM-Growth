@@ -12,8 +12,8 @@ const realm = process.env.REALM || "gtm-growth";
 const resource = (process.env.MCP_RESOURCE || "https://gtm.kayroslab.com/mcp").replace(/\/$/, "");
 const test = process.argv.includes("--test");
 const trusted = (process.env.MCP_DCR_TRUSTED_HOSTS || (test
-  ? "127.0.0.1,localhost"
-  : "callback.mistral.ai,chat.mistral.ai,console.mistral.ai"))
+  ? "127.0.0.1,localhost,www.cursor.com,cursor.com"
+  : "callback.mistral.ai,chat.mistral.ai,console.mistral.ai,www.cursor.com,cursor.com,localhost,anysphere.cursor-mcp"))
   .split(",").map((s) => s.trim()).filter(Boolean);
 
 const isProdTarget = url.includes("auth.kayroslab.com") || (realm === "gtm-growth" && !test);

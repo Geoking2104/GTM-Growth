@@ -22,6 +22,7 @@ import { geoTools } from "./geo.js";
 import { indexNowTools } from "./indexnow.js";
 import { geoSuiteTools } from "./geosuite.js";
 import { ecommerceTools } from "./ecommerce.js";
+import { freeSeoTools } from "./free-seo.js";
 import { aiTrackerTools } from "./ai-tracker.js";
 import { success, fail } from "./response.js";
 import {
@@ -209,6 +210,7 @@ export const tools: ToolDefinition[] = [
   ...geoSuiteTools,
   ...ecommerceTools,
   ...aiTrackerTools,
+  ...freeSeoTools,
 ];
 
 export async function handleToolCall(name: string, args: Record<string, any>) {

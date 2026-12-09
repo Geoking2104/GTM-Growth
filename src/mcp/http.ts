@@ -4,7 +4,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import type { Express, Request, Response } from "express";
 import { randomUUID } from "node:crypto";
 import { zodToJsonSchema } from "zod-to-json-schema";
@@ -12,21 +12,29 @@ import { tools } from "../tools/index.js";
 import { logger } from "../utils/logger.js";
 import { requireMcpAuth, requireMcpWriteScope, type McpAuthOptions } from "./auth.js";
 import { currentMcpAuth, type McpAuthContext } from "./context.js";
+import { appToolMeta, attachAppData } from "./apps-data.js";
+import { appResources, readAppResource } from "./apps-view.js";
 import { dispatchMcpTool, withRequestAuth } from "./dispatch.js";
-import { mcpResourceConfig, protectedResourceMetadata } from "./resource.js";
+import { AUTHORIZATION_SERVER_DISCOVERY_PATHS, loadAuthorizationServerMetadata, mcpResourceConfig, protectedResourceMetadata, type AuthorizationServerMetadata } from "./resource.js";
 
 export function createMcpServer() {
-  const server = new Server({ name: "gtm-growth", version: mcpVersion() }, { capabilities: { tools: {} } });
+  const server = new Server({ name: "gtm-growth", version: mcpVersion() }, { capabilities: { tools: {}, resources: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: tools.map((t) => ({
       name: t.name,
       description: t.description,
       inputSchema: zodToJsonSchema(t.schema),
+      ...(appToolMeta(t.name) ? { _meta: appToolMeta(t.name) } : {}),
     })),
   }));
+  server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: appResources() }));
+  server.setRequestHandler(ReadResourceRequestSchema, async request => {
+    try { return readAppResource(request.params.uri); }
+    catch { throw new McpError(ErrorCode.InvalidParams, "Unknown UI resource"); }
+  });
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    return dispatchMcpTool(name, (args ?? {}) as Record<string, unknown>);
+    return attachAppData(name, await dispatchMcpTool(name, (args ?? {}) as Record<string, unknown>)) as Awaited<ReturnType<typeof dispatchMcpTool>>;
   });
   return server;
 }
@@ -35,7 +43,11 @@ function mcpVersion(): string {
   return process.env.npm_package_version || "0.0.0";
 }
 
-export function mountMcpMetadata(app: Express, env: NodeJS.ProcessEnv = process.env): void {
+export function mountMcpMetadata(
+  app: Express,
+  env: NodeJS.ProcessEnv = process.env,
+  options: { authorizationServerLoader?: (url: string) => Promise<AuthorizationServerMetadata> } = {},
+): void {
   const config = mcpResourceConfig(env);
   if (!config) return;
   const send = (_req: Request, res: Response) => {
@@ -46,6 +58,22 @@ export function mountMcpMetadata(app: Express, env: NodeJS.ProcessEnv = process.
   app.get("/.well-known/oauth-protected-resource/mcp", send);
   if (env.PAP_ENABLED !== "true") {
     app.get("/.well-known/oauth-protected-resource", send);
+  }
+  // RFC 8414 / OIDC discovery on the resource origin. Cursor and other MCP
+  // clients probe these paths first; they must return JSON quickly, never the
+  // marketing 404 HTML page.
+  const sendAs = async (_req: Request, res: Response) => {
+    try {
+      const metadata = await loadAuthorizationServerMetadata(config, env, options.authorizationServerLoader);
+      res.setHeader("Cache-Control", "no-store");
+      res.json(metadata);
+    } catch (error) {
+      logger.info("[mcp] Authorization server metadata unavailable:", error instanceof Error ? error.message : error);
+      if (!res.headersSent) res.status(503).json({ error: "Authorization server metadata unavailable." });
+    }
+  };
+  for (const path of AUTHORIZATION_SERVER_DISCOVERY_PATHS) {
+    app.get(path, sendAs);
   }
 }
 
@@ -76,6 +104,8 @@ export function mountMcpHttp(app: Express, options: McpAuthOptions = {}): Map<st
     }
   });
 
+  // Unauthenticated GET (including SSE Accept) must 401 immediately via `auth`.
+  // Never open a hanging stream here: Cursor/Grok probe GET /mcp while discovering OAuth.
   app.get("/mcp", auth, (_req, res) => {
     res.status(405).json({ error: "Method not allowed. Use POST /mcp." });
   });

@@ -1,0 +1,23 @@
+/* Local-first product capability cards. Versioned filename keeps existing asset digests unchanged. */
+.growth-home .gi-section {padding:clamp(44px,6vw,82px) 0;background:linear-gradient(180deg,#fff,#faf7ff);border-block:1px solid #ece6f6;scroll-margin-top:100px}
+.growth-home .gi-section .title{max-width:22ch;color:#211832;letter-spacing:-.04em}
+.growth-home .gi-section .lede{max-width:76ch;color:#665f75}
+.gi-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;border:1px solid #e3d9f3;border-radius:15px;overflow:hidden;background:#e3d9f3;margin:28px 0}
+.gi-metrics>div{background:white;display:flex;flex-direction:column;gap:6px;padding:clamp(12px,2.1vw,25px);min-width:0}
+.gi-metrics strong{color:#6935dc;font-size:clamp(28px,4vw,47px);letter-spacing:-.055em;line-height:1;font-weight:780}
+.gi-metrics span{color:#665f75;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.gi-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.gi-card{--band-height:clamp(5.5rem,9vw,7.25rem);--band-gap:1.15rem;display:flex;flex-direction:column;gap:10px;min-width:0;border:1px solid #e8e0f0;border-radius:16px;padding:22px;background:#fff;box-shadow:0 10px 24px -24px #32165c70;overflow:hidden}
+.gi-card .gi-label{font-size:10px;letter-spacing:.11em;font-weight:750;color:#62527a}
+.growth-home .gi-card h3{margin:0;color:#282131;font-size:21px;line-height:1.25;letter-spacing:-.035em}
+.growth-home .gi-card p{margin:0;color:#625a74;font-size:14px;line-height:1.65;overflow-wrap:anywhere}
+.gi-tags{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 10px}
+.gi-tags span{font-size:11px;font-weight:600;padding:5px 8px;border-radius:6px;color:#4d376e;background:#f3eefb;overflow-wrap:anywhere}
+.gi-card a{margin-top:auto;align-self:flex-start;line-height:1.5;overflow-wrap:anywhere}
+.gi-footer{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:24px;padding:22px;border:1px solid #e4d8f6;border-radius:15px;background:#f4eefc}
+.gi-footer>div{flex:1 1 400px;min-width:0}
+.gi-footer strong{color:#392258;font-size:17px}
+.gi-footer p{margin:6px 0 0;color:#665f75;font-size:13px;line-height:1.6}
+.gi-footer a{flex-shrink:0;max-width:100%;white-space:normal}
+@media(max-width:900px){.gi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:580px){.gi-grid{grid-template-columns:minmax(0,1fr)}.gi-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.gi-card{padding:18px}.gi-footer{padding:16px}}

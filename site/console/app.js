@@ -1,5 +1,7 @@
 import { renderMeasurementBanner, renderPortfolio } from './decision-flows.js';
 import { renderBilling } from "./billing.js";
+import { renderReportStudio } from "./report-studio.js";
+import { renderSkillLibrary } from "./skill-library.js";
 import { renderConnectedAgents } from "./connected-agents.js";
 import { renderCrm } from './crm.js';
 import { renderSocial } from './social.js';
@@ -327,7 +329,7 @@ const SECTIONS = {
       { id: "settings", label: t("t_settings"), needsDomain: false, async: async () => { const status = await api("/tracking/status", scope()).catch(() => null); return renderSettings(state.me, saveSettings, status?.serviceAccount ?? null, api); } },
       { id: "access", label: LANG === "fr" ? "Accès" : "Access", needsDomain: false, async: async () => renderAccessManagement(state.me, api) }]) },
     { id: "billing", icon: "billing", build: () => custom("billing", [{ id: "subscription", label: t("s_billing"), needsDomain: false, async: billingView }]) },
-    { id: "agents", icon: "agents", build: () => custom("agents", [{ id: "connections", label: LANG === "fr" ? "Agents connectés" : "Connected agents", needsDomain: false, async: async () => renderConnectedAgents({ tenant: state.me?.tenant?.id }) }]) },
+    { id: "agents", icon: "agents", build: () => custom("agents", [{ id: "connections", label: LANG === "fr" ? "Agents connectés" : "Connected agents", needsDomain: false, async: async () => renderConnectedAgents({ tenant: state.me?.tenant?.id }) }, { id: "skills", label: LANG === "fr" ? "Bibliothèque de compétences" : "Skill library", needsDomain: false, async: async () => renderSkillLibrary() }]) },
     { id: "gtm", icon: "tag", build: () => custom("gtm", [
       { id: "workspace", label: t("t_gtm"), needsDomain: false, async: async () => renderGtm(await api("/gtm/inventory", scope({ container: state.gtmContainer || undefined })), api, rerender) }]) },
     { id: "audit", icon: "audit", build: fromTool("audit") },
@@ -347,7 +349,7 @@ const SECTIONS = {
 };
 const ALL = [...SECTIONS.track, ...SECTIONS.act];
 ALL.push({ id: 'portfolio', icon: 'building', decision: true, build: () => custom('portfolio', [{ id: 'workspaces', label: 'Portfolio', icon: 'building', decision: true, needsDomain: false, async: async () => renderPortfolio({ me: state.me, request: portfolioRequest }) }]) });
-const decisionTab = (area, view) => ({ id: view.id, label: LANG === 'fr' ? view.fr : view.en, icon: view.icon, needsDomain: false, decision: true, async: area === 'ops' && view.id === 'campaigns' ? scenarioView : async () => renderDecisionHub(area, view.id, { state, api, scope }) });
+const decisionTab = (area, view) => ({ id: view.id, label: LANG === 'fr' ? view.fr : view.en, icon: view.icon, needsDomain: false, decision: true, async: area === 'ops' && view.id === 'campaigns' ? scenarioView : area === 'overview' && view.id === 'reports' ? async () => { const root = renderDecisionHub(area, view.id, { state, api, scope }); root.append(renderReportStudio({api,state})); return root; } : async () => renderDecisionHub(area, view.id, { state, api, scope }) });
 for (const area of ['diagnose', 'impact', 'settings']) ALL.push({ id: area, icon: DECISION_AREAS.find(a => a.id === area).icon, decision: true, build: () => custom(area, DECISION_VIEWS[area].map(view => decisionTab(area, view))) });
 for (const area of ['overview', 'ops']) {
   const section = ALL.find(s => s.id === area), original = section.build;
@@ -632,6 +634,10 @@ async function start() {
       if (!me.tenant.ga4Properties?.includes(state.ga4Property)) state.ga4Property = me.tenant.ga4Properties?.[0] || "";
       if (!me.tenant.bingSites?.includes(state.bingSite)) state.bingSite = me.tenant.bingSites?.[0] || "";
     }
+    // Self-registered account (public audit handoff): identity is valid but no
+    // workspace is attached yet. The console must welcome it instead of the
+    // previous dead end ("Espace indisponible").
+    if (!me.tenant && !me.platformAdmin && !(me.memberships?.length)) state.noWorkspace = true;
   } catch (error) { state.contextError = error; $("#c-user").textContent = LANG === "fr" ? "Espace indisponible" : "Workspace unavailable"; }
   $("#c-url").value = state.url; $("#c-property").value = state.property; $("#c-ga4").value = state.ga4Property; $("#c-bing").value = state.bingSite;
   picker.onsubmit = (e) => {
@@ -648,8 +654,47 @@ async function start() {
   }
   refreshSite(); mountNav();
   if (state.requestedDomainUnavailable) {
-    const notice = el("p", "c-error", LANG === "fr" ? `Le domaine ${state.requestedDomainUnavailable} n’est pas autorisé dans cet espace. Contactez votre administrateur pour l’ajouter.` : `The domain ${state.requestedDomainUnavailable} is not authorized in this workspace. Contact your administrator to add it.`);
-    notice.setAttribute("role", "alert"); $("#c-app").prepend(notice);
+    const host = state.requestedDomainUnavailable;
+    // Tenant admins and platform admins can fix the gap themselves in one
+    // click instead of hitting a dead end ("contact your administrator").
+    const canManage = Boolean(state.me?.tenant) && (state.me?.platformAdmin || state.me?.role === "tenant-admin");
+    const notice = el("div", "c-note");
+    notice.setAttribute("role", "alert");
+    const message = el("p", "", LANG === "fr" ? `Le domaine ${host} n’est pas autorisé dans cet espace.${canManage ? "" : " Contactez votre administrateur pour l’ajouter."}` : `The domain ${host} is not authorized in this workspace.${canManage ? "" : " Contact your administrator to add it."}`);
+    notice.append(message);
+    if (canManage) {
+      const add = el("button", "btn btn-small", LANG === "fr" ? `Ajouter ${host} à mon espace` : `Add ${host} to my workspace`);
+      add.type = "button";
+      add.onclick = async () => {
+        add.disabled = true;
+        try {
+          await saveSettings({ domains: [...new Set([...(state.me.tenant.domains || []), host])] });
+          state.url = `https://${host}`;
+          state.requestedDomainUnavailable = null;
+          sessionStorage.removeItem(onboardingUrlKey);
+          notice.remove();
+          launchWizard();
+        } catch (error) { add.disabled = false; message.textContent = `${error?.message ?? error}`; }
+      };
+      notice.append(add);
+    }
+    $("#c-app").prepend(notice);
+  }
+  if (state.noWorkspace) {
+    const welcome = el("div", "c-note");
+    welcome.setAttribute("role", "status");
+    welcome.append(
+      el("p", "", LANG === "fr" ? "Votre compte est créé. Bienvenue !" : "Your account is created. Welcome!"),
+      el("p", "", LANG === "fr"
+        ? "Votre espace de travail n’est pas encore rattaché à ce compte. Demandez son activation depuis l’e-mail utilisé à l’inscription, puis reconnectez-vous : votre audit et vos domaines seront en attente ici."
+        : "Your workspace is not attached to this account yet. Request its activation from the e-mail used at sign-up, then sign in again: your audit and domains will be waiting here.")
+    );
+    const mail = el("a", "btn btn-small", LANG === "fr" ? "Demander l’activation de mon espace" : "Request my workspace activation");
+    mail.href = `mailto:contact@kayroslab.com?subject=${encodeURIComponent(LANG === "fr" ? "Activation de mon espace GTM Growth" : "GTM Growth workspace activation")}&body=${encodeURIComponent(`${(state.me?.username ?? "")} <${state.me?.email ?? ""}>`)}`;
+    const back = el("a", "", LANG === "fr" ? "Retour au site" : "Back to the website");
+    back.href = "/?lang=" + LANG;
+    welcome.append(mail, back);
+    $("#c-app").prepend(welcome);
   }
   const [s, tb, hashFilters] = routeFromHash();
   if (!state.url || !state.me?.tenant) { picker.hidden = false; sw.setAttribute("aria-expanded", "true"); }

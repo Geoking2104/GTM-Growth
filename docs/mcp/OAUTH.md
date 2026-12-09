@@ -62,7 +62,7 @@ Rien n'est appliqué au realm de production par cette PR. Le script idempotent `
 3. Sur `mcp:read` (et la portée auxiliaire `mcp-audience`) : mapper d'audience personnalisée égale à `MCP_RESOURCE`. Sur `mcp:read` (et `mcp-groups`) : mapper `groups` (chemin complet `/tenants/<id>/rôle`).
 4. Mistral doit demander `mcp:read` (annoncé dans `scopes_supported` des métadonnées). Ce n'est qu'avec cette portée que l'audience MCP et les groupes sont ajoutés au jeton. La portée Keycloak `organization` reste telle qu'elle est déjà configurée ; ne pas l'imposer à tout le realm.
 5. Autoriser le DCR anonyme, limité par :
-   - **Trusted Hosts** : `callback.mistral.ai`, `chat.mistral.ai`, `console.mistral.ai` (pas `localhost` en prod). Le contrôle porte sur les URI du client (`client-uris-must-match`), pas sur l'hôte source de la requête (l'enregistrement Mistral part souvent d'une IP interne).
+   - **Trusted Hosts** : `callback.mistral.ai`, `chat.mistral.ai`, `console.mistral.ai`, plus les retours Cursor / Grok Bot : `www.cursor.com`, `cursor.com`, `localhost`, `anysphere.cursor-mcp`. `localhost` et `anysphere.cursor-mcp` sont nécessaires parce que Cursor envoie ces URI dans le même enregistrement DCR que le callback web `https://www.cursor.com/agents/mcp/oauth/callback`. Le contrôle porte sur les URI du client (`client-uris-must-match`), pas sur l'hôte source de la requête.
    - Portées clientes autorisées : `openid`, `profile`, `email`, `roles`, `organization`, `offline_access`, `mcp:read`, `mcp:write`, `mcp-audience`, `mcp-groups`.
    - Consentement demandé (politique intégrée, conservée en prod).
    - Mistral s'enregistre comme client **public** (`token_endpoint_auth_method=none`). Les clients confidentiels / comptes de service ne sont pas le flux attendu ; à surveiller après le premier enregistrement réel.
@@ -70,7 +70,7 @@ Rien n'est appliqué au realm de production par cette PR. Le script idempotent `
 7. Ne pas créer d'utilisateur ni faire tourner le script contre la prod sans validation.
 8. Côté serveur MCP, les jetons dont `azp` est un client interne (`gtm-console`, `account`, `admin-cli`, …) sont refusés, même s'ils portent l'audience MCP.
 
-Nginx (déjà prévu dans cette PR, pas rechargé en prod) : proxifier aussi `/.well-known/oauth-protected-resource/mcp`.
+Nginx : proxifier `/.well-known/oauth-protected-resource` (`/mcp` compris), ainsi que `/.well-known/oauth-authorization-server` et `/.well-known/openid-configuration` (et leurs variantes `/mcp`), pour que les clients MCP qui cherchent RFC 8414 sur l'origine de la ressource reçoivent du JSON, pas la page 404. Sur `auth.kayroslab.com`, proxifier aussi les formes *path-insert* RFC 8414 / OIDC (`/.well-known/oauth-authorization-server/realms/gtm-growth` et `/.well-known/openid-configuration/realms/gtm-growth`) : le SDK MCP officiel les interroge en premier, et le vhost Keycloak ne montrait que `/realms/`, `/resources/` et `/js/`. Les vhosts `gtm.kayroslab.com` et `auth.kayroslab.com` journalisent aussi `$request_time` et `$upstream_response_time` (`host=… rt=… urt=…`) dans des fichiers dédiés, sans changer le journal par défaut des autres sites du VPS.
 
 ### Brancher un connecteur Mistral en OAuth
 
@@ -134,7 +134,7 @@ When `MCP_API_TOKEN` is set and `MCP_STATIC_TOKEN_ENABLED` is not `false`, the s
 
 ### Production Keycloak changes (not applied by this PR)
 
-See the French list above and `deploy/kayroslab-vps/keycloak/mcp-oauth/apply-mcp-oauth.sh`. Nginx must also proxy `/.well-known/oauth-protected-resource/mcp`. Do not run the script against production without an explicit go-ahead.
+See the French list above and `deploy/kayroslab-vps/keycloak/mcp-oauth/apply-mcp-oauth.sh`. Nginx must also proxy `/.well-known/oauth-protected-resource/mcp`, and on `auth.kayroslab.com` the RFC 8414 / OIDC path-insert URLs (`/.well-known/oauth-authorization-server/realms/gtm-growth` and `/.well-known/openid-configuration/realms/gtm-growth`). Do not run the script against production without an explicit go-ahead.
 
 ### Mistral setup
 

@@ -13,13 +13,13 @@ describe("French and English landing pages", () => {
     for (const html of [en, fr]) {
       expect(html).toContain('class="wrap hero-inner"');
       expect(html).toContain('class="site-header"');
-      expect(html).toContain('href="/styles.css"');
+      expect(html).toMatch(/href="\/styles\.css\?v=[a-f0-9]{12}"/);
       expect(html).toMatch(/href="\/landing\.css\?v=[a-f0-9]{12}"/);
       expect(html).toMatch(/href="\/visual-home\.css\?v=[a-f0-9]{12}"/);
       expect(html).toMatch(/src="\/visual-home\.js\?v=[a-f0-9]{12}"/);
       expect(html).toMatch(/src="\/landing\.js\?v=[a-f0-9]{12}"/);
-      expect(html).toContain('src="/privacy.js"');
-      expect(html).toContain('src="/locale-links.js"');
+      expect(html).toMatch(/src="\/privacy\.js(\?v=[0-9a-f]{12})?"/);
+      expect(html).toMatch(/src="\/locale-links\.js(\?v=[0-9a-f]{12})?"/);
       expect(html).toContain('id="read-result"');
       expect(html).toContain('id="lead-form"');
     }
