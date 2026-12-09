@@ -1,0 +1,77 @@
+/**
+ * Styles for the free 360° public report additions (executive summary, workstream
+ * groups, compliance gauge, next steps) plus print support. Additive to
+ * shell.css (which owns the @page A4 rule and hides
+ * `#c-public-read > :not(.free-report360)` outside print).
+ */
+
+/* Screen: minimal styles for the new report blocks. */
+.report360-summary {
+  border: 1px solid #e4e1da;
+  border-left: 3px solid #b59047;
+  border-radius: 10px;
+  padding: 18px 20px;
+  margin: 18px 0 22px;
+  background: #faf8f3;
+}
+.report360-summary-progress { font-size: 1.05rem; font-weight: 600; margin: 6px 0 2px; }
+.report360-summary-note { margin: 0 0 10px; color: #6b675f; font-size: 0.85rem; }
+.report360-toc ul { list-style: none; display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 6px 0 10px; padding: 0; }
+.report360-toc a { text-underline-offset: 3px; }
+.report360-v2-scope { color: #6b675f; font-size: 0.85rem; margin: -4px 0 14px; }
+.report360-v2-compliance { display: inline-flex; align-items: baseline; gap: 6px; margin-left: 10px; font-variant-numeric: tabular-nums; }
+.report360-v2-compliance-value { font-weight: 600; }
+.report360-v2-compliance-label { font-size: 0.72rem; color: #6b675f; }
+.report360-chantier { margin: 22px 0; }
+.report360-chantier-head { display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid #e4e1da; padding-bottom: 6px; margin-bottom: 12px; }
+.report360-chantier-title { font-size: 1rem; margin: 0; }
+.report360-chantier-kind { margin: 0; color: #6b675f; font-size: 0.78rem; }
+.report360-connection-unlocks { font-size: 0.82rem; color: #4d6b52; }
+.report360-next-steps { margin-top: 18px; }
+.report360-next-steps-list { margin: 8px 0 0; padding-left: 20px; }
+.report360-next-steps-list li { margin: 4px 0; }
+
+/* The constant product footer only exists on paper. */
+.report360-print-footer { display: none; }
+
+@media print {
+  /* Interactive controls have no meaning on paper. */
+  .report360-controls,
+  .report360-copy,
+  .report360-print { display: none !important; }
+
+  /* Constant, dated product footer on every printed page. */
+  .report360-print-footer {
+    display: block;
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    margin: 0;
+    padding: 2mm 0 0;
+    border-top: 0.5pt solid #bbb;
+    font-size: 7.5pt;
+    color: #555;
+    text-align: center;
+  }
+
+  /* Keep report blocks whole; a card split across pages loses its proof. */
+  .report360-summary,
+  .report360-pillar,
+  .report360-chantier-head,
+  .report360-action,
+  .report360-v2-category,
+  .report360-v2-row,
+  .report360-connection,
+  .report360-next-steps,
+  .report360-highlight-list { break-inside: avoid; }
+
+  .report360-summary h2,
+  .report360-chantier-title,
+  .report360-v2-grid h2,
+  .report360-plan h2,
+  .report360-connections h2 { break-after: avoid; }
+
+  /* Major sections start on a fresh page in the A4 export. */
+  .report360-v2-grid,
+  .report360-plan,
+  .report360-connections { break-before: page; }
+}
