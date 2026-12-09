@@ -4,6 +4,15 @@
 
 ### Added
 
+- Audit-to-account conversion: Keycloak self-registration enabled on the shared
+  realm (`registrationAllowed`), a "Create my account" OIDC (PKCE) sign-up flow
+  reusing the audited e-mail, an end-of-report account CTA with graceful
+  fallback, and a landing "create my workspace" deep link.
+- New accounts without a workspace are welcomed and guided instead of a dead
+  end: `GET /api/console/me` returns an empty tenant context (all data routes
+  keep the default deny), and tenant admins can attach an audited domain to
+  their workspace in one click.
+
 - Release candidate: exact-audit technical report section with coverage, findings and custom acceptance; shared HTML/PDF/Markdown revision export and live source checks. Visual bounded rule editor; bilingual homepage updated to 34 skills and 108 MCP contracts. Markdown table formatting corrected.
 
 - Technical SEO v4: 13 trust/HTML rule contracts, 12 optional bounded custom literal checks per audit, independent custom acceptance, final three specialist workflows (34 total). Fix the Site Audit Pro console syntax regression; no new dependencies.
