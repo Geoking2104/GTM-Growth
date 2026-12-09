@@ -117,6 +117,38 @@ describe("report email-code access", () => {
     service.close();
   });
 
+  it("re-issues a code for the same saved snapshot: old code dead, new code live, recipient bound", async () => {
+    let time = 1_800_000_000_000;
+    const service = new ReportAccessService({ ...opts, now: () => time });
+    const { issued, mail } = await invitation(service);
+    time += 15 * 60_000 + 1;
+    let reSent: ReportInvitation | null = null;
+    const resent = await service.resend({ id: issued.id, email: mail.email }, async details => { reSent = details; });
+    expect(resent).toEqual({ id: issued.id, expiresIn: 900 });
+    expect(reSent!.code).toMatch(/^\d{6}$/);
+    expect(reSent!.code).not.toBe(mail.code);
+    expect(reSent!.email).toBe(mail.email);
+    expect(() => service.verify({ id: issued.id, email: mail.email, code: mail.code })).toThrowError(ReportAccessError);
+    const session = service.verify({ id: issued.id, email: mail.email, code: reSent!.code });
+    expect(service.authorisedReport(issued.id, session.token).report.observedAt).toBe(report.observedAt);
+    await expect(service.resend({ id: issued.id, email: "other@example.com" }, async () => {})).rejects.toMatchObject({ status: 404 });
+    service.close();
+  });
+
+  it("caps resends per invitation and restores the previous code when SMTP fails", async () => {
+    let time = 1_800_000_000_000;
+    const service = new ReportAccessService({ ...opts, now: () => time });
+    const { issued, mail } = await invitation(service);
+    for (let i = 0; i < 3; i++) await service.resend({ id: issued.id, email: mail.email }, async () => {});
+    await expect(service.resend({ id: issued.id, email: mail.email }, async () => {})).rejects.toMatchObject({ status: 429, code: "too_many_resends" });
+    const fresh = new ReportAccessService({ ...opts, now: () => time });
+    const second = await invitation(fresh, "restore@example.com", "203.0.113.6");
+    await expect(fresh.resend({ id: second.issued.id, email: second.mail.email }, async () => { throw new Error("SMTP unavailable"); })).rejects.toMatchObject({ status: 503, code: "mail_unavailable" });
+    const session = fresh.verify({ id: second.issued.id, email: second.mail.email, code: second.mail.code });
+    expect(fresh.authorisedReport(second.issued.id, session.token).report.sourceUrl).toBe(report.sourceUrl);
+    service.close(); fresh.close();
+  });
+
   it("enforces configured TLS SMTP and does not activate without sender credentials", () => {
     expect(smtpSettings({ REPORT_SMTP_HOST: "smtp.example.com", REPORT_SMTP_PORT: "587", REPORT_SMTP_USER: "user", REPORT_SMTP_PASSWORD: "pass", REPORT_SMTP_FROM: "reports@example.com" })).toMatchObject({ port: 587, publicOrigin: "https://gtm.kayroslab.com" });
     expect(smtpSettings({ REPORT_SMTP_HOST: "smtp.example.com" })).toBeNull();

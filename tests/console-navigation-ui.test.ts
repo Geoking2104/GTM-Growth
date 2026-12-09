@@ -50,7 +50,7 @@ it.each(["fr", "en"])("opens every navigation entry with content or recovery ste
   await vi.waitFor(() => expect(document.querySelector(".c-out .c-raw")).toBeTruthy());
   expect(memory.get("gtm-console-selected")).toBe("acme");
   const nav = [...document.querySelectorAll<HTMLAnchorElement>(".app-nav a")];
-  expect(nav.map(a => a.getAttribute("href"))).toEqual(["#overview", "#diagnose", "#ops", "#impact", "#settings"]);
+  expect(nav.map(a => a.getAttribute("href"))).toEqual(["#overview", "#intelligence", "#visibility", "#content", "#campaigns", "#customers", "#performance", "#reports", "#settings"]);
   const navIcons = [...nav, document.querySelector<HTMLAnchorElement>("#c-account")!].map(a => a.querySelector("svg")?.innerHTML);
   expect(navIcons.every(Boolean)).toBe(true);
   expect(new Set(navIcons).size).toBe(navIcons.length);
@@ -112,6 +112,6 @@ it.each(["fr", "en"])("opens every navigation entry with content or recovery ste
   const languageUrl = new URL(String(location.replace.mock.calls[0][0]));
   expect(languageUrl.searchParams.get("lang")).toBe(lang === "fr" ? "en" : "fr");
   expect(languageUrl.hash).toBe("#catalog");
-// This covers the five business areas, all 30 preserved tools and search.
+// This covers the nine business areas (U02.02), all 30 preserved tools and search.
 // Keep individual readiness waits bounded while allowing slower shared CI CPUs.
 }, 30000);

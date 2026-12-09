@@ -636,3 +636,13 @@ body.console-page:has(.public-console:not([hidden])) { --pc-bg:#06060f; --pc-pan
   .report360-v2-cell { flex-direction:row; justify-content:center; gap:.35rem; } .report360-v2-cell-label { display:inline; } }
 .public-next-step .public-url-button { margin: 0 0 .8rem; }
 .public-next-step .public-micro { margin: 0; }
+
+/* U02.05 — Accessibilité et navigation sans rechargement.
+ * Lien d'évitement visible uniquement au focus clavier ; repère de focus
+ * cohérent sur toute la console ; mouvement réduit respecté (EN/FR). */
+.skip-link { position: absolute; left: -9999px; top: 0; z-index: 60; background: #ffffff; color: var(--app-accent, #6366f1); border: 2px solid var(--app-accent, #6366f1); border-radius: 8px; padding: .5rem .8rem; font-weight: 700; text-decoration: none; }
+.skip-link:focus { left: .6rem; top: .6rem; }
+.c-app :is(a, button, select, input, textarea, summary):focus-visible { outline: 2px solid var(--app-accent, #6366f1); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  body.console-page *, body.console-page *::before, body.console-page *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
