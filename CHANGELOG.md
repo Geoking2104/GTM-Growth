@@ -4,6 +4,12 @@
 
 ### Added
 
+- Progressive connector onboarding (U01.04): the Tracking status view now lists
+  every capability module (Search Console, GA4, Bing, GTM, AI engines, market,
+  CRM, social, commerce, local presence) with the specific reason it is missing,
+  requested permissions, source prerequisites, a local/import fallback and a
+  direct CTA. Connection states are only claimed when the tracking status
+  payload proves them; other modules show "to verify" (evidence rule, spec §3.2).
 - Audit-to-account conversion: Keycloak self-registration enabled on the shared
   realm (`registrationAllowed`), a "Create my account" OIDC (PKCE) sign-up flow
   reusing the audited e-mail, an end-of-report account CTA with graceful
