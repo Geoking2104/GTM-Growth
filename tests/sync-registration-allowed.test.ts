@@ -96,7 +96,26 @@ describe("sync-registration-allowed.sh", () => {
   it("is wired to the deploy workflow as an opt-in input", () => {
     expect(workflow).toContain("sync_registration_allowed:");
     expect(workflow).toContain("SYNC_REGISTRATION_ALLOWED: ${{ inputs.sync_registration_allowed }}");
-    expect(workflow).toContain('${ENABLE_REPORT_ACCESS:-false} ${SYNC_REGISTRATION_ALLOWED:-false}"');
+    expect(workflow).toContain('${ENABLE_REPORT_ACCESS:-false} ${SYNC_REGISTRATION_ALLOWED:-false} ${REGISTRATION_ONLY:-false}"');
     expect(workflow).toMatch(/if \[ "\$\{6:-false\}" = true \]; then\s+bash deploy\/kayroslab-vps\/sync-registration-allowed\.sh/);
+  });
+});
+
+describe("registration_only maintenance mode", () => {
+  it("runs only the registration sync, before any build or MCP OAuth helper", () => {
+    expect(workflow).toContain("registration_only:");
+    expect(workflow).toContain("REGISTRATION_ONLY: ${{ inputs.registration_only }}");
+    expect(workflow).toContain('${SYNC_REGISTRATION_ALLOWED:-false} ${REGISTRATION_ONLY:-false}"');
+    const block = workflow.indexOf('if [ "${7:-false}" = true ]; then');
+    expect(block).toBeGreaterThan(-1);
+    const sync = workflow.indexOf("bash deploy/kayroslab-vps/sync-registration-allowed.sh", block);
+    const exit = workflow.indexOf("exit", sync);
+    const mcp = workflow.indexOf("release-mcp-oauth.sh --ensure-env=true");
+    const deploy = workflow.indexOf("bash deploy/kayroslab-vps/deploy.sh");
+    expect(sync).toBeGreaterThan(block);
+    expect(exit).toBeGreaterThan(sync);
+    expect(exit).toBeLessThan(mcp);
+    expect(exit).toBeLessThan(deploy);
+    expect(workflow).toContain("Run registration-only maintenance separately from other operations.");
   });
 });
