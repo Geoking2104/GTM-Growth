@@ -2,6 +2,8 @@
  * Même vocabulaire visuel que la vue d'ensemble (kpi-row, app-chart, app-table). */
 import { el, table } from "./render.js";
 import { renderDataGuide } from "./data-guidance.js";
+import { renderConnectorGuide } from "./connector-guide.js";
+import { COACH_GOALS } from "./coach-model.js";
 import { LANG } from "./i18n.js";
 import { metricIcon } from "./visuals.js";
 
@@ -232,6 +234,9 @@ export function renderStatus(d, state) {
   out.push(el("h4", "c-pad", L("Propriétés GA4 visibles", "Visible GA4 properties")), table(d.ga4?.properties ?? [], [["account", L("Compte", "Account")], ["name", L("Propriété", "Property")], ["propertyId", "ID"]]));
   if (d.bing?.sites) out.push(el("h4", "c-pad", L("Sites Bing", "Bing sites")), table(d.bing.sites, [["url", "Site"], [(r) => yes(r.verified), L("Validé", "Verified")]]));
   for (const k of ["gsc", "ga4", "bing"]) if (d[k]?.error) out.push(el("p", "c-error c-pad", `${k.toUpperCase()} : ${d[k].error}`));
+  // U01.04: progressive connector onboarding — reason, permissions, prerequisites,
+  // local/import fallback and direct CTA for every module, proven state only.
+  out.push(renderConnectorGuide(d, state));
   return out;
 }
 
@@ -293,6 +298,20 @@ export function renderSettings(me, save, serviceAccount, api) {
       containerInput.closest("label").append(discover, choices);
     }
   }
+  // U01.03 — Projet de croissance : objectif, offre, audience, marché déclarés par l'espace.
+  const gp = t.growthProfile ?? { goal: "", offer: "", audience: "", market: "" };
+  const goalHeading = el("h3", "", L("Votre projet de croissance", "Your growth project"));
+  const goalField = el("label", "c-field"); goalField.append(el("span", "", L("Objectif de l'espace", "Workspace goal")));
+  const goalSelect = el("select"); goalSelect.name = "growthGoal"; goalSelect.disabled = !admin;
+  const noGoal = el("option", "", L("Choisir un objectif", "Choose a goal")); noGoal.value = ""; goalSelect.append(noGoal);
+  for (const g of COACH_GOALS) { const o = el("option", "", L(g.fr, g.en)); o.value = g.id; goalSelect.append(o); }
+  goalSelect.value = gp.goal || ""; goalField.append(goalSelect);
+  const gpText = (name, label, value, rows) => { const f = el("label", "c-field"); f.append(el("span", "", label)); const ta = el("textarea"); ta.name = name; ta.rows = rows; ta.value = value ?? ""; ta.disabled = !admin; f.append(ta); return f; };
+  form.append(goalHeading, goalField,
+    gpText("growthOffer", L("Votre offre", "Your offer"), gp.offer, 2),
+    gpText("growthAudience", L("Votre audience", "Your audience"), gp.audience, 2),
+    gpText("growthMarket", L("Votre marché", "Your market"), gp.market, 2),
+    el("p", "c-note", L("Le projet déclaré guide le coach et le cockpit. Rien n’est deviné : un champ vide reste vide.", "The declared project guides the coach and the cockpit. Nothing is guessed: a blank field stays blank.")));
   const msg = el("p", "c-note");
   if (admin) { const b = el("button", "btn btn-small", L("Enregistrer", "Save")); b.type = "submit"; form.append(b); }
   else msg.textContent = L("Réservé aux administrateurs du client.", "Client administrators only.");
@@ -300,6 +319,7 @@ export function renderSettings(me, save, serviceAccount, api) {
     e.preventDefault(); const fd = new FormData(form); const split = (k) => String(fd.get(k) ?? "").split(",").map((x) => x.trim()).filter(Boolean);
     const body = { gscProperties: split("gscProperties"), ga4Properties: split("ga4Properties"), bingSites: split("bingSites"), gtmContainers: split("gtmContainers"), clarityProjects: split("clarityProjects") };
     const key = String(fd.get("bingApiKey") ?? "").trim(); if (key) body.bingApiKey = key;
+    if (fd.get("growthGoal") !== null) body.growthProfile = { goal: String(fd.get("growthGoal") ?? ""), offer: String(fd.get("growthOffer") ?? ""), audience: String(fd.get("growthAudience") ?? ""), market: String(fd.get("growthMarket") ?? "") };
     try { await save(body); msg.textContent = L("Enregistré.", "Saved."); msg.className = "c-note"; } catch (error) { msg.textContent = error.message; msg.className = "c-error"; }
   };
   return serviceAccount === undefined ? [form, msg] : [renderGtmAccess(serviceAccount), form, msg];

@@ -27,7 +27,7 @@ export function workspaceHandoff(location, storage, now = Date.now()) {
   storage.removeItem(key); return null;
 }
 import { journeyContent } from '../journey-content.js';
-import { DECISION_AREAS, DECISION_VIEWS } from './decision-navigation.js';
+import { DECISION_AREAS, DECISION_VIEWS, RETIRED_AREAS } from './decision-navigation.js';
 
 /** A website feature choice survives sign-in without selecting a tenant or
  * granting access. Only known product destinations may be restored. */
@@ -39,6 +39,11 @@ export function featureHandoff(location, storage, now = Date.now()) {
   for (const area of DECISION_AREAS) {
     routes.add(`#${area.id}`);
     for (const view of DECISION_VIEWS[area.id] || []) routes.add(`#${area.id}/${view.id}`);
+  }
+  // Retired five-zone map deep links stay valid product destinations.
+  for (const [area, views] of Object.entries(RETIRED_AREAS)) {
+    routes.add(`#${area}`);
+    for (const view of views) routes.add(`#${area}/${view}`);
   }
   try {
     if (location.hash === '#c-public-read') { storage.removeItem(key); return null; }

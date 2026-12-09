@@ -48,7 +48,7 @@ function operationData(f) {
 
 const app = express();
 app.use((req, res, next) => { res.setHeader('Content-Security-Policy', policy); res.setHeader('X-Content-Type-Options', 'nosniff'); next(); });
-app.get('/console/auth.js', (req, res) => res.type('application/javascript').send('export const handleRedirect=async()=>({}),accessToken=async()=>"synthetic-test-token",currentTenant=()=>null,setTenant=()=>{},accountConsoleUrl=()=>"#settings",login=async()=>{},logout=()=>{};'));
+app.get('/console/auth.js', (req, res) => res.type('application/javascript').send('export const handleRedirect=async()=>({}),accessToken=async()=>"synthetic-test-token",currentTenant=()=>null,setTenant=()=>{},accountConsoleUrl=()=>"#settings",login=async()=>{},logout=()=>{},signup=async()=>{};'));
 app.use('/api', express.json(), (req, res) => {
   const route = req.path.replace(/^\/console/, ''), id = req.get('x-tenant'), f = fixtures.get(id);
   calls.push({ id, route, method: req.method, body: req.body || {}, at: Date.now() });

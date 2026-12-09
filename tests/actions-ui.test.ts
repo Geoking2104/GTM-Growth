@@ -40,6 +40,7 @@ const catalog = {
 const apiWith = () => vi.fn(async (route: string, body?: Record<string, unknown>) => {
   if (route === "/actions/catalog") return catalog;
   if (route === "/actions/operations") return { version: catalog.version, operations: [operation("proposed")] };
+  if (route === "/actions/unified") return { modelVersion: 1, actions: [] };
   if (route === "/actions/propose") return { operation: operation("proposed"), auditTrail: [event(1, "proposed")] };
   if (route === "/actions/execute")
     return { replay: false, operation: operation("succeeded", 1), attempt: { id: "att-1", status: "succeeded", outcome: "succeeded", detail: "", result: null, startedAt: 1_763_900_000_100, completedAt: 1_763_900_001_000 }, auditTrail: [event(1, "approved"), event(2, "claimed"), event(3, "succeeded")] };
@@ -151,7 +152,7 @@ it("resolves a reconciling operation on a verified external outcome", async () =
   await vi.waitFor(() => expect(root!.querySelector("details")!.textContent).toContain("resolved"));
 });
 
-it("keeps every gesture read-only for a member: catalog and ledger only", async () => {
+it("keeps every gesture read-only for a member: catalog, ledger and unified registry only", async () => {
   const { document } = dom("en");
   const api = apiWith();
   const { renderOpsActions } = await import("../site/console/actions.js");
@@ -163,10 +164,12 @@ it("keeps every gesture read-only for a member: catalog and ledger only", async 
   expect(root!.querySelector("select")).toBeNull();
   const buttons = [...root!.querySelectorAll<HTMLButtonElement>("button")];
   expect(buttons.length).toBe(0);
-  /* The ledger fetch may still be in flight when the catalog is rendered. */
-  await vi.waitFor(() => expect(api.mock.calls.map((call: any[]) => call[0]).sort()).toEqual(["/actions/catalog", "/actions/operations"]));
+  /* The ledger fetch may still be in flight when the catalog is rendered; the
+   unified registry is a third read, never a gesture. */
+  await vi.waitFor(() => expect(api.mock.calls.map((call: any[]) => call[0]).sort()).toEqual(["/actions/catalog", "/actions/operations", "/actions/unified"]));
   expect(root!.textContent).toContain("proposed");
   expect(root!.textContent).toContain("Attempts");
+  expect(root!.textContent).toContain("No mapped action yet");
 });
 
 it("surfaces a refused gesture without inventing a state", async () => {

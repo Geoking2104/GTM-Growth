@@ -22,6 +22,16 @@ on:
         required: false
         default: false
         type: boolean
+      sync_registration_allowed:
+        description: 'Enable user self-registration (registrationAllowed=true) on the existing GTM Growth realm only'
+        required: false
+        default: false
+        type: boolean
+      registration_only:
+        description: 'Maintenance only: enable self-registration on the gtm-growth realm (sync-registration-allowed.sh) without rebuilding or redeploying containers'
+        required: false
+        default: false
+        type: boolean
       pap_readiness_only:
         description: 'Inspect PAP prerequisites without rebuilding or changing configuration'
         required: false
@@ -66,6 +76,8 @@ jobs:
           VPS_DEPLOY_KEY: ${{ secrets.VPS_SSH_KEY }}
           ENABLE_REPORT_ACCESS: ${{ inputs.enable_report_access }}
           SYNC_LOGIN_TITLES: ${{ inputs.sync_login_titles }}
+          SYNC_REGISTRATION_ALLOWED: ${{ inputs.sync_registration_allowed }}
+          REGISTRATION_ONLY: ${{ inputs.registration_only }}
           PAP_READINESS_ONLY: ${{ inputs.pap_readiness_only }}
           APPLY_MCP_OAUTH: ${{ inputs.apply_mcp_oauth }}
           RELOAD_NGINX: ${{ inputs.reload_nginx }}
@@ -75,6 +87,10 @@ jobs:
           set -euo pipefail
           if [[ "$ENABLE_REPORT_ACCESS" == true && "$SYNC_LOGIN_TITLES $PAP_READINESS_ONLY $APPLY_MCP_OAUTH $RELOAD_NGINX $SYNC_GOOGLE_API_KEY" != "false false false false false" ]]; then
             echo "Run report activation separately from other operations." >&2
+            exit 1
+          fi
+          if [[ "$REGISTRATION_ONLY" == true && "$SYNC_LOGIN_TITLES $PAP_READINESS_ONLY $APPLY_MCP_OAUTH $RELOAD_NGINX $ENABLE_REPORT_ACCESS $SYNC_GOOGLE_API_KEY" != "false false false false false false" ]]; then
+            echo "Run registration-only maintenance separately from other operations." >&2
             exit 1
           fi
           if [ "${SYNC_GOOGLE_API_KEY}" = true ]; then
@@ -102,7 +118,7 @@ jobs:
             -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
             -o UserKnownHostsFile="$ssh_dir/known_hosts" -o GlobalKnownHostsFile=/dev/null \
             -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
-            "$VPS_DEPLOY_USER@51.210.9.71" "bash -se -- ${SYNC_LOGIN_TITLES:-false} ${PAP_READINESS_ONLY:-false} ${APPLY_MCP_OAUTH:-false} ${RELOAD_NGINX:-false} ${ENABLE_REPORT_ACCESS:-false}" <<'REMOTE'
+            "$VPS_DEPLOY_USER@51.210.9.71" "bash -se -- ${SYNC_LOGIN_TITLES:-false} ${PAP_READINESS_ONLY:-false} ${APPLY_MCP_OAUTH:-false} ${RELOAD_NGINX:-false} ${ENABLE_REPORT_ACCESS:-false} ${SYNC_REGISTRATION_ALLOWED:-false} ${REGISTRATION_ONLY:-false}" <<'REMOTE'
             set -euo pipefail
             git config --global --add safe.directory /opt/gtm-growth
             cd /opt/gtm-growth
@@ -120,6 +136,11 @@ jobs:
               bash deploy/kayroslab-vps/pap-readiness.sh
               exit
             fi
+            if [ "${7:-false}" = true ]; then
+              # Maintenance only: no MCP OAuth helper, no image build, no container change.
+              bash deploy/kayroslab-vps/sync-registration-allowed.sh
+              exit
+            fi
             if [ -x deploy/kayroslab-vps/release-mcp-oauth.sh ]; then
               bash deploy/kayroslab-vps/release-mcp-oauth.sh --ensure-env=true --nginx="${4:-false}" --apply-keycloak=false
             fi
@@ -129,6 +150,9 @@ jobs:
             fi
             if [ "${1:-false}" = true ]; then
               bash deploy/kayroslab-vps/sync-login-titles.sh
+            fi
+            if [ "${6:-false}" = true ]; then
+              bash deploy/kayroslab-vps/sync-registration-allowed.sh
             fi
           REMOTE
 

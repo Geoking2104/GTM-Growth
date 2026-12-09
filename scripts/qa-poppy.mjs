@@ -11,7 +11,7 @@ await fs.mkdir(output, { recursive: true });
 try {
   for (const lang of ['en', 'fr']) for (const width of [390, 1440]) for (const consent of [true, false]) {
     const page = await browser.newPage({ viewport: { width, height: 1000 } }); const errors = []; page.on('pageerror', e => errors.push(e.message)); let revoked = false;
-    await page.route('**/console/auth.js', r => r.fulfill({ contentType: 'text/javascript', body: 'export const handleRedirect=async()=>({}),accessToken=async()=>"fixture",login=async()=>{};' }));
+    await page.route('**/console/auth.js', r => r.fulfill({ contentType: 'text/javascript', body: 'export const handleRedirect=async()=>({}),accessToken=async()=>"fixture",login=async()=>{},signup=async()=>{};' }));
     await page.route('**/api/poppy/console/**', async route => {
       const path = new URL(route.request().url()).pathname; const body = route.request().postDataJSON();
       if (path.endsWith('/revoke')) { revoked = true; await route.fulfill({ json: { revoked: true } }); return; }
