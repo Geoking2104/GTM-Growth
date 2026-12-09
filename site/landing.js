@@ -114,7 +114,10 @@ function renderInitialResult(url, report) {
   nextPanel.append(nextPanelTitle, nextPanelBody, nextPanelCta, nextPanelSignup, nextPanelContact);
   result.replaceChildren(head, metrics, charts, geo, actions, next, panel("address", heading, addressNote, renderChecks(report)), apiHeading, note, tables, inventory, nextPanel);
   result.hidden = false;
-  result.scrollIntoView({ behavior: "instant", block: "start" });
+  const header = document.querySelector(".site-header");
+  const headerBottom = Math.max(0, header?.getBoundingClientRect().bottom ?? 0);
+  const top = window.scrollY + result.getBoundingClientRect().top - headerBottom - 12;
+  window.scrollTo({ top, behavior: "instant" });
   title.focus({ preventScroll: true });
   return { score, verdictText, explanation, note, tables, map, actions, stamp, metrics, charts, mapActivity, geoBody, report };
 }
