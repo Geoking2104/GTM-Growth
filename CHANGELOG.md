@@ -4,6 +4,17 @@
 
 ### Added
 
+- New read-only MCP tool `geo_report_pdf`: renders the client-ready GEO report
+  PDF for one public URL — the exact document the console "Générer le PDF"
+  button and the CLI `geo-report` command produce (fresh GEO audit,
+  seven-engine readiness, citability, the A4 pdfkit pipeline) — and returns
+  it as base64 with a suggested filename, byte size, score and band. Exports
+  above 2 MB are refused instead of truncated (the console or CLI export
+  serves them); nothing is stored or sent, and the tool fetches the same
+  public URLs an AI crawler reads. Documented in `docs/mcp/TOOLS.md` and the
+  agent skill; unit tests cover the registry, argument validation, base64
+  payload, branding inputs, citability tolerance, temp-file cleanup and the
+  size bound through the real dispatcher.
 - One versioned unified action model (U03.01): audit findings, coach
   proposals, Campaign Studio actions, Apply Mode diffs and pre-approved
   (PAP) operations all map onto the same record with a deterministic ID, so
