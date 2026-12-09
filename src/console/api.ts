@@ -211,11 +211,7 @@ export function tenancyMiddleware(config: OidcConfig | null, store: TenantStore)
     const locals = res.locals as Locals;
     const requested = str(req.headers["x-tenant"]);
     try {
-      // GET /me describes the signed-in identity only: an account just created
-      // through self-registration (no workspace yet) gets an empty context so
-      // the console can welcome and guide it. Every other route keeps the
-      // default deny — scopeRequest refuses a null tenant.
-      locals.tenancy = resolveTenant(locals.user ?? {}, store, config?.issuer ?? "", requested, { allowNoTenant: req.method === "GET" && req.path === "/me" });
+      locals.tenancy = resolveTenant(locals.user ?? {}, store, config?.issuer ?? "", requested);
       return next();
     } catch (error) {
       return fail(res, error instanceof TenantAccessError ? error.status : 403, (error as Error).message);

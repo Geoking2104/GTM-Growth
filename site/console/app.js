@@ -590,7 +590,7 @@ async function start() {
     const me = await resolveWorkspace(async (tenant) => {
       const res = await fetch(`${API_BASE}/me`, { headers: { Authorization: `Bearer ${token}`, ...(tenant ? { "X-Tenant": tenant } : {}) } });
       const value = await res.json();
-      if (!res.ok) throw new Error(value.error || `Erreur ${res.status}`);
+      if (!res.ok) throw Object.assign(new Error(value.error || `Erreur ${res.status}`), { status: res.status });
       return value;
     }, handoff?.tenant || selectedTenant(), id => sessionStorage.setItem("gtm-console-selected", id));
     if (handoff) {
@@ -634,11 +634,19 @@ async function start() {
       if (!me.tenant.ga4Properties?.includes(state.ga4Property)) state.ga4Property = me.tenant.ga4Properties?.[0] || "";
       if (!me.tenant.bingSites?.includes(state.bingSite)) state.bingSite = me.tenant.bingSites?.[0] || "";
     }
-    // Self-registered account (public audit handoff): identity is valid but no
-    // workspace is attached yet. The console must welcome it instead of the
-    // previous dead end ("Espace indisponible").
-    if (!me.tenant && !me.platformAdmin && !(me.memberships?.length)) state.noWorkspace = true;
-  } catch (error) { state.contextError = error; $("#c-user").textContent = LANG === "fr" ? "Espace indisponible" : "Workspace unavailable"; }
+  } catch (error) {
+    // Self-registered account (public audit handoff): the identity is valid but
+    // no workspace is attached yet, so GET /me keeps the deny-by-default 403
+    // ("Ce compte n'est rattaché à aucun tenant actif."). The console welcomes
+    // this account instead of the previous dead end ("Espace indisponible").
+    // Any other failure (suspended tenant, spoofed X-Tenant…) stays an error.
+    if (error?.status === 403 && /rattaché à aucun tenant actif/.test(String(error?.message ?? ""))) {
+      state.noWorkspace = true;
+      $("#c-user").textContent = LANG === "fr" ? "Compte créé · espace en attente" : "Account created · workspace pending";
+    } else {
+      state.contextError = error; $("#c-user").textContent = LANG === "fr" ? "Espace indisponible" : "Workspace unavailable";
+    }
+  }
   $("#c-url").value = state.url; $("#c-property").value = state.property; $("#c-ga4").value = state.ga4Property; $("#c-bing").value = state.bingSite;
   picker.onsubmit = (e) => {
     e.preventDefault();
