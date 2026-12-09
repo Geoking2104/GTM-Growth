@@ -377,6 +377,15 @@ function launchWizard() {
 }
 let started = false;
 let current = { section: "overview", tab: "" };
+/* U02.05 — Le focus suit la navigation : après le premier rendu, chaque
+ * navigation place le focus sur le panneau affiché, jamais sur une cible perdue. */
+let firstShowDone = false;
+function focusPanel() {
+  if (!firstShowDone) { firstShowDone = true; return; }
+  const panel = document.querySelector("#c-panel");
+  const active = document.activeElement ?? null;
+  if (panel && !(active && panel.contains(active))) panel.focus?.({ preventScroll: true });
+}
 function routeFromHash() {
   const [section, tab, id] = location.hash.slice(1).split('/');
   const pinId = section === 'ops' && tab === 'articles' && /^[0-9a-f-]{36}$/.test(id || '') ? id : undefined;
@@ -444,6 +453,7 @@ async function show(sectionId, tabId, initialFilters) {
     b.onclick = () => show(section.id, x.id); tabs.append(b);
   }
   const panel = el("section", "app-panel c-panel"); panel.setAttribute("role", "tabpanel");
+  panel.id = "c-panel"; panel.setAttribute("tabindex", "-1"); // U02.05: keyboard focus target for in-place navigation
   $("#c-panels").replaceChildren(panel);
   const feature = consoleFeature(section.id, tab.id, LANG);
   panel.dataset.artScope = feature?.id || section.id;
@@ -458,21 +468,22 @@ async function show(sectionId, tabId, initialFilters) {
   const guide = isHub ? null : renderFeatureGuide(section.id, tab.id, LANG);
   if (guide) panel.append(guide);
   if (!state.me?.tenant && !["platform","portfolio"].includes(section.id) && !(section.id === 'settings' && tab.id === 'access' && state.me?.platformAdmin)) {
-    panel.append(renderDataGuide("tenant", { error: state.contextError })); return;
+    panel.append(renderDataGuide("tenant", { error: state.contextError })); focusPanel(); return;
   }
 
   if (state.me?.tenant && ['ga4','crm'].includes(section.id)) panel.append(renderMeasurementBanner({ api, state }));
-  if (tab.action) { panel.append(renderAction(tab.action, { state, api, automaticRoutes })); return; }
-  if (!state.url && tab.needsDomain !== false) { panel.append(renderDataGuide("domain")); return; }
+  if (tab.action) { panel.append(renderAction(tab.action, { state, api, automaticRoutes })); focusPanel(); return; }
+  if (!state.url && tab.needsDomain !== false) { panel.append(renderDataGuide("domain")); focusPanel(); return; }
   const loading = tab.progress ? el("div", "c-source-progress-host") : el("p", "c-loading", t("loadingOverview")); panel.append(loading);
   try {
     const nodes = await tab.async(tab.progress ? loading : initialFilters);
     if (epoch === viewEpoch && panel.isConnected) {
       loading.replaceWith(...[nodes].flat());
       mountedEditor = [nodes].flat().find(node => typeof node?.dispose === 'function') || null;
+      focusPanel();
     } else for (const node of [nodes].flat()) node?.dispose?.();
   }
-  catch (error) { if (panel.isConnected) loading.replaceWith(renderDataGuide(section.id, { error, retry: rerender })); }
+  catch (error) { if (panel.isConnected) { loading.replaceWith(renderDataGuide(section.id, { error, retry: rerender })); focusPanel(); } }
 }
 
 function mountNav() {
@@ -536,8 +547,27 @@ function mountNav() {
     }
     if (!results.children.length) results.append(el('li', 'c-note', LANG === 'fr' ? 'Aucun outil trouvé.' : 'No matching tool.'));
   };
-  search.onkeydown = e => { if (e.key === 'Enter') results.querySelector('a')?.click(); if (e.key === 'Escape') { search.value = ''; results.replaceChildren(); } };
-  document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('.app-side').classList.add('is-nav-open'); navToggle.setAttribute('aria-expanded', 'true'); search.focus(); } });
+  // U02.05 — palette au clavier : ↓ entre dans les résultats, ↑ remonte jusqu'à la recherche.
+  search.onkeydown = e => {
+    if (e.key === 'Enter') results.querySelector('a')?.click();
+    if (e.key === 'Escape') { search.value = ''; results.replaceChildren(); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); results.querySelector('a')?.focus?.(); }
+  };
+  results.onkeydown = e => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const links = [...results.querySelectorAll('a')];
+    if (!links.length) return;
+    const i = links.indexOf(document.activeElement);
+    if (i === 0 && e.key === 'ArrowUp') { search.focus?.(); return; }
+    const next = e.key === 'ArrowDown' ? (links[i + 1] ?? links[0]) : (links[i - 1] ?? null);
+    (next ?? search).focus?.();
+  };
+  document.addEventListener('keydown', e => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('.app-side').classList.add('is-nav-open'); navToggle.setAttribute('aria-expanded', 'true'); search.focus(); }
+    // U02.05 — Esc referme le volet de navigation et rend le focus au bouton.
+    if (e.key === 'Escape' && e.target !== search && $('.app-side').classList.contains('is-nav-open')) { $('.app-side').classList.remove('is-nav-open'); navToggle.setAttribute('aria-expanded', 'false'); navToggle.focus?.(); }
+  });
 }
 
 function i18nStatic() {
