@@ -150,6 +150,8 @@ describe("GEO v2 remaining evidence collectors", () => {
     const audit = await runGeoAudit({ url: BASE, fetcher: fakeFetcher(altered) });
     const result = await collectAutomaticV2(audit, [], { pageHtml: altered });
     expect(control(result, "B03")).toMatchObject({ status: "measured", earned: 0 });
+    // The proof must name the unmet criterion, never a bare "review".
+    expect(control(result, "B03").proof?.value).toContain("Missing matching JSON-LD sameAs: x_twitter");
     expect(control(result, "B04").status).toBe("unknown");
     expect(control(result, "B05").status).toBe("unknown");
   });

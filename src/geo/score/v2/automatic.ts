@@ -12,6 +12,12 @@ import { collectSupplementalV2, type V2SupplementalSources } from "./supplementa
  */
 export interface V2HttpExtras extends V2SupplementalSources {}
 
+/**
+ * Shared descriptive-title rule (decision GEO-FRAMEWORK-CORRESPONDENCE #1):
+ * the public SEO metadata table and the v2 M01 control apply the same
+ * 20-60 trimmed-character target, so the two surfaces never disagree.
+ */
+
 export async function collectAutomaticV2(
   audit: GeoAuditResult,
   renderFindings: readonly CoverageObservation[] = [],

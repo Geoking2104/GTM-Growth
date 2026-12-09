@@ -57,7 +57,7 @@ describe("shared GEO audit contract", () => {
     expect(audit.checks.filter(row => row.max > 0)).toHaveLength(41);
     const historic = await runGeoAudit({ url, fetcher, historicalV1: true });
     expect(historic.checks.find(c => c.id === "meta.title")?.status).toBe("pass");
-    expect(audit.checks.find(c => c.id === "meta.title")?.status).toBe("fail");
+    expect(audit.checks.find(c => c.id === "meta.title")?.status).toBe("partial");
   });
 
   it("attributes robots and discovery evidence to the final origin after a redirect", async () => {

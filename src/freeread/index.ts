@@ -71,7 +71,7 @@ export interface FreeReadResult {
   socialProfiles: FreeReadSocialProfile[];
   /** Observed page facts for a clearly hypothetical customer journey. */
   journeyContext: JourneyContext;
-  pageSignals: { title: string; description: string; htmlLang: string; h1: string[]; h2: string[]; h2Count?: number; h3Count?: number };
+  pageSignals: { title: string; description: string; htmlLang: string; h1: string[]; h2: string[]; h3: string[]; headingCounts?: { h2: number; h3: number }; h2Count?: number; h3Count?: number };
   evidence: FreeReadEvidence;
   tables: DataTable[];
   /** Sitemap architecture and freshness data for the free visual map. */
@@ -275,6 +275,9 @@ export async function runFreeReadWithAudit(options: FreeReadOptions) {
       h2Count: page.status === 200 || page.status === 203 ? doc.all("h2").length : undefined,
       h3Count: page.status === 200 || page.status === 203 ? doc.all("h3").length : undefined,
       h2: doc.all("h2").slice(0, 8).map((node) => doc.textOf(node).replace(/\s+/g, " ").trim().slice(0, 130)),
+      h3: doc.all("h3").slice(0, 8).map((node) => doc.textOf(node).replace(/\s+/g, " ").trim().slice(0, 130)),
+      // Full observed counts (the h2/h3 lists above are bounded for display).
+      headingCounts: page.status === 200 || page.status === 203 ? { h2: doc.all("h2").length, h3: doc.all("h3").length } : undefined,
     },
     tables,
     sitemapMap: buildSitemapMap(sitemap?.body ?? null, sitemap?.url ?? null, host),

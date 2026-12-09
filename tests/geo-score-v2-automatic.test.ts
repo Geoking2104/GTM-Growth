@@ -24,6 +24,8 @@ const fetcher: Fetcher = async (url): Promise<FetchResult> => {
 describe("automatic v2 HTTP collectors", () => {
   it("measures explicitly proven controls and leaves rendering unmeasured", async () => {
     const audit = await runGeoAudit({ url: "https://acme.test/", fetcher });
+    // Shared 20-60 character title rule (M01): probe with a compliant title.
+    audit.details.meta.title = "Acme AI visibility measurement for teams";
     const result = await collectAutomaticV2(audit);
     expect(result.gridVersion).toBe("v2.1.0");
     expect(result.status).toBe("incomplete");
@@ -31,7 +33,7 @@ describe("automatic v2 HTTP collectors", () => {
     expect(result.applicableMaximum).toBeGreaterThan(0);
     expect(result.byCategory.rendering.unknown).toBe(12);
     expect(result.byCategory.meta.applicable).toBe(10);
-    expect(result.byCategory.meta.earned).toBe(7);
+    expect(result.byCategory.meta.earned).toBe(10);
     expect(result.unmeasuredControls).toContain("P01");
     expect(result.unmeasuredControls).toContain("B04");
     expect(result.controls.find(control => control.controlId === "D01")).toMatchObject({ status: "measured", earned: 0 });
@@ -44,6 +46,34 @@ describe("automatic v2 HTTP collectors", () => {
     expect(result.controls.find(control => control.controlId === "P01")).toMatchObject({
       status: "unknown", earned: null, proof: null,
     });
+  });
+
+  it("applies the shared 20-60 character title rule to M01", async () => {
+    const audit = await runGeoAudit({ url: "https://acme.test/", fetcher });
+    const probe = async (title: string) => {
+      const details = { ...audit.details, meta: { ...audit.details.meta, title } };
+      const result = await collectAutomaticV2({ ...audit, details });
+      const m01 = result.controls.find(control => control.controlId === "M01")!;
+      return { earned: m01.earned, evidence: m01.proof?.value ?? "" };
+    };
+    expect((await probe("Acme")).earned).toBe(0);
+    expect((await probe("A".repeat(19))).earned).toBe(0);
+    expect((await probe("A".repeat(20))).earned).toBe(3);
+    expect((await probe("A".repeat(60))).earned).toBe(3);
+    expect((await probe("A".repeat(61))).earned).toBe(0);
+    const short = await probe("Acme");
+    expect(short.evidence).toContain("4 characters");
+    expect(short.evidence).toContain("required 20–60");
+  });
+
+  it("separates explicitly allowed bots from wildcard-only permissions in R02", async () => {
+    const audit = await runGeoAudit({ url: "https://acme.test/", fetcher });
+    const result = await collectAutomaticV2(audit);
+    const r02 = result.controls.find(control => control.controlId === "R02")!;
+    expect(r02.status).toBe("measured");
+    expect(r02.earned).toBe(4);
+    expect(r02.proof?.value).toContain("OAI-SearchBot: wildcard allow");
+    expect(r02.proof?.value).toContain("Claude-SearchBot: wildcard allow");
   });
 
   it("awards the last 4 llms points only above 1000 words", async () => {

@@ -1,6 +1,13 @@
-import { WEIGHTS, TITLE_MIN, TITLE_MAX, titleLengthOk } from "../config.js";
+import { META_TITLE_PARTIAL_SCORE, WEIGHTS, TITLE_MIN, TITLE_MAX, titleLengthOk } from "../config.js";
 import type { HtmlDoc } from "../html.js";
 import type { CategoryResult, GeoCheck, MetaAudit } from "../types.js";
+
+/**
+ * Shared descriptive-title rule (decision GEO-FRAMEWORK-CORRESPONDENCE #1):
+ * 20-60 trimmed characters, the same target the public SEO metadata table
+ * and the v2 M01 control apply, so the connector and the console never
+ * disagree about the same title.
+ */
 
 /**
  * Audit the head-level signals AI engines and classic crawlers both read:
@@ -53,9 +60,9 @@ export function auditMeta(
     check(
       "meta.title",
       "Title tag",
-      titleOk ? WEIGHTS.meta_title : 0,
+      titleOk ? WEIGHTS.meta_title : title ? META_TITLE_PARTIAL_SCORE : 0,
       WEIGHTS.meta_title,
-      titleOk ? "pass" : "fail",
+      titleOk ? "pass" : title ? "partial" : "fail",
       title ? `${data.titleLength} characters: "${title.slice(0, 80)}"` : "No <title>",
       titleOk ? undefined : `Write a title of ${TITLE_MIN}–${TITLE_MAX} characters that names the entity and the page topic.`
     ),

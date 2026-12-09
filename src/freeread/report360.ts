@@ -83,6 +83,7 @@ export interface FreeReport360 {
   sourcePreview?: {
     kind: "observed_html_reconstruction";
     title: string; description: string; heading: string; subheadings: string[];
+    headingCounts?: { h2: number; h3: number };
     h2Count?: number; h3Count?: number;
     observedAt: string; screenshotUrl: null;
   };
@@ -101,7 +102,7 @@ interface ReportInput {
   evidence: FreeReadEvidence;
   tables: DataTable[];
   geoV2?: V2CoverageScore;
-  pageSignals?: { title: string; description: string; h1: string[]; h2: string[]; h2Count?: number; h3Count?: number };
+  pageSignals?: { title: string; description: string; h1: string[]; h2: string[]; headingCounts?: { h2: number; h3: number }; h2Count?: number; h3Count?: number };
 }
 
 const SEO_ACTIONS: Record<string, {
@@ -216,7 +217,9 @@ export function buildFreeReport360(input: ReportInput): FreeReport360 {
       description: (input.pageSignals?.description ?? "").slice(0, 180),
       heading: (input.pageSignals?.h1?.[0] ?? "").slice(0, 130),
       subheadings: (input.pageSignals?.h2 ?? []).slice(0, 4).map(heading => heading.slice(0, 130)),
-      h2Count: input.pageSignals?.h2Count, h3Count: input.pageSignals?.h3Count,
+      headingCounts: input.pageSignals?.headingCounts,
+      h2Count: input.pageSignals?.h2Count ?? input.pageSignals?.headingCounts?.h2,
+      h3Count: input.pageSignals?.h3Count ?? input.pageSignals?.headingCounts?.h3,
       observedAt, screenshotUrl: null,
     },
   };
