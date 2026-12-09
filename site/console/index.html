@@ -69,6 +69,7 @@
 
 <!-- Console : reprend exactement la structure de la section #console du site -->
 <div id="c-app" class="app c-app" hidden>
+  <a class="skip-link" href="#c-panel" data-i18n="skipToContent">Aller au contenu principal</a>
   <div class="app-body">
     <aside class="app-side">
       <button type="button" class="app-switch" id="c-switch" aria-expanded="false" aria-controls="c-picker">
@@ -93,9 +94,9 @@
       <ul class="app-nav" id="c-nav-act"></ul>
       <a class="app-side-foot" id="c-account" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2 2M16.4 16.4l2 2M18.4 5.6l-2 2M7.6 16.4l-2 2"/></svg><span data-i18n="settings">Mon compte</span></a>
     </aside>
-    <div class="app-main">
+    <main class="app-main">
       <div class="app-head">
-        <p class="app-crumb"><span id="c-crumb-site">—</span> <span aria-hidden="true">▸</span> <strong id="c-crumb">Vue d’ensemble</strong></p>
+        <p class="app-crumb"><span id="c-crumb-site">—</span> <span aria-hidden="true">▸</span> <strong id="c-crumb" aria-live="polite">Vue d’ensemble</strong></p>
         <div class="app-filters">
           <span class="app-pill dashed" id="c-user"></span>
           <span class="app-pill" id="c-live"></span>
@@ -111,7 +112,7 @@
         <ul id="c-background-jobs" aria-live="polite"></ul>
       </details>
       <div id="c-panels"></div>
-    </div>
+    </main>
   </div>
 </div>
 <script type="module" src="app.js"></script>
