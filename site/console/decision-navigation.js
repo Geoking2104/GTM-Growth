@@ -53,7 +53,7 @@ export const DECISION_VIEWS = {
       item('#local_seo/website','globe','Auditer mon site','Audit my website','Rassemblez les constats SEO et les prochaines corrections.','Gather SEO findings and next corrections.'),
       item('#geo','geo','Préparer le site pour les moteurs IA','Prepare for AI engines','Contrôlez robots.txt, llms.txt et les données structurées.','Check robots.txt, llms.txt and structured data.'),
       item('#audit','audit','Examiner les pages','Inspect pages','Repérez les titres, liens et balises à corriger.','Find titles, links and tags to fix.'),
-      item('#performance','performance','Améliorer la vitesse','Improve speed','Distinguez tests de laboratoire et mesures terrain.','Separate lab tests from field measurements.'),
+      item('#performance/psi','performance','Améliorer la vitesse','Improve speed','Distinguez tests de laboratoire et mesures terrain.','Separate lab tests from field measurements.'),
       item('#sitemap','sitemap','Contrôler la découverte des pages','Check page discovery','Explorez et auditez le sitemap.','Explore and audit the sitemap.'),
       item('#citability','citability','Faciliter la citation des contenus','Make content easier to cite','Vérifiez la structure des passages citables.','Check the structure of quotable passages.'),
     ] },

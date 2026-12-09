@@ -434,7 +434,12 @@ async function show(sectionId, tabId, initialFilters) {
   }
   if (epoch !== viewEpoch) return;
   mountedEditor?.dispose?.(); mountedEditor = null;
-  const section = ALL.find((s) => s.id === sectionId) ?? ALL[0];
+  // The legacy PageSpeed tool and the "Performance & Revenus" decision area share
+  // the id "performance": pick the section that actually owns the requested tab
+  // (e.g. #impact/analytics → performance/analytics) instead of the first match.
+  const sameId = ALL.filter((s) => s.id === sectionId);
+  const section = (tabId ? sameId.find((s) => s.build().tabs.some((x) => x.id === tabId)) : undefined)
+    ?? (sameId.length > 1 && !tabId ? sameId.find((s) => s.decision) : undefined) ?? sameId[0] ?? ALL[0];
   const def = section.build();
   const requestedTab = !state.me?.tenant && state.me?.platformAdmin && section.id === 'settings' && !tabId ? 'access' : tabId;
   const tab = def.tabs.find((x) => x.id === requestedTab) ?? def.tabs[0];
@@ -577,7 +582,9 @@ function mountNav() {
   document.addEventListener('keydown', e => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('.app-side').classList.add('is-nav-open'); navToggle.setAttribute('aria-expanded', 'true'); search.focus(); }
     // U02.05 — Esc referme le volet de navigation et rend le focus au bouton.
-    if (e.key === 'Escape' && e.target !== search && $('.app-side').classList.contains('is-nav-open')) { $('.app-side').classList.remove('is-nav-open'); navToggle.setAttribute('aria-expanded', 'false'); navToggle.focus?.(); }
+    // A modal dialog on top (e.g. the coach help) handles Escape itself: keep the
+    // mobile navigation drawer open so focus can return to the help trigger inside it.
+    if (e.key === 'Escape' && e.target !== search && !document.querySelector('dialog[open]') && $('.app-side').classList.contains('is-nav-open')) { $('.app-side').classList.remove('is-nav-open'); navToggle.setAttribute('aria-expanded', 'false'); navToggle.focus?.(); }
   });
 }
 
@@ -798,6 +805,6 @@ async function start() {
   // explicitly requested, including the public website onboarding handoff.
   if (state.me?.tenant && !state.requestedDomainUnavailable && state.openRequestedWizard) launchWizard();
 }
-window.addEventListener("hashchange", () => { const [a, b, filters] = routeFromHash(); if (a && ALL.some((x) => x.id === a)) show(a, b, filters); });
+window.addEventListener("hashchange", () => { const [a, b, filters] = routeFromHash(); if (a && (ALL.some((x) => x.id === a) || Object.hasOwn(RETIRED_AREAS, a))) show(a, b, filters); });
 start().catch((error) => { console.error(error); loginScreen(); $("#c-login-error").textContent = error.message; });
 
