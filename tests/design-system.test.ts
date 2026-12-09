@@ -19,7 +19,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
 it("ships a bilingual locale dictionary with FR/EN parity", async () => {
   const { DS_TEXT } = await import("../site/console/design-system.js");
   expect(Object.keys(DS_TEXT.fr).sort()).toEqual(Object.keys(DS_TEXT.en).sort());
-  for (const key of ["close", "cancel", "confirm", "approve", "reject", "observedAt", "scope", "noEvidence", "approvalNote", "state_unknown"]) {
+  for (const key of ["close", "cancel", "confirm", "approve", "reject", "observedAt", "scope", "noEvidence", "approvalNote", "state_unknown", "whyThisNumber", "method", "denominator", "relationships", "nextAction", "missingEvidence", "notAvailable"]) {
     expect(DS_TEXT.fr[key]?.length, key).toBeGreaterThan(3);
     expect(DS_TEXT.en[key]?.length, key).toBeGreaterThan(3);
   }
@@ -27,7 +27,7 @@ it("ships a bilingual locale dictionary with FR/EN parity", async () => {
 
 it("re-exports the shared primitives over render.js and visuals.js", async () => {
   const ds = await import("../site/console/design-system.js");
-  for (const name of ["metrics", "table", "metricIcon", "gauge", "visibilityChart", "sourceBadge", "dsCard", "dsEvidence", "dsStateBadge", "dsNotice", "dsDialog", "dsApproval", "dsText"]) {
+  for (const name of ["metrics", "table", "metricIcon", "gauge", "visibilityChart", "sourceBadge", "dsCard", "dsEvidence", "dsStateBadge", "dsNotice", "dsDialog", "dsApproval", "dsExplain", "dsText"]) {
     expect(typeof (ds as Record<string, unknown>)[name], name).toBe("function");
   }
 });
