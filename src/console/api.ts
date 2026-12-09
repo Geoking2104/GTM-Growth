@@ -265,7 +265,10 @@ async function scopeRequest(route: ConsoleRoute, body: Body, tenancy: TenantCont
   return { url };
 }
 
-const publicTenant = (t: Tenant) => ({ id: t.id, name: t.name, mode: t.mode, domains: t.domains, gscProperties: t.gscProperties, ga4Properties: t.ga4Properties ?? [], bingSites: t.bingSites ?? [], gtmContainers: t.gtmContainers ?? [], clarityProjects: t.clarityProjects ?? [], bingKeyConfigured: Boolean(t.bingApiKey), emailDomains: t.emailDomains, branding: t.branding, siteProfiles: t.siteProfiles ?? {}, usageType: t.usageType ?? null, watchedQueries: t.watchedQueries ?? {}, identityProviders: t.identityProviders, status: t.status });
+const publicTenant = (t: Tenant) => ({ id: t.id, name: t.name, mode: t.mode, domains: t.domains, gscProperties: t.gscProperties, ga4Properties: t.ga4Properties ?? [], bingSites: t.bingSites ?? [], gtmContainers: t.gtmContainers ?? [], clarityProjects: t.clarityProjects ?? [], bingKeyConfigured: Boolean(t.bingApiKey), emailDomains: t.emailDomains, branding: t.branding, siteProfiles: t.siteProfiles ?? {}, growthProfile: t.growthProfile ?? null, usageType: t.usageType ?? null, watchedQueries: t.watchedQueries ?? {}, identityProviders: t.identityProviders, status: t.status });
+
+/** Goal ids shared with the console coach model (site/console/coach-model.js). */
+const GROWTH_GOALS = new Set(["traffic", "leads", "sales", "ai-visibility", "local"]);
 
 export function buildConsoleRouter(routes: ConsoleRoute[], options: ConsoleOptions = {}): Router {
   const router = express.Router();
@@ -344,10 +347,19 @@ export function buildConsoleRouter(routes: ConsoleRoute[], options: ConsoleOptio
       if (!profile || typeof profile !== "object" || Array.isArray(profile) || typeof profile.domain !== "string" || !t.domains.includes(profile.domain) || [profile.name, profile.description, profile.industry].some((v) => typeof v !== "string") || String(profile.name).length > 200 || String(profile.description).length > 500 || String(profile.industry).length > 200) return fail(res, 400, "Profil du site invalide.");
       siteProfiles = { ...t.siteProfiles, [profile.domain]: { name: String(profile.name).trim(), description: String(profile.description).trim(), industry: String(profile.industry).trim() } };
     }
+    let growthProfile = t.growthProfile;
+    if (body.growthProfile !== undefined) {
+      const project = body.growthProfile as Record<string, unknown>;
+      if (!project || typeof project !== "object" || Array.isArray(project) || [project.offer, project.audience, project.market].some((v) => typeof v !== "string") || String(project.offer).length > 500 || String(project.audience).length > 500 || String(project.market).length > 200) return fail(res, 400, "Projet de croissance invalide.");
+      const goal = String(project.goal ?? "");
+      if (goal === "") growthProfile = undefined;
+      else if (!GROWTH_GOALS.has(goal)) return fail(res, 400, "Objectif de croissance inconnu.");
+      else growthProfile = { goal, offer: String(project.offer).trim(), audience: String(project.audience).trim(), market: String(project.market).trim() };
+    }
     let updated: Tenant;
     try { options.cloud?.authorize(t.id, "/tenant/settings", { consume: false, domainCount: new Set(list(body.domains) ?? t.domains).size }); }
     catch (error) { if (error instanceof CloudAccessError) return fail(res, error.status, error.code); throw error; }
-    try { updated = store.upsert({ ...t, usageType, watchedQueries, siteProfiles, ga4Properties: ga4List ?? t.ga4Properties, bingSites: bingList ?? t.bingSites, gtmContainers: gtmList ?? t.gtmContainers, clarityProjects: clarityList ?? t.clarityProjects, bingApiKey: bingKey === undefined ? t.bingApiKey : bingKey || undefined, domains: list(body.domains) ?? t.domains, gscProperties: list(body.gscProperties) ?? t.gscProperties, branding: { ...t.branding, ...(color ? { primaryColor: color } : {}), ...(logo ? { logoUrl: logo } : {}), ...(str(branding.displayName) ? { displayName: str(branding.displayName) } : {}) } }, t); } catch (error) {
+    try { updated = store.upsert({ ...t, usageType, watchedQueries, siteProfiles, growthProfile, ga4Properties: ga4List ?? t.ga4Properties, bingSites: bingList ?? t.bingSites, gtmContainers: gtmList ?? t.gtmContainers, clarityProjects: clarityList ?? t.clarityProjects, bingApiKey: bingKey === undefined ? t.bingApiKey : bingKey || undefined, domains: list(body.domains) ?? t.domains, gscProperties: list(body.gscProperties) ?? t.gscProperties, branding: { ...t.branding, ...(color ? { primaryColor: color } : {}), ...(logo ? { logoUrl: logo } : {}), ...(str(branding.displayName) ? { displayName: str(branding.displayName) } : {}) } }, t); } catch (error) {
       if (error instanceof TenantConflictError) return fail(res, 409, error.message);
       throw error;
     }

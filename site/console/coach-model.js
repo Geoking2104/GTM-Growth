@@ -350,8 +350,8 @@ const access = (status, source) => status?.error || status?.problem || status?.l
 /** A contextual recommendation list, never a forecast or an execution command. */
 export function buildCoachPlan({ profile, me, overview, status, section = 'overview', tab = '' } = {}, language = 'en') {
   const L = (fr, en) => language === 'fr' ? fr : en;
-  const goal = COACH_GOALS.find(item => item.id === profile?.goal) || COACH_GOALS[0];
   const tenant = me?.tenant;
+  const goal = COACH_GOALS.find(item => item.id === (profile?.goal || tenant?.growthProfile?.goal)) || COACH_GOALS[0];
   const active = Boolean(tenant?.id && tenant.status === 'active');
   const domains = hasList(tenant?.domains);
   const steps = [];

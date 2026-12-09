@@ -43,6 +43,8 @@ export interface Tenant {
   watchedQueries?: Record<string, string[]>;
   /** Human-reviewed profiles keyed by an authorized domain. */
   siteProfiles?: Record<string, { name: string; description: string; industry: string }>;
+  /** Growth project declared by the user (wizard or settings): goal id, offer, audience, market. Never guessed. */
+  growthProfile?: { goal: string; offer: string; audience: string; market: string };
   branding: TenantBranding;
   /** Identity providers brokered for this tenant (aliases only, never secrets). */
   identityProviders: string[];
