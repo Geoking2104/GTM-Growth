@@ -4,6 +4,14 @@
 
 ### Added
 
+- Consistent navigation and accessibility behaviour (U02.05): console
+  navigation stays in place (no page reload — the panel is re-rendered and
+  becomes the explicit keyboard focus target after the first paint), a
+  translated skip link jumps straight to the main content, the active area is
+  announced through a polite live region, the ⌘K palette is keyboard-driven
+  (↓/↑ move through the results, Enter opens, Esc closes) and Esc closes the
+  navigation drawer, while the shell gains a single visible keyboard focus
+  style, a global prefers-reduced-motion rule and the main landmark.
 - Contextual explanation for every cockpit KPI and CTA (U02.04): each tile of
   the decision cockpit gains a "Why this number?" disclosure documenting its
   source, observation time, scope, denominator, method, missing evidence,
