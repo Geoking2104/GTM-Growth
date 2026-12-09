@@ -4,6 +4,14 @@
 
 ### Added
 
+- One versioned unified action model (U03.01): audit findings, coach
+  proposals, Campaign Studio actions, Apply Mode diffs and pre-approved
+  (PAP) operations all map onto the same record with a deterministic ID, so
+  every screen and every export shows the same action identity; dedupe keeps
+  every provenance source, the owner and the latest version. A read-only
+  /actions/unified registry route exposes the mapping, and the actions panel
+  shows a FR/EN unified registry table (ID, origins, action, state, owner).
+  The model maps and links only: it never proposes, approves or executes.
 - Consistent navigation and accessibility behaviour (U02.05): console
   navigation stays in place (no page reload — the panel is re-rendered and
   becomes the explicit keyboard focus target after the first paint), a
