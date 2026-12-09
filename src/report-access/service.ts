@@ -32,7 +32,6 @@ interface RecordRow {
   id: string; email_digest: string; ip_digest: string; code_digest: string;
   payload: string; language: ReportLanguage; brand: string | null; created_at: number;
   expires_at: number; attempts: number; consumed_at: number | null; resends: number;
-}  expires_at: number; attempts: number; consumed_at: number | null;
 }
 
 const CODE_TTL_MS = 15 * 60_000;
