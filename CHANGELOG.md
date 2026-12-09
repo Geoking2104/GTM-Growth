@@ -4,6 +4,13 @@
 
 ### Added
 
+- Nine-area decision navigation (U02.02): the console primary navigation is
+  reorganised into Overview, Intelligence, Visibility, Content, Campaigns,
+  Customers, Performance, Reports and Settings; every legacy deep link keeps
+  working (the retired five-area routes redirect into the new map and stay in
+  the handoff whitelist), a persona selector reduces nav complexity without
+  ever hiding a route, and the ⌘K command palette now searches areas, decision
+  views, their items and all legacy tools in FR/EN.
 - Growth project at workspace level (U01.03): the guided setup gains a
   "Your project" step (goal, offer, audience, market) saved through
   /tenant/settings as tenant.growthProfile, with the same fields permanently
