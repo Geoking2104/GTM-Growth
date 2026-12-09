@@ -118,6 +118,41 @@ The repository/CI cannot activate mail without real provider credentials and
 a successful inbox test. A successful Docker deployment is not proof of email
 delivery or export correctness.
 
+## Livraison statique : gzip, cache et UTF-8
+
+Appliqué avec le déploiement quand l'option `reload_nginx` est cochée (sauvegarde, `nginx -t`, retour arrière automatique) :
+
+- `nginx-gtm-static-cache.conf` → `/etc/nginx/conf.d/gtm-static-cache.conf` : deux `map` (`$gtm_cache_class`, `$gtm_cache_control`), utilisées uniquement par le vhost GTM. Les autres sites du VPS ne changent pas.
+- `nginx-gtm-static.conf` → `/etc/nginx/snippets/gtm-static.conf`, inclus dans les blocs `server` de `gtm.kayroslab.com` par `patch-nginx-static-delivery.py` (idempotent) :
+  - gzip pour HTML, CSS, JS, JSON, SVG, XML, RSS et texte (brotli absent : le nginx Ubuntu standard n'a pas le module) ;
+  - `charset utf-8` pour le texte, dont `llms.txt`, `robots.txt`, les flux et les fichiers de clé IndexNow ;
+  - `Cache-Control` : HTML `no-cache` ; CSS/JS/images versionnés `?v=<hash>` (écrits par `scripts/render-landing.mjs`) `public, max-age=31536000, immutable` ; CSS/JS non versionnés 1 h avec revalidation ; images 1 jour ; polices 30 jours ; textes et flux 1 h.
+- `/console/` et `/report/` gardent leurs propres en-têtes (`no-cache`, CSP).
+
+Vérification après déploiement :
+
+```bash
+curl -sI -H 'Accept-Encoding: gzip' https://gtm.kayroslab.com/styles.css | grep -iE 'content-encoding|cache-control'
+```
+
+## IndexNow : publier la clé du site
+
+La clé n'est jamais générée par le dépôt ni par le déploiement. Le générateur reste dans la console.
+
+1. Console → IndexNow → générer une clé pour `gtm.kayroslab.com` (32 caractères hexadécimaux, calculés dans le navigateur).
+2. Publier le fichier `<clé>.txt` à la racine du site, contenant uniquement la clé. Une clé IndexNow est publique par conception : le plus simple est d'ajouter `site/<clé>.txt` au dépôt par une PR, puis de déployer. nginx le sert en `text/plain; charset=utf-8`.
+3. Console → IndexNow → « Vérifier » (ou outil MCP `indexnow_verify`), puis soumettre les URL modifiées.
+4. Bing Webmaster Tools : vérifier le site (balise `msvalidate.01` ou DNS) pour le quota et les rapports.
+
+
+## Clé Google PageSpeed / CrUX (`GOOGLE_API_KEY`)
+
+La clé n'est jamais écrite dans le dépôt. Pour la poser sur le VPS :
+
+1. Créer une clé API dans le projet `gtm-growth-513720`, limitée aux API PageSpeed Insights et Chrome UX Report.
+2. La coller comme secret `GOOGLE_API_KEY` de l'environnement GitHub `production` (Settings → Environments → production). Elle ne transite pas par le chat.
+3. Lancer le workflow `Deploy GTM Growth to KayrosLab VPS` sur `main` avec `confirmation=DEPLOY` et `sync_google_api_key=true`. Le secret est envoyé uniquement sur l'entrée standard SSH ; le script `sync-google-api-key.sh` met à jour `.env.local` (écriture atomique, mode 600), recrée le service `gtm-growth` et n'affiche que `GOOGLE_API_KEY updated`. Si le secret est vide, le run s'arrête avant toute connexion et `.env.local` n'est pas modifié.
+
 ## Keycloak (SSO de la console)
 
 Services ajoutés au compose : `keycloak` (Keycloak 26, `start --import-realm`, mode
@@ -181,3 +216,7 @@ Sauvegarder la base avec l'API de sauvegarde SQLite ou arrêter tous les process
 Le premier accès importe transactionnellement `tenants.json` dans `tenants.json.sqlite3` et conserve le JSON. Arrêter tous les anciens processus avant la migration : les modifications ultérieures au JSON ne sont pas synchronisées. L'application et les scripts de provisionnement doivent utiliser la nouvelle version et le même volume local. Ne pas modifier manuellement le JSON après migration.
 
 Sauvegarder la base par l'API SQLite, ou arrêter tous les processus avant de copier la base avec son éventuel journal. Inclure aussi le JSON historique dans les règles de sauvegarde et d'effacement. Un retour à l'ancien code nécessite un export préalable des données SQLite ; le fichier JSON d'origine n'est plus mis à jour. Les modifications simultanées d'un même client sont refusées avec HTTP 409 et doivent être réessayées après actualisation. SQLite est limité à un même hôte et un disque local.
+
+## Prebuilt release path (VPS package download recovery)
+
+When dependency installation on the shared VPS times out, use **Deploy prebuilt GTM Growth release to OVH** on main with confirmation `DEPLOY`. It validates source on a GitHub runner, builds one image tagged with the exact commit, then requires the existing production environment approval. The production job checks the pinned SSH host key, clean checkout, matching main revision, CPU architecture and Docker storage before transferring the image. Both application and audit worker use the loaded image with `--no-build --pull never`; no global Docker prune, reboot, new registry, secret changes or changes to other applications are performed. Existing named volumes are preserved. The original build-on-VPS procedure remains available. A stale release, insufficient capacity or a failed readiness/public-page check stops the workflow; investigate the receipt instead of blindly retrying. The initial workflow merge triggers a single gated release; subsequent runs can be dispatched manually.

@@ -36,6 +36,8 @@ beside them provide exact mappings and limitations; the diagrams do not imply ne
 | --- | --- | --- |
 | Diagnose | [Public API](PUBLIC_API.md), [GEO](GEO.md), [IndexNow](INDEXNOW.md) | Detailed audit and protocol references |
 | Diagnose | [GEO v2 pilot](architecture/GEO-V2-PLAYWRIGHT-PILOT.md) | Foundations and proposed live-rendering gates |
+| Understand / Measure | [Local-first SEO intelligence](product/OPEN-SOURCE-SEO-ROADMAP.md), [Common Crawl](technical/COMMON-CRAWL-LINKS.md), [Site Audit Pro](technical/SITE-AUDIT-PRO.md) | Retained evidence, imported samples, static verified-host crawl and coverage limits |
+| Coordinate | [Agent Skills](../skills/README.md), [MCP Apps](mcp/APPS.md), [Report Studio](product/REPORT-STUDIO.md), [Agency Client Portal](product/AGENCY-CLIENT-PORTAL.md) | Specialist workflows, read-only views, immutable reports and opt-in sharing |
 | Understand | [Customer Journey integration](product/CUSTOMER-JOURNEY-INTEGRATION.md) | Current product-grounded question contract |
 | Understand | [Console readiness](product/CONSOLE-READINESS.md) | Navigation, scoped data loading and visual catalog |
 | Prepare | [Apply architecture](architecture/APPLY-MODE-MVP.md), [owner scope](specs/APPLY-MODE-v1-2026-11-09.md) | Preview/foundation versus target execution scope |

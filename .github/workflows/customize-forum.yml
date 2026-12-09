@@ -1,5 +1,11 @@
 name: Apply GTM Growth community branding and categories
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - deploy/kayroslab-vps/forum/community/skills-guide.en.md
+      - deploy/kayroslab-vps/forum/community/skills-guide.fr.md
 
 permissions:
   contents: read
@@ -13,17 +19,30 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: production
-    timeout-minutes: 10
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Apply community configuration to the forum
+      - name: Verify and recover the existing Discourse service
         env:
           FORUM_SSH_USER: ${{ secrets.VPS_SSH_USER }}
           FORUM_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-        run: bash deploy/kayroslab-vps/forum/transfer.sh community
+        run: bash deploy/kayroslab-vps/forum/transfer.sh ensure-available
+      - name: Apply community configuration to the forum
+        id: publish
+        env:
+          FORUM_SSH_USER: ${{ secrets.VPS_SSH_USER }}
+          FORUM_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          bash deploy/kayroslab-vps/forum/transfer.sh community | tee "$RUNNER_TEMP/forum-publish.log"
+          topic_id=$(sed -nE 's|^Community skills guide: /t/([1-9][0-9]*)$|\1|p' "$RUNNER_TEMP/forum-publish.log")
+          [[ "$topic_id" =~ ^[1-9][0-9]*$ ]]
+          echo "topic_id=$topic_id" >> "$GITHUB_OUTPUT"
       - name: Check public branding and bilingual category navigation
+        env:
+          TOPIC_ID: ${{ steps.publish.outputs.topic_id }}
         run: |
           set -euo pipefail
           host=https://forum.gtmgrowth.kayroslab.com
@@ -39,4 +58,12 @@ jobs:
               [$names["knowledge-base"], $names.troubleshooting, $names["ideas-board"]] ==
                 (if $locale == "fr" then ["Base de connaissances", "Entraide", "Boîte à idées"]
                  else ["Knowledge Base", "Troubleshooting", "Ideas Board"] end)'
+            curl -fsSL --retry 3 --max-time 30 "$host/t/$TOPIC_ID.json?tl=$locale" | jq -e --argjson id "$TOPIC_ID" --arg locale "$locale" '
+              (.post_stream.posts[] | select(.post_number == 1)) as $post |
+              .id == $id and .visible == true and
+              (.fancy_title | length > 0) and
+              ($post.cooked | contains("https://github.com/Geoking2104/GTM-Growth/blob/main/skills/README.md")) and
+              (if $locale == "fr" then .fancy_title_localized == true and $post.is_localized == true
+               else .locale == "en" and ($post.is_localized != true) end)'
           done
+          echo "[Read the published guide]($host/t/$TOPIC_ID?tl=en) · [Lire le guide]($host/t/$TOPIC_ID?tl=fr)" >> "$GITHUB_STEP_SUMMARY"

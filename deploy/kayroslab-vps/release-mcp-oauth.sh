@@ -250,6 +250,50 @@ if [[ "$RELOAD_NGINX" == true ]]; then
     done
   fi
 
+  # Static delivery on gtm.kayroslab.com only: gzip, UTF-8, Cache-Control by type.
+  static_map="${DEPLOY_DIR}/nginx-gtm-static-cache.conf"
+  static_snippet="${DEPLOY_DIR}/nginx-gtm-static.conf"
+  static_patcher="${DEPLOY_DIR}/patch-nginx-static-delivery.py"
+  static_installed=()
+  if [[ -f "$static_map" && -f "$static_snippet" && -f "$static_patcher" ]]; then
+    for pair in "${static_map}:/etc/nginx/conf.d/gtm-static-cache.conf" "${static_snippet}:/etc/nginx/snippets/gtm-static.conf"; do
+      src="${pair%%:*}"; dst="${pair#*:}"
+      if "${S[@]}" test -f "$dst"; then
+        "${S[@]}" cp -a "$dst" "/root/nginx-$(basename "$dst").${stamp}"
+      else
+        static_installed+=("$dst")
+      fi
+      "${S[@]}" mkdir -p "$(dirname "$dst")"
+      "${S[@]}" cp "$src" "$dst"
+      echo "Installed ${dst}"
+    done
+    for file in /etc/nginx/sites-available/gtm.kayroslab.com /etc/nginx/sites-enabled/gtm.kayroslab.com; do
+      [[ -e "$file" ]] || continue
+      real="$("${S[@]}" realpath "$file")"
+      backup="/root/nginx-$(basename "$real").${stamp}"
+      if ! "${S[@]}" test -f "$backup"; then
+        "${S[@]}" cp -a "$real" "$backup"
+        echo "Nginx backup: ${backup} (from ${file})"
+      fi
+      tmp="$(mktemp)"
+      "${S[@]}" cat "$real" > "$tmp"
+      set +e
+      python3 "$static_patcher" --write "$tmp"
+      status=$?
+      set -e
+      if [[ "$status" -ne 0 ]]; then
+        echo "Failed to include the static delivery snippet on ${file}; left live file unchanged." >&2
+        rm -f "$tmp"
+        for dst in "${static_installed[@]}"; do "${S[@]}" rm -f "$dst"; done
+        exit "$status"
+      fi
+      "${S[@]}" cp "$tmp" "$real"
+      rm -f "$tmp"
+      candidates+=("$file")
+      break
+    done
+  fi
+
   if ! "${S[@]}" nginx -t; then
     echo "nginx -t failed; restoring backups from ${stamp}" >&2
     for file in "${candidates[@]}"; do
@@ -257,6 +301,12 @@ if [[ "$RELOAD_NGINX" == true ]]; then
       if "${S[@]}" test -f "$backup"; then
         "${S[@]}" cp -a "$backup" "$file"
       fi
+    done
+    # Remove snippets that did not exist before this release; restore replaced ones.
+    for dst in "${static_installed[@]:-}"; do [[ -n "$dst" ]] && "${S[@]}" rm -f "$dst"; done
+    for dst in /etc/nginx/conf.d/gtm-static-cache.conf /etc/nginx/snippets/gtm-static.conf; do
+      backup="/root/nginx-$(basename "$dst").${stamp}"
+      if "${S[@]}" test -f "$backup"; then "${S[@]}" cp -a "$backup" "$dst"; fi
     done
     "${S[@]}" nginx -t || true
     exit 1

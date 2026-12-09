@@ -7,7 +7,11 @@ export const auditStatusText = (status, lang = "en") => ({
   running: ["Analyse de la page en cours…", "Analysing the page…"],
   reconnecting: ["Reconnexion au suivi de votre analyse…", "Reconnecting to your analysis…"],
 }[status] || ["Récupération du rapport…", "Retrieving your report…"])[lang === "fr" ? 0 : 1];
-export function requestPublicRead(url, { endpoint = "/api/free-read", onStatus = () => {} } = {}) {
+const newCapability = () => ({
+  token: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
+  expiresAt: Date.now() + 24 * 3600_000,
+});
+export function requestPublicRead(url, { endpoint = "/api/free-read", onStatus = () => {}, fresh = false } = {}) {
   const canonical = new URL(url); canonical.hash = "";
   const key = `gtm-audit:${endpoint}:${canonical.href}`;
   if (pending.has(key)) return pending.get(key);
@@ -15,7 +19,7 @@ export function requestPublicRead(url, { endpoint = "/api/free-read", onStatus =
     let saved;
     try { saved = JSON.parse(sessionStorage.getItem(key) || "null"); } catch { /* Optional browser storage. */ }
     if (!saved || !/^[A-Za-z0-9_-]{43}$/.test(saved.token) || saved.expiresAt <= Date.now()) {
-      saved = { token: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), expiresAt: Date.now() + 24 * 3600_000 };
+      saved = newCapability();
     }
     try { sessionStorage.setItem(key, JSON.stringify(saved)); } catch { /* In-memory coalescing still applies. */ }
     const statusUrlFor = id => new URL(`/api/audits/${encodeURIComponent(id)}`, new URL(endpoint, location.href));
@@ -24,10 +28,20 @@ export function requestPublicRead(url, { endpoint = "/api/free-read", onStatus =
     if (saved.id) {
       try {
         const resumed = await fetch(statusUrlFor(saved.id), { headers: { Authorization: `Bearer ${saved.token}` }, cache: "no-store", signal: AbortSignal.timeout(10_000) });
-        if (resumed.ok) job = await resumed.json();
+        if (resumed.ok) {
+          const candidate = await resumed.json();
+          // An explicit re-run must never replay a completed snapshot (the reader
+          // asked for a new measurement); it only reattaches to a running analysis.
+          if (!fresh || candidate.status !== "completed") job = candidate;
+        }
       } catch { onStatus("reconnecting"); }
     }
     if (!job) {
+      if (fresh) {
+        // New capability so the server records a brand-new analysis instead of
+        // deduplicating on the previous Idempotency-Key.
+        saved = newCapability(); persist();
+      }
       const response = await fetch(endpoint, {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Prefer: "respond-async", "Idempotency-Key": saved.token },
         body: JSON.stringify({ url: canonical.href }), signal: AbortSignal.timeout(25_000),

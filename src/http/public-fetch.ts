@@ -36,7 +36,7 @@ const send: Send = (url, address, init) => new Promise((resolveRequest, reject) 
   req.on("error", reject); req.end();
 });
 
-export function createPublicFetcher(deps: { resolve?: Resolve; send?: Send } = {}): Fetcher {
+export function createPublicFetcher(deps: { resolve?: Resolve; send?: Send; followRedirects?: boolean } = {}): Fetcher {
   return async (raw, init) => {
     let url = new URL(raw); const deadline = Date.now() + (init?.timeoutMs ?? 12000);
     for (let redirects = 0; redirects <= 3; redirects++) {
@@ -45,7 +45,7 @@ export function createPublicFetcher(deps: { resolve?: Resolve; send?: Send } = {
       if (!addresses.length || addresses.some((ip) => !publicIpv4(ip))) throw new Error("Target does not resolve exclusively to public IPv4 addresses");
       const remaining = deadline - Date.now(); if (remaining <= 0) throw new Error("Request timed out");
       const result = await (deps.send ?? send)(url, addresses[0], { accept: init?.accept, timeoutMs: remaining });
-      if ([301, 302, 303, 307, 308].includes(result.status) && result.headers.location) { if (redirects === 3) throw new Error("Too many redirects"); url = new URL(result.headers.location, url); continue; }
+      if (deps.followRedirects !== false && [301, 302, 303, 307, 308].includes(result.status) && result.headers.location) { if (redirects === 3) throw new Error("Too many redirects"); url = new URL(result.headers.location, url); continue; }
       return result;
     }
     throw new Error("Too many redirects");

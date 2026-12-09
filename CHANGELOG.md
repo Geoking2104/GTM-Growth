@@ -4,6 +4,33 @@
 
 ### Added
 
+- Audit-to-account conversion: Keycloak self-registration enabled on the shared
+  realm (`registrationAllowed`), a "Create my account" OIDC (PKCE) sign-up flow
+  reusing the audited e-mail, an end-of-report account CTA with graceful
+  fallback, and a landing "create my workspace" deep link.
+- New accounts without a workspace are welcomed and guided instead of a dead
+  end: `GET /api/console/me` returns an empty tenant context (all data routes
+  keep the default deny), and tenant admins can attach an audited domain to
+  their workspace in one click.
+
+- Release candidate: exact-audit technical report section with coverage, findings and custom acceptance; shared HTML/PDF/Markdown revision export and live source checks. Visual bounded rule editor; bilingual homepage updated to 34 skills and 108 MCP contracts. Markdown table formatting corrected.
+
+- Technical SEO v4: 13 trust/HTML rule contracts, 12 optional bounded custom literal checks per audit, independent custom acceptance, final three specialist workflows (34 total). Fix the Site Audit Pro console syntax regression; no new dependencies.
+
+- Technical SEO v3: 15 additional static/graph rules, decoded document bytes and full fetch elapsed time, captured script manifest analysis, image hints, observed inbound links and click depth, three specialist skills. No additional resource fetches or fabricated CWV.
+
+- International SEO: six same-origin observed hreflang graph checks, explicit unknowns for missing targets, versioned crawl method, three new specialist workflows. Operator-only offline desktop/mobile and raw/rendered DOM comparison using the existing sandboxed snapshot renderer; no production browser launch or trusted ingestion.
+
+- Independent Technical SEO health: 30 versioned static/unknown rule outcomes, measured coverage, bilingual rule fixes, three read-only member MCP tools, three specialist skills and required-rule comparison of retained verified-domain audits. No changes to the GEO v2 score, no new dependencies.
+
+- Local-first SEO intelligence: shared project memory, retained query/page evidence, lexical clusters, dated competitor rank imports and comparable rank history.
+- Backlink sample analysis, bounded local Common Crawl host-graph extraction and confirmed CRM prospect creation.
+- FR/EN AI prompt hypotheses and inactive tracker drafts; persistent verified-host static Site Audit Pro with observed internal links, orphan candidates and matched-sample comparisons.
+- 22 specialist Agent Skills, safe installer, five OAuth member-scoped MCP tools and seven read-only MCP Apps with textual fallback.
+- Versioned Report Studio with four evidence modules, text/colour branding, proposed action schedules and local HTML/PDF/Markdown exports.
+- Agency Client Portal with exact-revision, expiring/revocable report links, disabled by default. No recipient-specific identity claim or live cross-origin embedding.
+- PR #152 passed all eight CI jobs; source validation is not a production deployment receipt. No new paid API or mandatory proprietary dependency introduced.
+
 - On-entry bilingual GTM coach, goal-based next actions, illustrated customer
   journey and distinct colours for the five console areas.
 - Contextual explanations for cards, fields, charts, columns and actions, showing

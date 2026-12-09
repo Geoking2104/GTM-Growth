@@ -68,6 +68,9 @@ import { dataAgentRoutes } from "./data-agent.js";
 import { journeyRoutes } from "./journey.js";
 import { commerceRoutes } from "./commerce.js";
 import { decisionInboxRoutes } from './decision-inbox.js';
+import { agencyShareRoutes, mountAgencyShareApi } from "../report/agency-shares.js";
+import { studioRoutes } from "../report/studio.js";
+import { freeSeoRoutes } from "./free-seo.js";
 import { decisionIntentRoutes } from './decision-intent.js';
 import { decisionEditorialRoutes } from './decision-editorial.js';
 import { ReportAccessError } from '../report-access/service.js';
@@ -208,7 +211,11 @@ export function tenancyMiddleware(config: OidcConfig | null, store: TenantStore)
     const locals = res.locals as Locals;
     const requested = str(req.headers["x-tenant"]);
     try {
-      locals.tenancy = resolveTenant(locals.user ?? {}, store, config?.issuer ?? "", requested);
+      // GET /me describes the signed-in identity only: an account just created
+      // through self-registration (no workspace yet) gets an empty context so
+      // the console can welcome and guide it. Every other route keeps the
+      // default deny — scopeRequest refuses a null tenant.
+      locals.tenancy = resolveTenant(locals.user ?? {}, store, config?.issuer ?? "", requested, { allowNoTenant: req.method === "GET" && req.path === "/me" });
       return next();
     } catch (error) {
       return fail(res, error instanceof TenantAccessError ? error.status : 403, (error as Error).message);
@@ -444,12 +451,13 @@ export function discoverTenant(store: TenantStore, query: { email?: string; host
 
 export function allConsoleRoutes(visibilityJobs?: VisibilityJobStore | null, cloud?: CloudAccess): ConsoleRoute[] {
   const meterPartnerCost = cloud ? (tenantId: string, costUsd: number) => cloud!.meterPartnerCost(tenantId, costUsd) : undefined;
-  return [...phase1Routes, ...phase2Routes, ...phase3Routes, ...analyticsRoutes, ...gtmRoutes, ...aiVisibilityRoutes, ...aiProviderRoutes, ...aiConnectionRoutes, ...aiTrackerRoutes, ...competitionRoutes, ...operationsRoutes, ...(meterPartnerCost ? marketRoutes(marketDataConfig(), { meterPartnerCost }) : marketRoutes()), ...aiCrawlerRoutes(), ...actionRoutes(), ...aeoWriterRoutes(), ...visibilityScheduleRoutes(visibilityJobs), ...applyPreviewRoutes, ...applyWriteRoutes, ...localSeoRoutes, ...socialRoutes, ...crmRoutes, ...visualCatalogRoutes, ...dataAgentRoutes, ...journeyRoutes, ...commerceRoutes, ...decisionInboxRoutes, ...decisionIntentRoutes, ...decisionEditorialRoutes, ...decisionPortfolioRoutes, ...measurementRoutes, ...scenarioRoutes];
+  return [...phase1Routes, ...phase2Routes, ...phase3Routes, ...analyticsRoutes, ...gtmRoutes, ...aiVisibilityRoutes, ...aiProviderRoutes, ...aiConnectionRoutes, ...aiTrackerRoutes, ...competitionRoutes, ...operationsRoutes, ...(meterPartnerCost ? marketRoutes(marketDataConfig(), { meterPartnerCost }) : marketRoutes()), ...aiCrawlerRoutes(), ...actionRoutes(), ...aeoWriterRoutes(), ...visibilityScheduleRoutes(visibilityJobs), ...applyPreviewRoutes, ...applyWriteRoutes, ...localSeoRoutes, ...socialRoutes, ...crmRoutes, ...visualCatalogRoutes, ...dataAgentRoutes, ...journeyRoutes, ...commerceRoutes, ...decisionInboxRoutes, ...decisionIntentRoutes, ...freeSeoRoutes, ...studioRoutes, ...agencyShareRoutes, ...decisionEditorialRoutes, ...decisionPortfolioRoutes, ...measurementRoutes, ...scenarioRoutes];
 }
 
 export function mountConsoleApi(app: Express, options: ConsoleOptions = {}): void {
   const store = options.store ?? new TenantStore();
   const opts = { ...options, store };
+  mountAgencyShareApi(app, store);
   const limiter = new Map<string, number[]>();
   app.get("/api/tenants/discover", (req, res) => {
     // Small per-IP limit: discovery must not become a tenant enumeration oracle.
