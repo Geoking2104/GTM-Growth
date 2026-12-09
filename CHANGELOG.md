@@ -4,6 +4,100 @@
 
 ### Added
 
+- One versioned unified action model (U03.01): audit findings, coach
+  proposals, Campaign Studio actions, Apply Mode diffs and pre-approved
+  (PAP) operations all map onto the same record with a deterministic ID, so
+  every screen and every export shows the same action identity; dedupe keeps
+  every provenance source, the owner and the latest version. A read-only
+  /actions/unified registry route exposes the mapping, and the actions panel
+  shows a FR/EN unified registry table (ID, origins, action, state, owner).
+  The model maps and links only: it never proposes, approves or executes.
+- Consistent navigation and accessibility behaviour (U02.05): console
+  navigation stays in place (no page reload — the panel is re-rendered and
+  becomes the explicit keyboard focus target after the first paint), a
+  translated skip link jumps straight to the main content, the active area is
+  announced through a polite live region, the ⌘K palette is keyboard-driven
+  (↓/↑ move through the results, Enter opens, Esc closes) and Esc closes the
+  navigation drawer, while the shell gains a single visible keyboard focus
+  style, a global prefers-reduced-motion rule and the main landmark.
+- Contextual explanation for every cockpit KPI and CTA (U02.04): each tile of
+  the decision cockpit gains a "Why this number?" disclosure documenting its
+  source, observation time, scope, denominator, method, missing evidence,
+  relationships and next action, through a new dsExplain design-system
+  primitive and a FR/EN kpi-explanations.js registry; a field without a real
+  value stays explicitly "not available" (never invented), and the live
+  connector tiles (local presence, revenue) update their missing-evidence
+  line once the read completes.
+- Component design system and Vue/Nuxt migration ADR (U02.03): a
+  framework-agnostic design-system module (site/console/design-system.js)
+  documents the reusable component families (cards, charts, evidence
+  indicators, states, tables, dialogs, notifications, approvals and a FR/EN
+  locale dictionary) on top of the existing visual classes, so the Nuxt UI
+  visual direction stays identical; the onboarding wizard now uses the shared
+  notification factory, and ADR-UI-COMPONENT-DESIGN-SYSTEM.md concludes that
+  an incremental Vue/Nuxt island migration is possible later with no full
+  rewrite prerequisite.
+- Nine-area decision navigation (U02.02): the console primary navigation is
+  reorganised into Overview, Intelligence, Visibility, Content, Campaigns,
+  Customers, Performance, Reports and Settings; every legacy deep link keeps
+  working (the retired five-area routes redirect into the new map and stay in
+  the handoff whitelist), a persona selector reduces nav complexity without
+  ever hiding a route, and the ⌘K command palette now searches areas, decision
+  views, their items and all legacy tools in FR/EN.
+- Growth project at workspace level (U01.03): the guided setup gains a
+  "Your project" step (goal, offer, audience, market) saved through
+  /tenant/settings as tenant.growthProfile, with the same fields permanently
+  editable in Settings → Sources; the declared goal feeds the decision
+  cockpit tile and guides the coach when no personal goal exists. Fields stay
+  optional and blank stays blank: nothing is guessed, and continuing without
+  saving is always allowed (evidence rule, consent preserved).
+- Report code resend (U01.02): the email-gated report page can re-issue a
+  bounded fresh code (three per invitation) for the same saved snapshot, bound
+  to the original recipient and without re-reading the page; a failed SMTP
+  send restores the previous code. Covers the full acceptance: OTP expiry,
+  rate limits, replay protection, exact-snapshot download and resend.
+- Decision cockpit on the console home (U02.01): six observed dimensions
+  (organic search, AI visibility, local presence, revenue and customers,
+  workspace goal, indexing alerts) each show their real source and period; a
+  missing metric keeps its reason and a connection CTA instead of a zero
+  (evidence rule, spec §3.2).
+- Cloud packaging clarity (U01.06): the billing view presents the €0
+  self-hosted Open Source package beside cloud plans, states that workspace
+  progress stays saved with or without a subscription, and keeps checkout
+  gated behind operator approval (no coercion toward paid plans).
+- Progressive connector onboarding (U01.04): the Tracking status view now lists
+  every capability module (Search Console, GA4, Bing, GTM, AI engines, market,
+  CRM, social, commerce, local presence) with the specific reason it is missing,
+  requested permissions, source prerequisites, a local/import fallback and a
+  direct CTA. Connection states are only claimed when the tracking status
+  payload proves them; other modules show "to verify" (evidence rule, spec §3.2).
+- Audit-to-account conversion: Keycloak self-registration enabled on the shared
+  realm (`registrationAllowed`), a "Create my account" OIDC (PKCE) sign-up flow
+  reusing the audited e-mail, an end-of-report account CTA with graceful
+  fallback, and a landing "create my workspace" deep link.
+- New accounts without a workspace are welcomed and guided instead of a dead
+  end: `GET /api/console/me` returns an empty tenant context (all data routes
+  keep the default deny), and tenant admins can attach an audited domain to
+  their workspace in one click.
+
+- Release candidate: exact-audit technical report section with coverage, findings and custom acceptance; shared HTML/PDF/Markdown revision export and live source checks. Visual bounded rule editor; bilingual homepage updated to 34 skills and 108 MCP contracts. Markdown table formatting corrected.
+
+- Technical SEO v4: 13 trust/HTML rule contracts, 12 optional bounded custom literal checks per audit, independent custom acceptance, final three specialist workflows (34 total). Fix the Site Audit Pro console syntax regression; no new dependencies.
+
+- Technical SEO v3: 15 additional static/graph rules, decoded document bytes and full fetch elapsed time, captured script manifest analysis, image hints, observed inbound links and click depth, three specialist skills. No additional resource fetches or fabricated CWV.
+
+- International SEO: six same-origin observed hreflang graph checks, explicit unknowns for missing targets, versioned crawl method, three new specialist workflows. Operator-only offline desktop/mobile and raw/rendered DOM comparison using the existing sandboxed snapshot renderer; no production browser launch or trusted ingestion.
+
+- Independent Technical SEO health: 30 versioned static/unknown rule outcomes, measured coverage, bilingual rule fixes, three read-only member MCP tools, three specialist skills and required-rule comparison of retained verified-domain audits. No changes to the GEO v2 score, no new dependencies.
+
+- Local-first SEO intelligence: shared project memory, retained query/page evidence, lexical clusters, dated competitor rank imports and comparable rank history.
+- Backlink sample analysis, bounded local Common Crawl host-graph extraction and confirmed CRM prospect creation.
+- FR/EN AI prompt hypotheses and inactive tracker drafts; persistent verified-host static Site Audit Pro with observed internal links, orphan candidates and matched-sample comparisons.
+- 22 specialist Agent Skills, safe installer, five OAuth member-scoped MCP tools and seven read-only MCP Apps with textual fallback.
+- Versioned Report Studio with four evidence modules, text/colour branding, proposed action schedules and local HTML/PDF/Markdown exports.
+- Agency Client Portal with exact-revision, expiring/revocable report links, disabled by default. No recipient-specific identity claim or live cross-origin embedding.
+- PR #152 passed all eight CI jobs; source validation is not a production deployment receipt. No new paid API or mandatory proprietary dependency introduced.
+
 - On-entry bilingual GTM coach, goal-based next actions, illustrated customer
   journey and distinct colours for the five console areas.
 - Contextual explanations for cards, fields, charts, columns and actions, showing
@@ -61,6 +155,13 @@
 
 ### Fixed
 
+- Restore a green test suite (composite CI job): the member actions panel
+  now reads the unified registry (/actions/unified) alongside the catalog and
+  the ledger, and the read-only gesture test expects that third read; static
+  i18n lookups (skip link, login labels) read the data-i18n attribute instead
+  of dataset so they translate in every DOM environment; the design-system
+  reuse test asserts the v-source badge is reused from visuals.js through
+  sourceBadge instead of a literal class copy.
 - Replace the generic automatic setup modal with the nonblocking coach welcome;
   retain the setup wizard for explicit onboarding requests.
 - Replace the static "Live" date with the time of a successful response, and

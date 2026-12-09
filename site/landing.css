@@ -404,3 +404,11 @@ html { scroll-padding-top: 82px; }
 @media (max-width: 650px) {
   .landing-page .trust-grid { grid-template-columns: 1fr; }
 }
+
+/* End-of-audit next step panel */
+.read-next { margin: .9rem 0 0; padding: clamp(.9rem,1.45vw,1.3rem); }
+.read-next h3 { margin: 0 0 .35rem; font-size: 1.02rem; }
+.read-next .gg-note { margin: 0 0 .8rem; }
+.read-next-cta { display: inline-block; }
+.read-next-secondary { margin-left: .9rem; font-size: .85rem; color: var(--ink-2, #475069); }
+.read-next-secondary:hover { text-decoration: none; }

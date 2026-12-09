@@ -1,3 +1,4 @@
+import { renderFreeSeo } from "./free-seo.js";
 import { renderInbox, renderIntent, renderMeasurement, renderMeasurementBanner } from './decision-flows.js';
 import { el } from './render.js';
 import { LANG } from './i18n.js';
@@ -47,19 +48,19 @@ export function decisionCard(item, status) {
 
 /** Only connection reads are automatic. A hub never generates, approves or publishes. */
 export function renderDecisionHub(area, viewId, { state, api, scope }) {
-  if (area === 'ops' && viewId === 'inbox') return renderInbox({ api });
-  if (area === 'diagnose' && viewId === 'tracking') return renderMeasurement({ api, state });
-  if (area === 'diagnose' && viewId === 'intent') return renderIntent({ api, state });
+  if (area === 'campaigns' && viewId === 'inbox') return renderInbox({ api });
+  if (area === 'intelligence' && viewId === 'tracking') return renderMeasurement({ api, state });
+  if (area === 'intelligence' && viewId === 'intent') { const root = renderIntent({ api, state }); root.prepend(renderFreeSeo({ api, state })); return root; }
   const view = DECISION_VIEWS[area]?.find(v => v.id === viewId);
   const root = el('section', 'decision-hub');
   if (!view) return root;
   const items = [...view.items];
   if (area === 'settings' && viewId === 'access' && state.me?.platformAdmin) items.push({ route: '#platform', icon: 'platform', fr: 'Administrer la plateforme', en: 'Administer the platform', frBenefit: 'Gérez les espaces autorisés et leur provisionnement.', enBenefit: 'Manage authorised workspaces and provisioning.' });
-  if (area === 'ops' && viewId === 'inbox') root.append(el('p', 'decision-context', L('Retrouvez chaque circuit de validation ci-dessous. Les listes restent propres à chaque module ; aucune approbation ni publication n’est déclenchée par cette page.', 'Find each review workflow below. Lists remain specific to each module; this page does not approve or publish anything.')));
-  if (area === 'impact' && ['analytics','crm'].includes(viewId)) root.append(renderMeasurementBanner({ api, state }));
+  if (area === 'campaigns' && viewId === 'inbox') root.append(el('p', 'decision-context', L('Retrouvez chaque circuit de validation ci-dessous. Les listes restent propres à chaque module ; aucune approbation ni publication n’est déclenchée par cette page.', 'Find each review workflow below. Lists remain specific to each module; this page does not approve or publish anything.')));
+  if ((area === 'performance' && viewId === 'analytics') || (area === 'customers' && viewId === 'journeys')) root.append(renderMeasurementBanner({ api, state }));
   const grid = el('div', 'decision-grid'); root.append(grid);
   const empty = el('p', 'c-note', L('Aucune source de cette vue n’est actuellement confirmée accessible. Ajoutez des preuves ci-dessous ou commencez par le diagnostic de votre site.', 'No source in this view is currently confirmed accessible. Add evidence below or start with your website diagnosis.'));
-  const diagnose = el('a', '', L('Ouvrir le diagnostic du site →', 'Open website diagnosis →')); diagnose.href = '#diagnose'; empty.append(' ', diagnose); root.append(empty);
+  const diagnose = el('a', '', L('Ouvrir le diagnostic du site →', 'Open website diagnosis →')); diagnose.href = '#intelligence'; empty.append(' ', diagnose); root.append(empty);
   const drawer = el('details', 'decision-enrich');
   drawer.append(el('summary', '', L('+ Enrichir mes preuves', '+ Enrich my evidence')));
   const sources = el('div', 'decision-grid'); drawer.append(el('p', 'c-note', L('Chaque source précise ce qu’elle apporte. Une connexion n’est jamais assimilée à un résultat mesuré.', 'Each source explains its benefit. A connection is never treated as a measured result.')), sources); root.append(drawer);
@@ -88,12 +89,12 @@ export function renderDecisionPriorities(overview) {
   const recommendations = [...(overview?.geo?.recommendations || [])].filter(r => typeof r.action === 'string' && Number.isFinite(r.points) && r.points > 0).sort((a, b) => b.points - a.points).slice(0, 3);
   if (!recommendations.length) {
     box.append(el('p', 'c-note', L('Aucune priorité chiffrée disponible dans cet audit. Consultez les preuves avant de choisir une action.', 'No scored priority is available in this audit. Review evidence before choosing an action.')));
-    const a = el('a', 'c-btn', L('Examiner mon site →', 'Inspect my site →')); a.href = '#diagnose'; box.append(a); return box;
+    const a = el('a', 'c-btn', L('Examiner mon site →', 'Inspect my site →')); a.href = '#intelligence'; box.append(a); return box;
   }
   const cards = el('div', 'decision-priority-grid');
   for (const [i, r] of recommendations.entries()) {
     const card = el('article', 'decision-priority'); card.append(el('span', 'decision-number', String(i + 1)), el('h3', '', r.action), el('p', 'c-note', L(`Potentiel de préparation : +${r.points} points, à vérifier après correction.`, `Readiness potential: +${r.points} points, to verify after correction.`)));
-    const a = el('a', '', L('Examiner les preuves →', 'Inspect evidence →')); a.href = '#diagnose/technical'; card.append(a); cards.append(card);
+    const a = el('a', '', L('Examiner les preuves →', 'Inspect evidence →')); a.href = '#intelligence/technical'; card.append(a); cards.append(card);
   }
   const scenario = el('a', 'btn btn-small', L('Créer un scénario à partir de ces analyses', 'Create a scenario from these findings'));
   scenario.href = '#studio/campaigns';

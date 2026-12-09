@@ -75,4 +75,32 @@ describe("email-gated report routes", () => {
     expect(pdf.headers.get("content-type")).toContain("application/pdf");
     expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
   });
+
+  it("re-sends a bounded fresh code for the same snapshot without re-reading the page", async () => {
+    let sent: ReportInvitation | undefined;
+    const service = new ReportAccessService({ dbPath: ":memory:", secret: "another-test-secret-that-is-long-enough-xxxx" });
+    stores.push(service);
+    let reads = 0;
+    const app = express(); app.use(express.json());
+    mountReportAccessApi(app, { service, send: async data => { sent = data; }, reader: async () => { reads += 1; return report; }, publicOrigin: "http://localhost",
+      validateUrl: async () => ({ ok: true, url: "https://example.com/" }) });
+    const server = app.listen(0, "127.0.0.1"); servers.push(server);
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address(); if (!address || typeof address === "string") throw new Error("No port");
+    const base = `http://127.0.0.1:${address.port}/api/report-access`;
+    const invite = await fetch(`${base}/invite`, { method: "POST", headers: { Origin: "http://localhost", "Content-Type": "application/json" }, body: JSON.stringify({ url: "https://example.com/", email: "resend@example.org", language: "en" }) });
+    expect(invite.status).toBe(201);
+    const { id } = await invite.json() as { id: string };
+    const firstCode = sent!.code;
+    const crossOrigin = await fetch(`${base}/resend`, { method: "POST", headers: { Origin: "https://attacker.example", "Content-Type": "application/json" }, body: JSON.stringify({ id, email: "resend@example.org" }) });
+    expect(crossOrigin.status).toBe(403);
+    const wrongRecipient = await fetch(`${base}/resend`, { method: "POST", headers: { Origin: "http://localhost", "Content-Type": "application/json" }, body: JSON.stringify({ id, email: "other@example.org" }) });
+    expect(wrongRecipient.status).toBe(404);
+    const resent = await fetch(`${base}/resend`, { method: "POST", headers: { Origin: "http://localhost", "Content-Type": "application/json" }, body: JSON.stringify({ id, email: "resend@example.org" }) });
+    expect(resent.status).toBe(200);
+    expect(await resent.json()).toMatchObject({ ok: true, id });
+    expect(sent!.code).toMatch(/^\d{6}$/);
+    expect(sent!.code).not.toBe(firstCode);
+    expect(reads).toBe(1);
+  });
 });

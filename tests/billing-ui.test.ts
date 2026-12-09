@@ -20,7 +20,9 @@ it.each([false, true])("shows explicit test mode and unchecked price/terms/quota
   checkbox.checked = true;
   await form.onsubmit({ preventDefault() {} });
   expect(request).toHaveBeenLastCalledWith("/checkout", { planKey: "solo", amountCents: 3900, termsVersion: "v1", limitsVersion: "q1", acceptedRecurring: true });
-  expect(document.querySelector("a")!.href).toBe(fixture.termsUrls[fr ? "fr" : "en"]);
+  // The €0 self-hosted card (#177) adds an installation-guide link before the consent form.
+  const termsLink = [...document.querySelectorAll("a")].find(a => a.textContent === (fr ? "Conditions d'abonnement" : "Subscription terms"));
+  expect(termsLink?.href).toBe(fixture.termsUrls[fr ? "fr" : "en"]);
 });
 it("does not offer checkout when status fails or the workspace is not enrolled", async () => {
   const document = dom(); const { renderBilling } = await import("../site/console/billing.js");

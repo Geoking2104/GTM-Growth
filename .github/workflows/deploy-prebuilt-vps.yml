@@ -1,0 +1,136 @@
+name: Deploy prebuilt GTM Growth release to OVH
+
+# Explicit production approval remains mandatory. The initial workflow merge
+# starts one release; subsequent routine releases use workflow_dispatch.
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type DEPLOY to release the selected main revision
+        required: true
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-prebuilt-vps.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gtm-growth-prebuilt-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.confirmation == 'DEPLOY')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run docs:check && pnpm run site:check && pnpm run typecheck && pnpm test
+      - name: Build exact release image away from the VPS
+        run: |
+          set -euo pipefail
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "gtm-growth-release:$GITHUB_SHA" .
+          docker save "gtm-growth-release:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/gtm-release.tar.gz"
+          sha256sum "$RUNNER_TEMP/gtm-release.tar.gz" | cut -d ' ' -f1 > "$RUNNER_TEMP/gtm-release.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gtm-release-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/gtm-release.tar.gz
+            ${{ runner.temp }}/gtm-release.sha256
+          retention-days: 1
+          compression-level: 0
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: gtm-release-${{ github.sha }}
+          path: ${{ runner.temp }}/release
+      - name: Transfer and install the verified release
+        env:
+          VPS_DEPLOY_USER: ${{ secrets.VPS_SSH_USER }}
+          VPS_DEPLOY_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST_FINGERPRINT: 'SHA256:iWJ+4asSlFAKA9UllEF2ZjYneUzm9OeRfZaUqQf9Ruc'
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/release/gtm-release.tar.gz"
+          [[ "$(sha256sum "$archive" | cut -d ' ' -f1)" == "$(cat "$RUNNER_TEMP/release/gtm-release.sha256")" ]]
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          ssh_dir="$(mktemp -d)"
+          trap 'rm -rf "$ssh_dir"' EXIT
+          chmod 700 "$ssh_dir"
+          ssh-keyscan -T 15 -p 22 -t ed25519 51.210.9.71 > "$ssh_dir/known_hosts"
+          [[ "$(ssh-keygen -lf "$ssh_dir/known_hosts" -E sha256 | awk '{print $2}')" == "$VPS_HOST_FINGERPRINT" ]]
+          printf '%s\n' "$VPS_DEPLOY_KEY" > "$ssh_dir/deploy_key"
+          chmod 600 "$ssh_dir/deploy_key"
+          remote=(ssh -T -p 22 -i "$ssh_dir/deploy_key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$ssh_dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$VPS_DEPLOY_USER@51.210.9.71")
+          # Read-only capacity/architecture check, never delete data or images.
+          "${remote[@]}" "bash -se -- $GITHUB_SHA" <<'REMOTE'
+          set -euo pipefail
+          [[ "$(uname -m)" == x86_64 ]] || { echo "Unsupported VPS image architecture." >&2; exit 1; }
+          cd /opt/gtm-growth
+          git config --global --add safe.directory /opt/gtm-growth
+          git diff --quiet && git diff --cached --quiet || { echo "Tracked changes on VPS; refusing release." >&2; exit 1; }
+          git fetch origin main
+          [[ "$(git rev-parse origin/main)" == "$1" ]] || { echo "Main changed; release the current revision instead." >&2; exit 1; }
+          root="$(docker info --format '{{.DockerRootDir}}')"
+          df -h "$root"
+          df -i "$root"
+          free_kb="$(df -Pk "$root" | awk 'END {print $4}')"
+          [[ "$free_kb" =~ ^[0-9]+$ && "$free_kb" -ge 2097152 ]] || { echo "Insufficient Docker storage (need at least 2 GiB free)." >&2; exit 1; }
+          REMOTE
+          # SSH authenticates the host and protects the streamed archive.
+          timeout 12m "${remote[@]}" 'docker load' < "$archive"
+          timeout 12m "${remote[@]}" "bash -se -- $GITHUB_SHA" <<'REMOTE'
+          set -euo pipefail
+          cd /opt/gtm-growth
+          git diff --quiet && git diff --cached --quiet || { echo "Tracked changes on VPS; refusing release." >&2; exit 1; }
+          git fetch origin main
+          [[ "$(git rev-parse origin/main)" == "$1" ]] || { echo "Main changed; refusing stale release." >&2; exit 1; }
+          image="gtm-growth-release:$1"
+          [[ "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")" == "$1" ]]
+          git merge --ff-only "$1"
+          if [ -x deploy/kayroslab-vps/release-mcp-oauth.sh ]; then
+            bash deploy/kayroslab-vps/release-mcp-oauth.sh --ensure-env=true --nginx=false --apply-keycloak=false
+          fi
+          GTM_PREBUILT_IMAGE="$image" bash deploy/kayroslab-vps/deploy.sh
+          REMOTE
+      - name: Verify the two public pages and API readiness
+        run: |
+          set -euo pipefail
+          for locale in en fr; do
+            suffix=""
+            expected="site/index.html"
+            if [[ "$locale" == fr ]]; then suffix="fr/"; expected="site/fr/index.html"; fi
+            curl -fsSL --retry 3 --max-time 30 "https://gtm.kayroslab.com/${suffix}?release=$GITHUB_SHA" -o "$RUNNER_TEMP/$locale.html"
+            cmp "$expected" "$RUNNER_TEMP/$locale.html"
+            grep -F 'id="growth-intelligence"' "$RUNNER_TEMP/$locale.html" >/dev/null
+          done
+          # Verify the exact console modules too: an updated homepage alone
+          # cannot prove the technical audit and report UI was delivered.
+          for file in site/console/site-audit-pro.js site/console/custom-rule-editor.js site/console/skill-library.js site/console/report-studio.js; do
+            path="${file#site}"
+            curl -fsSL --retry 3 --max-time 30 "https://gtm.kayroslab.com${path}?release=$GITHUB_SHA" -o "$RUNNER_TEMP/console-module.js"
+            cmp "$file" "$RUNNER_TEMP/console-module.js"
+          done
+          curl -fsS --retry 3 --max-time 20 https://gtm.kayroslab.com/api/health/readiness
+          echo "Public FR/EN release and API readiness verified at $GITHUB_SHA"

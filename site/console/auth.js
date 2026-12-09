@@ -30,7 +30,11 @@ function save(tokens) {
 }
 const load = () => { try { return JSON.parse(sessionStorage.getItem(KEY) || "null"); } catch { return null; } };
 
-export async function login(loginHint) {
+/** Shared OIDC authorize redirect (login or account registration).
+ * The endpoint differs: "auth" for sign-in, "registrations" opens the
+ * Keycloak registration form so a first-time visitor can create an account
+ * directly after a public audit, with the same PKCE protection. */
+async function authorize(action, loginHint) {
   featureHandoff(location, sessionStorage);
   const verifier = random(48);
   const state = random(16);
@@ -41,7 +45,16 @@ export async function login(loginHint) {
   const scope = tenant?.organization ? `${OIDC.scope} organization:${tenant.organization}` : `${OIDC.scope} organization`;
   const params = new URLSearchParams({ client_id: OIDC.clientId, response_type: "code", scope, redirect_uri: redirectUri(), state, code_challenge: challenge, code_challenge_method: "S256", ui_locales: LANG });
   if (loginHint) params.set("login_hint", loginHint);
-  location.assign(`${endpoint("auth")}?${params}`);
+  location.assign(`${endpoint(action)}?${params}`);
+}
+
+export async function login(loginHint) {
+  await authorize("auth", loginHint);
+}
+
+/** Account creation: same OIDC contract, Keycloak's registration endpoint. */
+export async function signup(loginHint) {
+  await authorize("registrations", loginHint);
 }
 
 async function tokenRequest(body) {
