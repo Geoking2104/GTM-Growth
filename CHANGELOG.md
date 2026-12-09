@@ -4,6 +4,15 @@
 
 ### Added
 
+- Decision cockpit on the console home (U02.01): six observed dimensions
+  (organic search, AI visibility, local presence, revenue and customers,
+  workspace goal, indexing alerts) each show their real source and period; a
+  missing metric keeps its reason and a connection CTA instead of a zero
+  (evidence rule, spec §3.2).
+- Cloud packaging clarity (U01.06): the billing view presents the €0
+  self-hosted Open Source package beside cloud plans, states that workspace
+  progress stays saved with or without a subscription, and keeps checkout
+  gated behind operator approval (no coercion toward paid plans).
 - Progressive connector onboarding (U01.04): the Tracking status view now lists
   every capability module (Search Console, GA4, Bing, GTM, AI engines, market,
   CRM, social, commerce, local presence) with the specific reason it is missing,
