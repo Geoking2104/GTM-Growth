@@ -15,7 +15,7 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 1000 } });
     const errors = [], calls = []; page.on('pageerror', e => errors.push(e.message));
     await page.addInitScript(() => localStorage.setItem('gtm-console-wizard-v1:acme:user', 'done'));
-    await page.route('**/console/auth.js', r => r.fulfill({ contentType: 'text/javascript', body: 'export const handleRedirect=async()=>({}),accessToken=async()=>"fixture",currentTenant=()=>null,setTenant=()=>{},accountConsoleUrl=()=>"#settings",login=async()=>{},logout=()=>{};' }));
+    await page.route('**/console/auth.js', r => r.fulfill({ contentType: 'text/javascript', body: 'export const handleRedirect=async()=>({}),accessToken=async()=>"fixture",currentTenant=()=>null,setTenant=()=>{},accountConsoleUrl=()=>"#settings",login=async()=>{},logout=()=>{},signup=async()=>{};' }));
     let connected = false, platformOnly = false;
     await page.route('**/api/**', async r => {
       const path = new URL(r.request().url()).pathname; calls.push({ path, tenant: r.request().headers()['x-tenant'] });

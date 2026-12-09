@@ -17,12 +17,13 @@ import { el } from "./render.js";
 import { t, tr, actionLabel, LANG } from "./i18n.js";
 import { icon } from "./icons.js";
 import { tabIcon } from "./tab-icons.js";
-import { DECISION_AREAS, DECISION_VIEWS, decisionLocation, decisionLabel } from './decision-navigation.js';
+import { DECISION_AREAS, DECISION_VIEWS, decisionLocation, decisionLabel, PERSONAS, personaAreas, RETIRED_AREAS } from './decision-navigation.js';
 import { renderDecisionHub, renderDecisionPriorities } from './decision-workspace.js';
 import { renderCompetition } from "./competition.js";
 import { renderAiVisibility } from "./ai-visibility.js";
 import { renderAiTracker } from "./ai-tracker.js";
 import { renderAudienceOverview } from "./audience-overview.js";
+import { renderCockpit } from "./cockpit.js";
 import { renderOverview, renderPlan, renderIndexNow } from "./overview.js";
 import { renderOnboarding } from "./onboarding.js";
 import { renderAccessManagement } from "./access-management.js";
@@ -292,7 +293,7 @@ const SECTIONS = {
         if (ov?.loadError) technical.append(renderDataGuide('geo', { error: ov.loadError, retry: rerender }));
         else if (ov) technical.append(...renderOverview(ov));
         const feed = createOperationsFeed({ api, language: LANG, getScope: coachScope });
-        return [renderJourneyBoard({ overview: ov?.loadError ? null : ov, status, search, ga4, bing, language: LANG }), renderDecisionPriorities(ov?.loadError ? null : ov), feed, renderAudienceOverview({ search, ga4, bing, status, state, rerender, ai, progressive: true }), ...(ov ? [technical] : []), setup, loaded];
+        return [renderCockpit({ overview: ov?.loadError ? null : ov, status, search, ga4, bing, ai, state, api }), renderJourneyBoard({ overview: ov?.loadError ? null : ov, status, search, ga4, bing, language: LANG }), renderDecisionPriorities(ov?.loadError ? null : ov), feed, renderAudienceOverview({ search, ga4, bing, status, state, rerender, ai, progressive: true }), ...(ov ? [technical] : []), setup, loaded];
       } },
       { id: "plan", label: t("t_plan"), async: async () => renderPlan(await overview()) }]) },
     { id: "local_seo", icon: "local_seo", build: () => custom("local_seo", [{ id: "website", label: LANG === "fr" ? "SEO du site" : "Website SEO", needsDomain: false, async: async () => renderGlobalSeo({ state, api, scope }) }, { id: "network", label: "Google Business Profile", needsDomain: false, async: async () => renderLocalSeo({ api, me: state.me }) }, { id: "planning", label: LANG === "fr" ? "Préparer mon établissement" : "Plan my business", needsDomain: false, async: async () => renderLocalSeoWorkspace({ state }) }]) },
@@ -360,18 +361,16 @@ const SECTIONS = {
 };
 const ALL = [...SECTIONS.track, ...SECTIONS.act];
 ALL.push({ id: 'portfolio', icon: 'building', decision: true, build: () => custom('portfolio', [{ id: 'workspaces', label: 'Portfolio', icon: 'building', decision: true, needsDomain: false, async: async () => renderPortfolio({ me: state.me, request: portfolioRequest }) }]) });
-const decisionTab = (area, view) => ({ id: view.id, label: LANG === 'fr' ? view.fr : view.en, icon: view.icon, needsDomain: false, decision: true, async: area === 'ops' && view.id === 'campaigns' ? scenarioView : area === 'overview' && view.id === 'reports' ? async () => { const root = renderDecisionHub(area, view.id, { state, api, scope }); root.append(renderReportStudio({api,state})); return root; } : async () => renderDecisionHub(area, view.id, { state, api, scope }) });
-for (const area of ['diagnose', 'impact', 'settings']) ALL.push({ id: area, icon: DECISION_AREAS.find(a => a.id === area).icon, decision: true, build: () => custom(area, DECISION_VIEWS[area].map(view => decisionTab(area, view))) });
-for (const area of ['overview', 'ops']) {
+const decisionTab = (area, view) => ({ id: view.id, label: LANG === 'fr' ? view.fr : view.en, icon: view.icon, needsDomain: false, decision: true, async: area === 'campaigns' && view.id === 'campaigns' ? scenarioView : area === 'reports' && view.id === 'reports' ? async () => { const root = renderDecisionHub(area, view.id, { state, api, scope }); root.append(renderReportStudio({api,state})); return root; } : async () => renderDecisionHub(area, view.id, { state, api, scope }) });
+for (const area of ['intelligence', 'visibility', 'content', 'campaigns', 'customers', 'performance', 'reports', 'settings']) ALL.push({ id: area, icon: DECISION_AREAS.find(a => a.id === area).icon, decision: true, build: () => custom(area, DECISION_VIEWS[area].map(view => decisionTab(area, view))) });
+{
+  const area = 'overview';
   const section = ALL.find(s => s.id === area), original = section.build;
   section.build = () => {
     const legacy = original();
-    if (area === 'overview') {
-      legacy.tabs.find(t => t.id === 'plan').hiddenInNav = true;
-      legacy.tabs[0].label = LANG === 'fr' ? 'Priorités' : 'Priorities';
-      return { ...legacy, tabs: [...legacy.tabs, ...DECISION_VIEWS.overview.filter(v => v.id !== 'board').map(v => decisionTab(area, v))] };
-    }
-    return { ...legacy, tabs: [...DECISION_VIEWS.ops.map(v => decisionTab(area, v)), ...legacy.tabs.map(t => ({ ...t, hiddenInNav: true }))] };
+    legacy.tabs.find(t => t.id === 'plan').hiddenInNav = true;
+    legacy.tabs[0].label = LANG === 'fr' ? 'Priorités' : 'Priorities';
+    return { ...legacy, tabs: [...legacy.tabs, ...DECISION_VIEWS.overview.filter(v => v.id !== 'board').map(v => decisionTab(area, v))] };
   };
 }
 
@@ -389,6 +388,15 @@ function launchWizard() {
 }
 let started = false;
 let current = { section: "overview", tab: "" };
+/* U02.05 — Le focus suit la navigation : après le premier rendu, chaque
+ * navigation place le focus sur le panneau affiché, jamais sur une cible perdue. */
+let firstShowDone = false;
+function focusPanel() {
+  if (!firstShowDone) { firstShowDone = true; return; }
+  const panel = document.querySelector("#c-panel");
+  const active = document.activeElement ?? null;
+  if (panel && !(active && panel.contains(active))) panel.focus?.({ preventScroll: true });
+}
 function routeFromHash() {
   const [section, tab, id] = location.hash.slice(1).split('/');
   const pinId = section === 'ops' && tab === 'articles' && /^[0-9a-f-]{36}$/.test(id || '') ? id : undefined;
@@ -414,6 +422,11 @@ async function saveSettings(body) {
 }
 async function show(sectionId, tabId, initialFilters) {
   if (!started) return;
+  // Retired five-zone deep links resolve into the nine-area map before mounting.
+  if (Object.hasOwn(RETIRED_AREAS, sectionId) && (!tabId || RETIRED_AREAS[sectionId].includes(tabId))) {
+    const target = decisionLocation(sectionId, tabId);
+    return show(target.area, target.view);
+  }
   const epoch = ++viewEpoch;
   if (mountedEditor?.beforeLeave && !(await mountedEditor.beforeLeave())) {
     history.replaceState(null, '', `#${current.section}/${current.tab}`);
@@ -451,6 +464,7 @@ async function show(sectionId, tabId, initialFilters) {
     b.onclick = () => show(section.id, x.id); tabs.append(b);
   }
   const panel = el("section", "app-panel c-panel"); panel.setAttribute("role", "tabpanel");
+  panel.id = "c-panel"; panel.setAttribute("tabindex", "-1"); // U02.05: keyboard focus target for in-place navigation
   $("#c-panels").replaceChildren(panel);
   const feature = consoleFeature(section.id, tab.id, LANG);
   panel.dataset.artScope = feature?.id || section.id;
@@ -465,21 +479,22 @@ async function show(sectionId, tabId, initialFilters) {
   const guide = isHub ? null : renderFeatureGuide(section.id, tab.id, LANG);
   if (guide) panel.append(guide);
   if (!state.me?.tenant && !["platform","portfolio"].includes(section.id) && !(section.id === 'settings' && tab.id === 'access' && state.me?.platformAdmin)) {
-    panel.append(renderDataGuide("tenant", { error: state.contextError })); return;
+    panel.append(renderDataGuide("tenant", { error: state.contextError })); focusPanel(); return;
   }
 
   if (state.me?.tenant && ['ga4','crm'].includes(section.id)) panel.append(renderMeasurementBanner({ api, state }));
-  if (tab.action) { panel.append(renderAction(tab.action, { state, api, automaticRoutes })); return; }
-  if (!state.url && tab.needsDomain !== false) { panel.append(renderDataGuide("domain")); return; }
+  if (tab.action) { panel.append(renderAction(tab.action, { state, api, automaticRoutes })); focusPanel(); return; }
+  if (!state.url && tab.needsDomain !== false) { panel.append(renderDataGuide("domain")); focusPanel(); return; }
   const loading = tab.progress ? el("div", "c-source-progress-host") : el("p", "c-loading", t("loadingOverview")); panel.append(loading);
   try {
     const nodes = await tab.async(tab.progress ? loading : initialFilters);
     if (epoch === viewEpoch && panel.isConnected) {
       loading.replaceWith(...[nodes].flat());
       mountedEditor = [nodes].flat().find(node => typeof node?.dispose === 'function') || null;
+      focusPanel();
     } else for (const node of [nodes].flat()) node?.dispose?.();
   }
-  catch (error) { if (panel.isConnected) loading.replaceWith(renderDataGuide(section.id, { error, retry: rerender })); }
+  catch (error) { if (panel.isConnected) { loading.replaceWith(renderDataGuide(section.id, { error, retry: rerender })); focusPanel(); } }
 }
 
 function mountNav() {
@@ -489,16 +504,50 @@ function mountNav() {
   $('#c-nav-track').replaceChildren(); $('#c-nav-act').replaceChildren();
   $('#c-journey-label').textContent = LANG === 'fr' ? 'Votre parcours' : 'Your journey';
   $('#c-workspace-label').textContent = LANG === 'fr' ? 'Votre espace' : 'Your workspace';
-  for (const area of [...DECISION_AREAS, ...((state.me?.memberships?.length || 0) > 1 ? [{ id: 'portfolio', icon: 'building' }] : [])]) {
-    const li = el('li'), a = el('a'); a.href = `#${area.id}`; a.dataset.section = area.id; a.innerHTML = icon(area.icon);
-    a.append(el('span', '', decisionLabel(area.id, LANG))); a.onclick = e => { e.preventDefault(); show(area.id); }; li.append(a);
-    $(['settings','portfolio'].includes(area.id) ? '#c-nav-act' : '#c-nav-track').append(li);
-  }
+  // U02.02 — persona view: the selector simplifies the nav without ever hiding a route.
+  const personaKey = 'gtm-console-persona';
+  let persona = localStorage.getItem(personaKey) || PERSONAS[0].id;
+  if (!PERSONAS.some(p => p.id === persona)) persona = PERSONAS[0].id;
+  const personaWrap = el('label', 'app-search app-persona');
+  document.querySelector('.app-persona')?.remove();
+  personaWrap.setAttribute('data-coach-ignore', '');
+  personaWrap.append(el('span', '', LANG === 'fr' ? 'Ma vue' : 'My view'));
+  const personaSelect = el('select');
+  for (const p of PERSONAS) { const o = el('option', '', LANG === 'fr' ? p.fr : p.en); o.value = p.id; personaSelect.append(o); }
+  personaSelect.value = persona;
+  personaSelect.setAttribute('aria-label', LANG === 'fr' ? 'Vue persona de la navigation' : 'Persona view of the navigation');
+  personaSelect.onchange = () => { persona = personaSelect.value; localStorage.setItem(personaKey, persona); drawAreas(); };
+  personaWrap.append(personaSelect);
+  $('#c-tool-search').after(personaWrap);
+  const drawAreas = () => {
+    $('#c-nav-track').replaceChildren(); $('#c-nav-act').replaceChildren();
+    for (const area of [...personaAreas(persona), ...((state.me?.memberships?.length || 0) > 1 ? [{ id: 'portfolio', icon: 'building' }] : [])]) {
+      const li = el('li'), a = el('a'); a.href = `#${area.id}`; a.dataset.section = area.id; a.innerHTML = icon(area.icon);
+      a.append(el('span', '', decisionLabel(area.id, LANG))); a.onclick = e => { e.preventDefault(); show(area.id); }; li.append(a);
+      $(['settings','portfolio'].includes(area.id) ? '#c-nav-act' : '#c-nav-track').append(li);
+    }
+  };
+  drawAreas();
   const search = $('#c-search'), results = $('#c-tool-search');
   results.setAttribute('aria-label', LANG === 'fr' ? 'Résultats de recherche d’outils' : 'Tool search results');
   search.oninput = () => {
     const q = search.value.trim().toLocaleLowerCase(LANG); results.replaceChildren();
     if (!q) return;
+    // Command palette (U02.02): areas, decision views and their items, then legacy tools.
+    for (const area of personaAreas(persona)) {
+      const areaLabel = decisionLabel(area.id, LANG);
+      const entry = (href, label, iconId, extra = '') => {
+        if (!`${label} ${extra} ${href}`.toLocaleLowerCase(LANG).includes(q)) return;
+        const li = el('li'), a = el('a'); a.href = href; a.innerHTML = icon(iconId); a.append(el('span', '', label));
+        a.onclick = e => { e.preventDefault(); search.value = ''; results.replaceChildren(); const [section, tab] = href.slice(1).split('/'); show(section, tab); }; li.append(a); results.append(li);
+      };
+      entry(`#${area.id}`, areaLabel, area.icon);
+      for (const view of DECISION_VIEWS[area.id]) {
+        const viewLabel = LANG === 'fr' ? view.fr : view.en;
+        entry(`#${area.id}/${view.id}`, `${areaLabel} · ${viewLabel}`, view.icon);
+        for (const item of view.items) entry(item.route, `${areaLabel} · ${LANG === 'fr' ? item.fr : item.en}`, item.icon, `${LANG === 'fr' ? item.frBenefit : item.enBenefit} ${view.id}`);
+      }
+    }
     for (const section of ALL.filter(s => !s.decision)) {
       for (const tab of section.build().tabs.filter(t => !t.decision)) {
         const label = `${section.id === 'platform' ? (LANG === 'fr' ? 'Administration' : 'Administration') : t(`s_${section.id}`)} · ${tab.label}`;
@@ -509,13 +558,32 @@ function mountNav() {
     }
     if (!results.children.length) results.append(el('li', 'c-note', LANG === 'fr' ? 'Aucun outil trouvé.' : 'No matching tool.'));
   };
-  search.onkeydown = e => { if (e.key === 'Enter') results.querySelector('a')?.click(); if (e.key === 'Escape') { search.value = ''; results.replaceChildren(); } };
-  document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('.app-side').classList.add('is-nav-open'); navToggle.setAttribute('aria-expanded', 'true'); search.focus(); } });
+  // U02.05 — palette au clavier : ↓ entre dans les résultats, ↑ remonte jusqu'à la recherche.
+  search.onkeydown = e => {
+    if (e.key === 'Enter') results.querySelector('a')?.click();
+    if (e.key === 'Escape') { search.value = ''; results.replaceChildren(); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); results.querySelector('a')?.focus?.(); }
+  };
+  results.onkeydown = e => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const links = [...results.querySelectorAll('a')];
+    if (!links.length) return;
+    const i = links.indexOf(document.activeElement);
+    if (i === 0 && e.key === 'ArrowUp') { search.focus?.(); return; }
+    const next = e.key === 'ArrowDown' ? (links[i + 1] ?? links[0]) : (links[i - 1] ?? null);
+    (next ?? search).focus?.();
+  };
+  document.addEventListener('keydown', e => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('.app-side').classList.add('is-nav-open'); navToggle.setAttribute('aria-expanded', 'true'); search.focus(); }
+    // U02.05 — Esc referme le volet de navigation et rend le focus au bouton.
+    if (e.key === 'Escape' && e.target !== search && $('.app-side').classList.contains('is-nav-open')) { $('.app-side').classList.remove('is-nav-open'); navToggle.setAttribute('aria-expanded', 'false'); navToggle.focus?.(); }
+  });
 }
 
 function i18nStatic() {
-  document.querySelectorAll("[data-i18n]").forEach((n) => { n.textContent = t(n.dataset.i18n); });
-  document.querySelectorAll("[data-i18n-ph]").forEach((n) => { n.placeholder = t(n.dataset.i18nPh); n.setAttribute("aria-label", t(n.dataset.i18nPh)); });
+  document.querySelectorAll("[data-i18n]").forEach((n) => { n.textContent = t(n.getAttribute("data-i18n")); });
+  document.querySelectorAll("[data-i18n-ph]").forEach((n) => { const key = n.getAttribute("data-i18n-ph"); n.placeholder = t(key); n.setAttribute("aria-label", t(key)); });
   document.title = t("title");
   const other = LANG === "en" ? "fr" : "en"; const l = $("#c-lang"); l.textContent = other.toUpperCase();
   l.onclick = (e) => { e.preventDefault(); localStorage.setItem("gtm-console-lang", other); const u = new URL(location.href); u.searchParams.set("lang", other); location.replace(u); };
@@ -582,7 +650,7 @@ async function loginScreen() {
     ready = discover(fromUrl ? { tenant: fromUrl } : { host: sub }).then((x) => { if (x) { tenant = x; setTenant(x); applyBranding(x.branding); btn.textContent = label(x.name); } }).catch(() => {});
   } else if (tenant) { applyBranding(tenant.branding); btn.textContent = label(tenant.name); }
 }
-function i18nStaticLogin() { document.querySelectorAll("#c-login [data-i18n]").forEach((n) => { n.textContent = t(n.dataset.i18n); }); document.title = t("title"); }
+function i18nStaticLogin() { document.querySelectorAll("#c-login [data-i18n]").forEach((n) => { n.textContent = t(n.getAttribute("data-i18n")); }); document.title = t("title"); }
 
 async function start() {
   const billingReturn = captureBillingReturn(location, sessionStorage);
@@ -602,7 +670,7 @@ async function start() {
     const me = await resolveWorkspace(async (tenant) => {
       const res = await fetch(`${API_BASE}/me`, { headers: { Authorization: `Bearer ${token}`, ...(tenant ? { "X-Tenant": tenant } : {}) } });
       const value = await res.json();
-      if (!res.ok) throw new Error(value.error || `Erreur ${res.status}`);
+      if (!res.ok) throw Object.assign(new Error(value.error || `Erreur ${res.status}`), { status: res.status });
       return value;
     }, billingReturn?.tenant || handoff?.tenant || selectedTenant(), id => sessionStorage.setItem("gtm-console-selected", id));
     if (billingReturn && me.tenant) {
@@ -651,11 +719,19 @@ async function start() {
       if (!me.tenant.ga4Properties?.includes(state.ga4Property)) state.ga4Property = me.tenant.ga4Properties?.[0] || "";
       if (!me.tenant.bingSites?.includes(state.bingSite)) state.bingSite = me.tenant.bingSites?.[0] || "";
     }
-    // Self-registered account (public audit handoff): identity is valid but no
-    // workspace is attached yet. The console must welcome it instead of the
-    // previous dead end ("Espace indisponible").
-    if (!me.tenant && !me.platformAdmin && !(me.memberships?.length)) state.noWorkspace = true;
-  } catch (error) { state.contextError = error; $("#c-user").textContent = LANG === "fr" ? "Espace indisponible" : "Workspace unavailable"; }
+  } catch (error) {
+    // Self-registered account (public audit handoff): the identity is valid but
+    // no workspace is attached yet, so GET /me keeps the deny-by-default 403
+    // ("Ce compte n'est rattaché à aucun tenant actif."). The console welcomes
+    // this account instead of the previous dead end ("Espace indisponible").
+    // Any other failure (suspended tenant, spoofed X-Tenant…) stays an error.
+    if (error?.status === 403 && /rattaché à aucun tenant actif/.test(String(error?.message ?? ""))) {
+      state.noWorkspace = true;
+      $("#c-user").textContent = LANG === "fr" ? "Compte créé · espace en attente" : "Account created · workspace pending";
+    } else {
+      state.contextError = error; $("#c-user").textContent = LANG === "fr" ? "Espace indisponible" : "Workspace unavailable";
+    }
+  }
   $("#c-url").value = state.url; $("#c-property").value = state.property; $("#c-ga4").value = state.ga4Property; $("#c-bing").value = state.bingSite;
   picker.onsubmit = (e) => {
     e.preventDefault();

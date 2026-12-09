@@ -17,6 +17,7 @@ const copy = {
   "report-code-label": L("Code à six chiffres", "Six-digit code"),
   "report-verify": L("Vérifier et ouvrir le rapport", "Verify and open report"),
   "report-code-hint": L("Le code expire après 15 minutes. Il n'est pas inclus dans le lien e-mail.", "The code expires in 15 minutes and is not included in the email link."),
+  "report-resend": L("Renvoyer un nouveau code", "Send a new code"),
   "report-ready-label": L("RAPPORT DÉBLOQUÉ", "REPORT UNLOCKED"),
   "report-ready-title": L("Votre rapport est prêt", "Your report is ready"),
   "report-ready-desc": L("Consultez-le ici ou conservez les fichiers.", "Read it here or download a copy."),
@@ -100,6 +101,28 @@ form.addEventListener("submit", async event => {
   finally { button.disabled = false; }
 });
 
+const resendButton = document.getElementById("report-resend");
+resendButton?.addEventListener("click", async () => {
+  if (!id) return;
+  resendButton.disabled = true;
+  feedback.textContent = L("Envoi d'un nouveau code…", "Sending a new code…");
+  try {
+    const response = await fetch(`${API}/resend`, {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ id, email: emailInput.value.trim() }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) {
+      feedback.textContent = response.status === 404
+        ? L("Aucun rapport actif pour cette adresse. Lancez une analyse et demandez un nouveau rapport.", "No active report for this address. Run an analysis and request a new report.")
+        : L("Envoi impossible pour le moment. Réessayez plus tard.", "Cannot send right now. Please try again later.");
+      return;
+    }
+    feedback.textContent = L("Un nouveau code a été envoyé. Il expire dans 15 minutes.", "A new code was sent. It expires in 15 minutes.");
+  } catch { feedback.textContent = L("Service momentanément indisponible. Réessayez.", "Service temporarily unavailable. Please retry."); }
+  finally { resendButton.disabled = false; }
+});
 if (!id) {
   feedback.textContent = L("Lien incomplet. Lancez une analyse gratuite et demandez un nouveau rapport.", "Incomplete link. Run a free analysis and request a new report.");
   button.disabled = true;

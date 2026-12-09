@@ -16,6 +16,7 @@ export async function renderBilling({ me, request, fr = true, returnAttemptId = 
   const admin = Boolean(me?.platformAdmin || me?.role === "tenant-admin");
   root.append(el("h3", "", text("Abonnement Cloud", "Cloud subscription")));
   root.append(el("p", "c-note", text("Le moteur open source reste gratuit. Seul le service Cloud est facturé ; les clés IA tierces restent à votre charge (BYOK).", "The open-source engine stays free. Only the Cloud service is billed; third-party AI keys are supplied and paid for by you (BYOK).")));
+  root.append(el("p", "c-note", fr ? "Votre progression (audits, sources connectées, scénarios) reste enregistrée dans cet espace, abonnement ou non. Vous pouvez continuer gratuitement ou vous auto-héberger à tout moment : le moteur open source reste complet et sans limite en auto-hébergement." : "Your progress (audits, connected sources, scenarios) stays saved in this workspace, with or without a subscription. You can continue for free or self-host at any time: the open-source engine stays complete and unlimited when self-hosted."));
   const output = el("p", "c-billing-feedback", notice); output.setAttribute("role", "status"); output.setAttribute("aria-live", "polite"); root.append(output);
   let status, pendingReturn = returnAttemptId;
   try { status = await request("/status"); }
@@ -150,6 +151,18 @@ export async function renderBilling({ me, request, fr = true, returnAttemptId = 
     receipts.append(list, el("p", "c-note", text("Ces documents confirment les démarches contractuelles. Ils ne remplacent pas une facture fiscale ni une preuve de remboursement.", "These documents confirm contractual actions. They are not tax invoices or proof of a refund."))); root.append(receipts);
   }
   const cards = el("div", "c-billing-plans");
+  // U01.06 — the €0 self-hosted package sits beside cloud plans so the free
+  // path is explicit packaging, not an afterthought (spec §8 C01).
+  const openCard = el("div", "c-card");
+  openCard.append(el("h4", "", fr ? "Open Source · auto-hébergé" : "Open Source · self-hosted"));
+  openCard.append(el("p", "c-billing-price", fr ? "0 €" : "€0"));
+  openCard.append(el("p", "c-note", fr ? "Moteur complet Apache-2.0 : CLI, MCP, audits et flux locaux, sans abonnement ni limite d'usage en auto-hébergement." : "Full Apache-2.0 engine: CLI, MCP, audits and local workflows, no subscription and no self-hosted usage limit."));
+  const openGuide = el("a", "btn btn-small", fr ? "Guide d'installation" : "Installation guide");
+  openGuide.href = "https://github.com/Geoking2104/GTM-Growth/blob/main/README.md";
+  openGuide.target = "_blank";
+  openGuide.rel = "noopener noreferrer";
+  openCard.append(openGuide);
+  cards.append(openCard);
   for (const plan of status.plans ?? []) { const card = el("div", "c-card"); card.append(el("h4", "", name(plan.key)), el("p", "c-billing-price", `${money(amount(plan))}/${text("mois", "month")} · ${tax(plan)}`)); if (plan.chargeCents === null && status.mode !== "test") card.append(el("p", "c-note", text("Prix pilote indicatif ; achat indisponible.", "Indicative pilot price; purchase unavailable."))); if (plan.limits) card.append(el("p", "c-note", text(`${plan.limits.monthlyOperations} opérations / mois civil UTC · ${domainCount(plan.limits.maxDomains)} maximum`, `${plan.limits.monthlyOperations} operations / UTC calendar month · ${domainCount(plan.limits.maxDomains)} maximum`))); if (checkoutAvailable && !status.plan && !pendingReturn) card.append(consentForm(plan)); cards.append(card); } root.append(cards);
   if (!status.checkoutEnabled) root.append(el("p", "c-note", text("Les souscriptions ne sont pas encore ouvertes. Le service client confirmera leur disponibilité.", "Subscriptions are not yet open. Customer support will confirm availability.")));
   else if (!status.enrolled) root.append(el("p", "c-note", text("Cet espace n'est pas encore ouvert à la souscription Cloud. Contactez le support.", "This workspace is not yet enabled for Cloud subscriptions. Contact support.")));

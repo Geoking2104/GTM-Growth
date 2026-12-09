@@ -87,26 +87,32 @@ let root = "";
 beforeAll(() => { server = app.listen(0); root = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; });
 afterAll(() => server.close());
 
-describe("freshly self-registered accounts are guided, not blocked", () => {
-  it("resolveTenant returns an empty context only when explicitly allowed", () => {
-    const allowed = resolveTenant({ iss: ISS, ...freshUser } as never, store, ISS, undefined, { allowNoTenant: true });
-    expect(allowed.tenant).toBeNull();
-    expect(allowed.platformAdmin).toBe(false);
-    expect(allowed.memberships).toEqual([]);
+describe("freshly self-registered accounts stay deny-by-default and are guided by the console", () => {
+  it("resolveTenant refuses an authenticated account without an active workspace", () => {
     expect(() => resolveTenant({ iss: ISS, ...freshUser } as never, store, ISS)).toThrow(TenantAccessError);
+    expect(() => resolveTenant({ iss: ISS, ...freshUser } as never, store, ISS)).toThrow("Ce compte n'est rattaché à aucun tenant actif.");
   });
 
-  it("GET /me describes the new account while data routes keep default deny", async () => {
+  it("GET /me and every tenant data route answer 403 for an account without a workspace", async () => {
     const auth = { Authorization: `Bearer ${token(freshUser)}` };
     const me = await fetch(`${root}/c/me`, { headers: auth });
-    expect(me.status).toBe(200);
-    const body = await me.json();
-    expect(body.tenant).toBeNull();
-    expect(body.memberships).toEqual([]);
-    expect(body.email).toBe("nouveau@exemple.fr");
+    expect(me.status).toBe(403);
+    expect(await me.json()).toEqual({ error: "Ce compte n'est rattaché à aucun tenant actif." });
 
-    const leads = await fetch(`${root}/c/leads`, { headers: auth });
-    expect(leads.status).toBe(400);
-    expect(await leads.json()).toMatchObject({ error: expect.stringContaining("tenant") });
+    for (const route of ["/c/leads", "/c/reports"]) {
+      const res = await fetch(`${root}${route}`, { headers: auth });
+      expect(res.status).toBe(403);
+    }
+  });
+
+  it("the console turns that specific 403 into the FR/EN 'account created, workspace pending' state", () => {
+    const app = file("site/console/app.js");
+    // The status of /me is kept so the no-workspace 403 can be told apart from others.
+    expect(app).toContain("{ status: res.status });");
+    expect(app).toMatch(/error\?\.status === 403 && \/rattaché à aucun tenant actif\//);
+    expect(app).toContain("Votre compte est créé. Bienvenue !");
+    expect(app).toContain("Your account is created. Welcome!");
+    // The old empty-context path is gone.
+    expect(app).not.toContain("!(me.memberships?.length)) state.noWorkspace = true");
   });
 });
