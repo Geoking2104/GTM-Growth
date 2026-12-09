@@ -6,6 +6,7 @@ import { el } from "./render.js";
 import { LANG } from "./i18n.js";
 import { metricIcon } from "./visuals.js";
 import { sourceAvailability } from "./decision-workspace.js";
+import { COACH_GOALS } from "./coach-model.js";
 
 const L = (fr, en) => (LANG === "fr" ? fr : en);
 const num = (value) => (Number.isFinite(Number(value)) ? Number(value).toLocaleString(LANG === "fr" ? "fr-FR" : "en-GB") : "—");
@@ -106,11 +107,19 @@ export function renderCockpit({ overview, status, search, ga4, bing, ai, state, 
   };
   void api("/crm/overview", {}).then(setRevenue).catch(() => setRevenue(null));
 
-  // 5. Objectif de l'espace : profil déclaré, jamais d'objectif inventé.
+  // 5. Objectif de l'espace : projet déclaré (objectif, offre, audience, marché), jamais inventé.
+  const growth = state?.me?.tenant?.growthProfile;
+  const goalOption = growth?.goal ? COACH_GOALS.find((g) => g.id === growth.goal) : null;
   const profile = state?.me?.tenant?.siteProfiles?.[hostOf(state?.url)];
-  grid.append(profile?.industry
-    ? tile("overview", L("Objectif de l'espace", "Workspace goal"), profile.name || "—", L(`Secteur déclaré : ${profile.industry}.`, `Declared industry: ${profile.industry}.`), L("Compléter mon profil →", "Complete my profile →"), "#settings/sources")
-    : tile("overview", L("Objectif de l'espace", "Workspace goal"), "—", L("Profil de site non renseigné : secteur, offre et audience guident les priorités.", "Site profile not filled in: industry, offer and audience guide priorities."), L("Compléter mon profil →", "Complete my profile →"), "#settings/sources"));
+  grid.append(goalOption
+    ? tile("overview", L("Objectif de l'espace", "Workspace goal"), LANG === "fr" ? goalOption.fr : goalOption.en,
+        [growth.offer, growth.audience, growth.market].filter(Boolean).length === 3
+          ? L("Projet déclaré : objectif, offre, audience et marché renseignés.", "Declared project: goal, offer, audience and market filled in.")
+          : L("Objectif déclaré · offre, audience et marché à compléter.", "Goal declared · offer, audience and market to complete."),
+        L("Compléter mon projet →", "Complete my project →"), "#settings/sources")
+    : profile?.industry
+      ? tile("overview", L("Objectif de l'espace", "Workspace goal"), profile.name || "—", L(`Secteur déclaré : ${profile.industry}.`, `Declared industry: ${profile.industry}.`), L("Compléter mon profil →", "Complete my profile →"), "#settings/sources")
+      : tile("overview", L("Objectif de l'espace", "Workspace goal"), "—", L("Profil de site non renseigné : secteur, offre et audience guident les priorités.", "Site profile not filled in: industry, offer and audience guide priorities."), L("Compléter mon profil →", "Complete my profile →"), "#settings/sources"));
 
   // 6. Alertes d'indexation : contrôles IndexNow réellement en échec.
   const checks = overview?.indexnow?.checks ?? [];

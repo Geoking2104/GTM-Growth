@@ -4,6 +4,13 @@
 
 ### Added
 
+- Growth project at workspace level (U01.03): the guided setup gains a
+  "Your project" step (goal, offer, audience, market) saved through
+  /tenant/settings as tenant.growthProfile, with the same fields permanently
+  editable in Settings → Sources; the declared goal feeds the decision
+  cockpit tile and guides the coach when no personal goal exists. Fields stay
+  optional and blank stays blank: nothing is guessed, and continuing without
+  saving is always allowed (evidence rule, consent preserved).
 - Report code resend (U01.02): the email-gated report page can re-issue a
   bounded fresh code (three per invitation) for the same saved snapshot, bound
   to the original recipient and without re-reading the page; a failed SMTP
