@@ -4,6 +4,15 @@
 
 ### Added
 
+- Component design system and Vue/Nuxt migration ADR (U02.03): a
+  framework-agnostic design-system module (site/console/design-system.js)
+  documents the reusable component families (cards, charts, evidence
+  indicators, states, tables, dialogs, notifications, approvals and a FR/EN
+  locale dictionary) on top of the existing visual classes, so the Nuxt UI
+  visual direction stays identical; the onboarding wizard now uses the shared
+  notification factory, and ADR-UI-COMPONENT-DESIGN-SYSTEM.md concludes that
+  an incremental Vue/Nuxt island migration is possible later with no full
+  rewrite prerequisite.
 - Nine-area decision navigation (U02.02): the console primary navigation is
   reorganised into Overview, Intelligence, Visibility, Content, Campaigns,
   Customers, Performance, Reports and Settings; every legacy deep link keeps

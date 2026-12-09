@@ -10,6 +10,7 @@ import { hasVerifiedAccess } from "./onboarding-steps.js";
 import { renderTrackedQueries } from "./tracked-queries.js";
 import { createDataAgent } from "./data-agent.js";
 import { COACH_GOALS } from "./coach-model.js";
+import { dsNotice } from "./design-system.js";
 
 export function renderAgentHelp() {
   const box = el("section", "app-strip wizard-agent");
@@ -127,8 +128,8 @@ export function openWizard({ state, api, scope, saveSettings, renderSettings, re
       else { content.append(el("p", "wizard-score", `${audit.geo.score} / 100`), el("h3", "", L("Priorités disponibles", "Available priorities"))); const list = el("ol"); const recs = [...(audit.geo.recommendations || [])].sort((a, b) => b.points - a.points).slice(0, 3); for (const r of recs) list.append(el("li", "", `${r.action} (+${r.points})`)); if (!recs.length) content.append(el("p", "c-note", L("Aucune recommandation disponible.", "No recommendations available."))); else content.append(list); content.append(renderAgentHelp()); }
     }
     if (busy) content.append(el("p", "c-loading", L("Analyse en cours…", "Working…")));
-    if (notice) content.append(el("p", "c-note", notice));
-    if (error) { const msg = el("p", "c-error", error); msg.setAttribute("role", "alert"); content.append(msg); }
+    if (notice) content.append(dsNotice({ kind: "info", message: notice }));
+    if (error) content.append(dsNotice({ kind: "error", message: error }));
     const foot = el("div", "wizard-actions");
     if (step >= 0) foot.append(button(L("Retour", "Back"), () => { error = ""; step--; draw(); }, "btn btn-ghost"));
     if (step === 3 && !hasVerifiedAccess(status)) foot.append(button(L("Plus tard", "Later"), () => { error = ""; step++; draw(); }, "btn btn-ghost"));
