@@ -1,11 +1,15 @@
 # GTM Growth
 
-**Turn public-page evidence and authorised customer data into reviewed growth actions.**
-GTM Growth is an open-source growth workspace for SEO, GEO (generative-engine
-optimisation) and AI visibility, local presence, social campaigns, commerce and
-observed CRM journeys. Start from a free single-page analysis, grow into a
-connected bilingual workspace, and keep every external change behind explicit
-human approval.
+**The open-source Growth Operating System.** Understand where customers
+discover you, improve visibility across search and AI, turn insights into
+marketing actions, and measure what drives growth.
+
+GTM Growth turns public-page evidence and authorised customer data into
+reviewed growth actions: SEO, GEO (generative-engine optimisation) and AI
+visibility, local presence, social campaigns, commerce and observed CRM
+journeys. Start from a free single-page analysis, grow into a connected
+bilingual workspace, and keep every external change behind explicit human
+approval.
 
 [Website](https://gtm.kayroslab.com/) · [Site français](https://gtm.kayroslab.com/fr/) ·
 [Console EN](https://gtm.kayroslab.com/console/?lang=en#c-public-read) ·
