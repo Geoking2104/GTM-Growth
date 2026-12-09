@@ -93,7 +93,7 @@ export function parseRobots(content: string): Record<string, AgentRules> {
   return groups;
 }
 
-function isPathAllowed(path: string, rules: AgentRules): boolean | null {
+function isPathAllowed(path: string, rules: Pick<AgentRules, "allow" | "disallow">): boolean | null {
   let bestLength = -1;
   let decision: boolean | null = null;
 
@@ -122,7 +122,7 @@ function isPathAllowed(path: string, rules: AgentRules): boolean | null {
 
 export function classifyBot(
   bot: string,
-  groups: Record<string, AgentRules>
+  groups: Record<string, Pick<AgentRules, "allow" | "disallow">>
 ): BotClassification {
   const match = Object.keys(groups).find((a) => a.toLowerCase() === bot.toLowerCase());
   const viaWildcard = !match && Object.prototype.hasOwnProperty.call(groups, "*");
