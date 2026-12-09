@@ -22,6 +22,11 @@ export const DS_TEXT = Object.freeze({
     state_checking: "Vérification en cours", state_not_configured: "À connecter",
     state_restricted: "Accès à vérifier", state_unavailable: "Statut indisponible",
     state_connected: "Connecté", state_unknown: "État inconnu",
+    whyThisNumber: "Pourquoi ce chiffre ?", method: "Méthode",
+    denominator: "Dénominateur", relationships: "Relations",
+    nextAction: "Prochaine action", missingEvidence: "Preuve manquante",
+    notAvailable: "Non disponible",
+    noRelations: "Aucune relation directe signalée avec un autre indicateur de ce tableau.",
   }),
   en: Object.freeze({
     close: "Close", cancel: "Cancel", confirm: "Confirm",
@@ -32,6 +37,11 @@ export const DS_TEXT = Object.freeze({
     state_checking: "Checking access", state_not_configured: "Connect source",
     state_restricted: "Check permissions", state_unavailable: "Status unavailable",
     state_connected: "Connected", state_unknown: "Unknown state",
+    whyThisNumber: "Why this number?", method: "Method",
+    denominator: "Denominator", relationships: "Relationships",
+    nextAction: "Next action", missingEvidence: "Missing evidence",
+    notAvailable: "Not available",
+    noRelations: "No direct relationship reported with another metric on this board.",
   }),
 });
 export const dsText = (key) => DS_TEXT[LANG]?.[key] ?? DS_TEXT.fr[key] ?? key;
@@ -134,5 +144,46 @@ export function dsApproval({ title, summary = "", evidence = [], approveLabel, r
   reject.onclick = () => onReject?.();
   actions.append(approve, reject);
   box.append(actions);
+  return box;
+}
+
+/** Contextual KPI explanation (spec U02.04): source, observation time, scope,
+ * denominator, method, missing evidence, relationships and next action.
+ * A field without a real value stays explicitly unavailable, never invented. */
+export function dsExplain({ source, observedAt, scope, denominator, method, missing, relationships = [], nextAction, label } = {}) {
+  const box = el("details", "ds-explain");
+  box.append(el("summary", "", label ?? dsText("whyThisNumber")));
+  const dl = el("dl", "ds-explain-fields");
+  const row = (key, value) => {
+    const dd = el("dd");
+    dd.dataset.field = key;
+    if (value instanceof Node) dd.append(value);
+    else dd.textContent = value ?? dsText("notAvailable");
+    dl.append(el("dt", "", dsText(key)), dd);
+  };
+  row("source", source);
+  row("observedAt", observedAt);
+  row("scope", scope);
+  row("denominator", denominator);
+  row("method", method);
+  row("missingEvidence", missing);
+  const rel = el("dd");
+  rel.dataset.field = "relationships";
+  const links = [relationships].flat().filter(Boolean);
+  if (!links.length) rel.textContent = dsText("noRelations");
+  else for (const [i, r] of links.entries()) {
+    if (i) rel.append(" · ");
+    if (r instanceof Node) rel.append(r);
+    else if (r?.href) { const a = el("a", "", r.label); a.href = r.href; rel.append(a); }
+    else rel.append(typeof r === "string" ? r : String(r?.label ?? ""));
+  }
+  dl.append(el("dt", "", dsText("relationships")), rel);
+  const next = el("dd");
+  next.dataset.field = "nextAction";
+  if (nextAction instanceof Node) next.append(nextAction);
+  else if (nextAction?.label) { const a = el("a", "", nextAction.label); a.href = nextAction.href ?? "#"; next.append(a); }
+  else next.textContent = dsText("notAvailable");
+  dl.append(el("dt", "", dsText("nextAction")), next);
+  box.append(dl);
   return box;
 }

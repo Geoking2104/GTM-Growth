@@ -4,6 +4,14 @@
 
 ### Added
 
+- Contextual explanation for every cockpit KPI and CTA (U02.04): each tile of
+  the decision cockpit gains a "Why this number?" disclosure documenting its
+  source, observation time, scope, denominator, method, missing evidence,
+  relationships and next action, through a new dsExplain design-system
+  primitive and a FR/EN kpi-explanations.js registry; a field without a real
+  value stays explicitly "not available" (never invented), and the live
+  connector tiles (local presence, revenue) update their missing-evidence
+  line once the read completes.
 - Component design system and Vue/Nuxt migration ADR (U02.03): a
   framework-agnostic design-system module (site/console/design-system.js)
   documents the reusable component families (cards, charts, evidence
