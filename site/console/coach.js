@@ -5,6 +5,15 @@ import { COACH_GOALS, buildCoachPlan, getCoachGuide, getElementGuide } from './c
 
 let coachSequence = 0;
 const tones = new Set(['overview', 'diagnose', 'ops', 'impact', 'settings']);
+// The nine decision areas (#182) reuse the five existing coach visuals: each new
+// area inherits the visual of the retired area it absorbed (visibility and
+// performance from impact, intelligence from diagnose, content and campaigns
+// from ops, customers from diagnose, reports from impact).
+const visualTones = {
+  overview: 'overview', intelligence: 'diagnose', visibility: 'impact', content: 'ops',
+  campaigns: 'ops', customers: 'diagnose', performance: 'impact', reports: 'impact', settings: 'settings',
+};
+const visualTone = tone => tones.has(tone) ? tone : (visualTones[tone] || 'overview');
 const safeRoute = value => typeof value === 'string' && /^#[a-z0-9_]+(?:\/[a-z0-9_-]+)?$/.test(value);
 const withHook = (node, name) => { node.dataset.coach = name; return node; };
 const text = value => typeof value === 'string' ? value : '';
@@ -151,7 +160,7 @@ export function createConsoleCoach({ api, language = 'en', workspaceName = '', m
     const currentSection = input.section || section, currentTab = input.tab ?? tab;
     const guide = input.guide || (input.label ? getElementGuide({ section: currentSection, tab: currentTab, label: input.label, kind: input.kind }, language) : getCoachGuide(currentSection, currentTab, language));
     returnFocus = input.element || document.activeElement;
-    dialog.dataset.tone = tones.has(guide.tone) ? guide.tone : 'overview';
+    dialog.dataset.tone = visualTone(guide.tone);
     const title = withHook(el('h2', 'coach-help-title', input.label || guide.title), 'help-title'); title.id = `${uid}-help-title`;
     helpContent.replaceChildren(title, el('p', 'coach-help-summary', guide.summary || ''));
     helpContent.append(factBlock(L('D’où cela provient', 'Where it comes from'), guide.origin, 'help-source', 'layers'));
@@ -175,7 +184,7 @@ export function createConsoleCoach({ api, language = 'en', workspaceName = '', m
 
   function drawGuide() {
     const guide = getCoachGuide(section, tab, language);
-    const tone = tones.has(guide.tone) ? guide.tone : 'overview';
+    const tone = visualTone(guide.tone);
     root.dataset.tone = tone; illustration.src = `/assets/coach/${tone}.svg`;
     illustration.alt = L(`Illustration du parcours : ${guide.title}.`, `Journey illustration: ${guide.title}.`);
     routeContext.replaceChildren();

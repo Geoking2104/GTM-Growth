@@ -34,9 +34,11 @@ try {
     await page.goto(`${origin}/console/?lang=${lang}#overview`);
     await page.locator('.decision-priority').first().waitFor();
     assert.equal(await page.locator('.decision-priority').count(), 3);
-    assert.equal(await page.locator('.app-nav a').count(), 5);
+    // U02.02 (#182): the primary navigation now lists the nine decision areas.
+    assert.deepEqual(await page.locator('.app-nav a').evaluateAll(nodes => nodes.map(n => n.getAttribute('href'))), ['#overview', '#intelligence', '#visibility', '#content', '#campaigns', '#customers', '#performance', '#reports', '#settings']);
     await page.screenshot({ path: `${output}/${lang}-${width}-cockpit.png`, fullPage: true });
-    for (const area of ['diagnose', 'ops', 'impact', 'settings']) {
+    // Retired diagnose/ops/impact links are replaced in the nav by the nine areas (#182).
+    for (const area of ['intelligence', 'visibility', 'content', 'campaigns', 'customers', 'performance', 'reports', 'settings']) {
       if (!(await page.locator(`.app-nav a[href="#${area}"]`).isVisible())) await page.locator('#c-nav-toggle').click();
       await page.locator(`.app-nav a[href="#${area}"]`).click();
       await page.locator('.decision-hub, .decision-flow').first().waitFor();
@@ -57,7 +59,7 @@ try {
     await page.locator('#c-search').fill('ga4');
     await page.locator('#c-tool-search a').first().click();
     await page.locator('.v-section-heading h1').getByText('Google Analytics 4').waitFor();
-    assert.equal(await page.locator('.app-nav [aria-current="true"]').getAttribute('href'), '#impact');
+    assert.equal(await page.locator('.app-nav [aria-current="true"]').getAttribute('href'), '#performance'); // #ga4 belongs to Performance & Revenus since #182
     connected = true;
     await page.goto(`${origin}/console/?lang=${lang}#impact/analytics`);
     await page.reload(); // A changed fixture represents a new connection/session.
