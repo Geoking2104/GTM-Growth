@@ -95,11 +95,20 @@ it.each(["fr", "en"])("navigates every area without a page reload and keeps keyb
   expect(nav.length).toBe(9);
   for (const link of nav) {
     link.click();
-    await vi.waitFor(() => expect(document.querySelector("[role=tabpanel]")?.textContent?.length, link.hash).toBeGreaterThan(25));
+    // Wait for the area render to settle (no loading placeholder), like the
+    // navigation suite: a fire-and-forget render still in flight when the
+    // harness removes the DOM globals would surface as an unhandled error.
+    await vi.waitFor(() => {
+      expect(document.querySelector("[role=tabpanel]")?.textContent?.length, link.hash).toBeGreaterThan(25);
+      expect(document.querySelector("[role=tabpanel]")?.querySelector(".c-loading")).toBeNull();
+    });
   }
   location.hash = "#settings/agents";
   window.dispatchEvent(new window.Event("hashchange"));
   await vi.waitFor(() => expect(document.querySelector("#c-crumb")?.textContent).toBe(lang === "fr" ? "Sources & Espace" : "Sources & Workspace"));
+  // Let the settings area render settle before the test ends, for the same
+  // reason as the loop above: pending renders must not outlive the stubs.
+  await vi.waitFor(() => expect(document.querySelector("[role=tabpanel] .c-loading")).toBeNull());
   expect(location.reload).not.toHaveBeenCalled();
   // Esc closes the navigation drawer and hands the state back to the toggle.
   const side = document.querySelector(".app-side")!;

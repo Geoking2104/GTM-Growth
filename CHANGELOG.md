@@ -161,7 +161,9 @@
   i18n lookups (skip link, login labels) read the data-i18n attribute instead
   of dataset so they translate in every DOM environment; the design-system
   reuse test asserts the v-source badge is reused from visuals.js through
-  sourceBadge instead of a literal class copy.
+  sourceBadge instead of a literal class copy; and the console accessibility
+  suite waits for each navigation render to settle (no loading placeholder)
+  so fire-and-forget renders never outlive the stubbed DOM globals.
 - Replace the generic automatic setup modal with the nonblocking coach welcome;
   retain the setup wizard for explicit onboarding requests.
 - Replace the static "Live" date with the time of a successful response, and
