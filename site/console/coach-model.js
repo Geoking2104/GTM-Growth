@@ -210,6 +210,8 @@ const GUIDES = {
 
 const SECTION_GUIDE = Object.freeze({
   overview: 'overview', diagnose: 'diagnose', impact: 'impact', settings: 'settings', ops: 'ops',
+  intelligence: 'diagnose', visibility: 'visibility', content: 'content', campaigns: 'campaigns',
+  customers: 'crm', performance: 'impact', reports: 'reports',
   studio: 'campaigns', gsc: 'search', bing: 'search', search: 'search', keywords: 'search',
   ga4: 'analytics', ai_visibility: 'visibility', competition: 'visibility', journey: 'journey',
   catalog: 'catalog', tracking: 'settings', gtm: 'measurement', local_seo: 'local',
@@ -219,7 +221,13 @@ const SECTION_GUIDE = Object.freeze({
   platform: 'access', portfolio: 'portfolio',
 });
 const ROUTE_GUIDE = Object.freeze({
-  'overview/scenarios': 'simulation', 'overview/reports': 'reports', 'overview/plan': 'campaigns',
+  'overview/scenarios': 'simulation', 'overview/reports': 'reports', 'overview/plan': 'campaigns', 'overview/alerts': 'operations',
+  'intelligence/technical': 'diagnose', 'intelligence/tracking': 'measurement', 'intelligence/intent': 'intent',
+  'visibility/search': 'search', 'visibility/indexing': 'operations', 'visibility/ai': 'visibility',
+  'content/metadata': 'content', 'content/articles': 'content', 'content/files': 'fixes',
+  'campaigns/inbox': 'ops', 'campaigns/campaigns': 'campaigns', 'campaigns/social': 'social',
+  'customers/journeys': 'crm', 'customers/local': 'local', 'customers/catalog': 'catalog',
+  'performance/analytics': 'analytics', 'reports/reports': 'reports',
   'diagnose/intent': 'intent', 'diagnose/tracking': 'measurement', 'diagnose/local': 'local',
   'impact/visibility': 'impact', 'impact/analytics': 'analytics', 'impact/local': 'local', 'impact/crm': 'crm',
   'settings/agents': 'agents', 'settings/access': 'access', 'settings/locations': 'local',

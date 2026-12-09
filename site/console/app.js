@@ -17,7 +17,7 @@ import { el } from "./render.js";
 import { t, tr, actionLabel, LANG } from "./i18n.js";
 import { icon } from "./icons.js";
 import { tabIcon } from "./tab-icons.js";
-import { DECISION_AREAS, DECISION_VIEWS, decisionLocation, decisionLabel } from './decision-navigation.js';
+import { DECISION_AREAS, DECISION_VIEWS, decisionLocation, decisionLabel, PERSONAS, personaAreas, RETIRED_AREAS } from './decision-navigation.js';
 import { renderDecisionHub, renderDecisionPriorities } from './decision-workspace.js';
 import { renderCompetition } from "./competition.js";
 import { renderAiVisibility } from "./ai-visibility.js";
@@ -350,18 +350,16 @@ const SECTIONS = {
 };
 const ALL = [...SECTIONS.track, ...SECTIONS.act];
 ALL.push({ id: 'portfolio', icon: 'building', decision: true, build: () => custom('portfolio', [{ id: 'workspaces', label: 'Portfolio', icon: 'building', decision: true, needsDomain: false, async: async () => renderPortfolio({ me: state.me, request: portfolioRequest }) }]) });
-const decisionTab = (area, view) => ({ id: view.id, label: LANG === 'fr' ? view.fr : view.en, icon: view.icon, needsDomain: false, decision: true, async: area === 'ops' && view.id === 'campaigns' ? scenarioView : area === 'overview' && view.id === 'reports' ? async () => { const root = renderDecisionHub(area, view.id, { state, api, scope }); root.append(renderReportStudio({api,state})); return root; } : async () => renderDecisionHub(area, view.id, { state, api, scope }) });
-for (const area of ['diagnose', 'impact', 'settings']) ALL.push({ id: area, icon: DECISION_AREAS.find(a => a.id === area).icon, decision: true, build: () => custom(area, DECISION_VIEWS[area].map(view => decisionTab(area, view))) });
-for (const area of ['overview', 'ops']) {
+const decisionTab = (area, view) => ({ id: view.id, label: LANG === 'fr' ? view.fr : view.en, icon: view.icon, needsDomain: false, decision: true, async: area === 'campaigns' && view.id === 'campaigns' ? scenarioView : area === 'reports' && view.id === 'reports' ? async () => { const root = renderDecisionHub(area, view.id, { state, api, scope }); root.append(renderReportStudio({api,state})); return root; } : async () => renderDecisionHub(area, view.id, { state, api, scope }) });
+for (const area of ['intelligence', 'visibility', 'content', 'campaigns', 'customers', 'performance', 'reports', 'settings']) ALL.push({ id: area, icon: DECISION_AREAS.find(a => a.id === area).icon, decision: true, build: () => custom(area, DECISION_VIEWS[area].map(view => decisionTab(area, view))) });
+{
+  const area = 'overview';
   const section = ALL.find(s => s.id === area), original = section.build;
   section.build = () => {
     const legacy = original();
-    if (area === 'overview') {
-      legacy.tabs.find(t => t.id === 'plan').hiddenInNav = true;
-      legacy.tabs[0].label = LANG === 'fr' ? 'Priorités' : 'Priorities';
-      return { ...legacy, tabs: [...legacy.tabs, ...DECISION_VIEWS.overview.filter(v => v.id !== 'board').map(v => decisionTab(area, v))] };
-    }
-    return { ...legacy, tabs: [...DECISION_VIEWS.ops.map(v => decisionTab(area, v)), ...legacy.tabs.map(t => ({ ...t, hiddenInNav: true }))] };
+    legacy.tabs.find(t => t.id === 'plan').hiddenInNav = true;
+    legacy.tabs[0].label = LANG === 'fr' ? 'Priorités' : 'Priorities';
+    return { ...legacy, tabs: [...legacy.tabs, ...DECISION_VIEWS.overview.filter(v => v.id !== 'board').map(v => decisionTab(area, v))] };
   };
 }
 
@@ -404,6 +402,11 @@ async function saveSettings(body) {
 }
 async function show(sectionId, tabId, initialFilters) {
   if (!started) return;
+  // Retired five-zone deep links resolve into the nine-area map before mounting.
+  if (Object.hasOwn(RETIRED_AREAS, sectionId) && (!tabId || RETIRED_AREAS[sectionId].includes(tabId))) {
+    const target = decisionLocation(sectionId, tabId);
+    return show(target.area, target.view);
+  }
   const epoch = ++viewEpoch;
   if (mountedEditor?.beforeLeave && !(await mountedEditor.beforeLeave())) {
     history.replaceState(null, '', `#${current.section}/${current.tab}`);
@@ -479,16 +482,50 @@ function mountNav() {
   $('#c-nav-track').replaceChildren(); $('#c-nav-act').replaceChildren();
   $('#c-journey-label').textContent = LANG === 'fr' ? 'Votre parcours' : 'Your journey';
   $('#c-workspace-label').textContent = LANG === 'fr' ? 'Votre espace' : 'Your workspace';
-  for (const area of [...DECISION_AREAS, ...((state.me?.memberships?.length || 0) > 1 ? [{ id: 'portfolio', icon: 'building' }] : [])]) {
-    const li = el('li'), a = el('a'); a.href = `#${area.id}`; a.dataset.section = area.id; a.innerHTML = icon(area.icon);
-    a.append(el('span', '', decisionLabel(area.id, LANG))); a.onclick = e => { e.preventDefault(); show(area.id); }; li.append(a);
-    $(['settings','portfolio'].includes(area.id) ? '#c-nav-act' : '#c-nav-track').append(li);
-  }
+  // U02.02 — persona view: the selector simplifies the nav without ever hiding a route.
+  const personaKey = 'gtm-console-persona';
+  let persona = localStorage.getItem(personaKey) || PERSONAS[0].id;
+  if (!PERSONAS.some(p => p.id === persona)) persona = PERSONAS[0].id;
+  const personaWrap = el('label', 'app-search app-persona');
+  document.querySelector('.app-persona')?.remove();
+  personaWrap.setAttribute('data-coach-ignore', '');
+  personaWrap.append(el('span', '', LANG === 'fr' ? 'Ma vue' : 'My view'));
+  const personaSelect = el('select');
+  for (const p of PERSONAS) { const o = el('option', '', LANG === 'fr' ? p.fr : p.en); o.value = p.id; personaSelect.append(o); }
+  personaSelect.value = persona;
+  personaSelect.setAttribute('aria-label', LANG === 'fr' ? 'Vue persona de la navigation' : 'Persona view of the navigation');
+  personaSelect.onchange = () => { persona = personaSelect.value; localStorage.setItem(personaKey, persona); drawAreas(); };
+  personaWrap.append(personaSelect);
+  $('#c-tool-search').after(personaWrap);
+  const drawAreas = () => {
+    $('#c-nav-track').replaceChildren(); $('#c-nav-act').replaceChildren();
+    for (const area of [...personaAreas(persona), ...((state.me?.memberships?.length || 0) > 1 ? [{ id: 'portfolio', icon: 'building' }] : [])]) {
+      const li = el('li'), a = el('a'); a.href = `#${area.id}`; a.dataset.section = area.id; a.innerHTML = icon(area.icon);
+      a.append(el('span', '', decisionLabel(area.id, LANG))); a.onclick = e => { e.preventDefault(); show(area.id); }; li.append(a);
+      $(['settings','portfolio'].includes(area.id) ? '#c-nav-act' : '#c-nav-track').append(li);
+    }
+  };
+  drawAreas();
   const search = $('#c-search'), results = $('#c-tool-search');
   results.setAttribute('aria-label', LANG === 'fr' ? 'Résultats de recherche d’outils' : 'Tool search results');
   search.oninput = () => {
     const q = search.value.trim().toLocaleLowerCase(LANG); results.replaceChildren();
     if (!q) return;
+    // Command palette (U02.02): areas, decision views and their items, then legacy tools.
+    for (const area of personaAreas(persona)) {
+      const areaLabel = decisionLabel(area.id, LANG);
+      const entry = (href, label, iconId, extra = '') => {
+        if (!`${label} ${extra} ${href}`.toLocaleLowerCase(LANG).includes(q)) return;
+        const li = el('li'), a = el('a'); a.href = href; a.innerHTML = icon(iconId); a.append(el('span', '', label));
+        a.onclick = e => { e.preventDefault(); search.value = ''; results.replaceChildren(); const [section, tab] = href.slice(1).split('/'); show(section, tab); }; li.append(a); results.append(li);
+      };
+      entry(`#${area.id}`, areaLabel, area.icon);
+      for (const view of DECISION_VIEWS[area.id]) {
+        const viewLabel = LANG === 'fr' ? view.fr : view.en;
+        entry(`#${area.id}/${view.id}`, `${areaLabel} · ${viewLabel}`, view.icon);
+        for (const item of view.items) entry(item.route, `${areaLabel} · ${LANG === 'fr' ? item.fr : item.en}`, item.icon, `${LANG === 'fr' ? item.frBenefit : item.enBenefit} ${view.id}`);
+      }
+    }
     for (const section of ALL.filter(s => !s.decision)) {
       for (const tab of section.build().tabs.filter(t => !t.decision)) {
         const label = `${section.id === 'platform' ? (LANG === 'fr' ? 'Administration' : 'Administration') : t(`s_${section.id}`)} · ${tab.label}`;
