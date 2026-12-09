@@ -64,6 +64,27 @@ Do not use package version `0.22.0` as a deployment identifier: multiple changes
 are still under Unreleased. A successful Actions run is workflow evidence, not a
 permanent guarantee of production health or feature activation.
 
+## External availability monitoring (P0)
+
+The [Production availability probes](../../.github/workflows/production-availability.yml)
+workflow runs read-only public checks from GitHub-hosted runners twice per hour
+on the default branch and on manual dispatch. The scheduled cadence is best effort
+and is not an uptime SLA. It checks English and French homepages, API readiness
+(JSON status and auditJobs flag) and the forum. The job fails on any failed check;
+the JSON artifact records individual results and observation time for seven days.
+The contract tests run separately and do not require production access.
+
+A green probe is a point-in-time reachability observation, not proof of the
+deployed commit, authenticated console, report delivery or host capacity.
+A failed probe requires investigation; do not restart the shared VPS automatically.
+Use GitHub Actions failure notifications where enabled; delivery to an on-call
+recipient is a separate operator acceptance step.
+
+For authenticated host inspection, use the existing pinned-SSH read-only
+diagnostics and the required production environment approval. The environment
+gate must not be bypassed. Require host memory/disk/CPU/pressure and exact deployed
+revision evidence before accepting a resource-budget change or production release.
+
 ## Persistence and recovery
 
 For the new public audit ledger, dedicated queue Redis, monitoring, backup and
