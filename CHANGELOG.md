@@ -4,6 +4,11 @@
 
 ### Added
 
+- Report code resend (U01.02): the email-gated report page can re-issue a
+  bounded fresh code (three per invitation) for the same saved snapshot, bound
+  to the original recipient and without re-reading the page; a failed SMTP
+  send restores the previous code. Covers the full acceptance: OTP expiry,
+  rate limits, replay protection, exact-snapshot download and resend.
 - Decision cockpit on the console home (U02.01): six observed dimensions
   (organic search, AI visibility, local presence, revenue and customers,
   workspace goal, indexing alerts) each show their real source and period; a
