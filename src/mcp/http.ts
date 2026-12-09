@@ -4,7 +4,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import type { Express, Request, Response } from "express";
 import { randomUUID } from "node:crypto";
 import { zodToJsonSchema } from "zod-to-json-schema";
@@ -12,21 +12,29 @@ import { tools } from "../tools/index.js";
 import { logger } from "../utils/logger.js";
 import { requireMcpAuth, requireMcpWriteScope, type McpAuthOptions } from "./auth.js";
 import { currentMcpAuth, type McpAuthContext } from "./context.js";
+import { appToolMeta, attachAppData } from "./apps-data.js";
+import { appResources, readAppResource } from "./apps-view.js";
 import { dispatchMcpTool, withRequestAuth } from "./dispatch.js";
 import { AUTHORIZATION_SERVER_DISCOVERY_PATHS, loadAuthorizationServerMetadata, mcpResourceConfig, protectedResourceMetadata, type AuthorizationServerMetadata } from "./resource.js";
 
 export function createMcpServer() {
-  const server = new Server({ name: "gtm-growth", version: mcpVersion() }, { capabilities: { tools: {} } });
+  const server = new Server({ name: "gtm-growth", version: mcpVersion() }, { capabilities: { tools: {}, resources: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: tools.map((t) => ({
       name: t.name,
       description: t.description,
       inputSchema: zodToJsonSchema(t.schema),
+      ...(appToolMeta(t.name) ? { _meta: appToolMeta(t.name) } : {}),
     })),
   }));
+  server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: appResources() }));
+  server.setRequestHandler(ReadResourceRequestSchema, async request => {
+    try { return readAppResource(request.params.uri); }
+    catch { throw new McpError(ErrorCode.InvalidParams, "Unknown UI resource"); }
+  });
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    return dispatchMcpTool(name, (args ?? {}) as Record<string, unknown>);
+    return attachAppData(name, await dispatchMcpTool(name, (args ?? {}) as Record<string, unknown>)) as Awaited<ReturnType<typeof dispatchMcpTool>>;
   });
   return server;
 }

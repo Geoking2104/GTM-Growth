@@ -1,5 +1,6 @@
 # Configure this forum using Discourse's own models and branding uploads.
 require_relative "localization"
+require_relative "skills_guide"
 require "tempfile"
 
 abort "Unexpected forum" unless Discourse.current_hostname == "forum.gtmgrowth.kayroslab.com"
@@ -95,6 +96,8 @@ ActiveRecord::Base.transaction do
     guide_topic = guide.topic
   end
   CommunityLocalization.translate_guide(guide_topic, actor, github)
+  skills_topic = CommunitySkillsGuide.publish(kb, actor)
+  puts "Community skills guide: /t/#{skills_topic.id}"
 
   component = Theme.find_or_initialize_by(name: "GTM Growth Community", component: true)
   component.user_id ||= actor.id
