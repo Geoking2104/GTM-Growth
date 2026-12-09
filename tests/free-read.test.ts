@@ -139,6 +139,7 @@ describe("free read", () => {
       htmlLang: "en",
       h1: ["Acme"],
       h2: ["What we measure", "How it works"],
+      h2Count: 2, h3Count: 0,
       h3: [],
       headingCounts: { h2: 2, h3: 0 },
     });

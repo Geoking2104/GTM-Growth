@@ -108,5 +108,6 @@ const behavior = read('landing.js');
 for (const hook of ['url-form','lead-form','/api/free-read','/api/lead','auditUrlShape','sampleTables(dict)','translateLiveTables','renderSitemapMap']) assert.ok(behavior.includes(hook), `Missing shared behavior: ${hook}`);
 assert.doesNotMatch(behavior, /mailto:/);
 assert.ok(read('console/index.html').includes('src="locale-shell.js"'));
-assert.ok(read('reports/opendpe.html').includes('opendpe.pdf'));
+assert.ok(read('reports/opendpe.html').includes('/report/?sample=opendpe'));
+assert.doesNotMatch(read('reports/opendpe.html'), /opendpe\.pdf/);
 console.log('site check OK — English layout, full French content, bilingual actions, four guides, assets, SEO and generated-file parity');

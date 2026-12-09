@@ -89,8 +89,8 @@ export async function startServer(transportType: "stdio" | "http" = "stdio") {
   // Public website API — free read and lead capture (no MCP session needed).
   const auditRuntime = await startAuditRuntime();
   mountAuditRoutes(app, auditRuntime);
-  mountPublicApi(app, { audits: auditRuntime?.store });
-  mountReportAccessApi(app, { audits: auditRuntime?.store });
+  const reportAccess = mountReportAccessApi(app, { audits: auditRuntime?.store });
+  mountPublicApi(app, { audits: auditRuntime?.store, saveSnapshot: reportAccess?.saveSnapshot.bind(reportAccess) });
 
   // Console API — Keycloak-protected (OIDC bearer tokens validated via JWKS).
   const visibilityJobs = await startVisibilityJobs(cloud).catch(() => {

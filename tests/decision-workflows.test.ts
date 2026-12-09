@@ -1,3 +1,4 @@
+import { addToPlan, decisionPlanRoutes, measurePlan } from "../src/console/decision-plan.js";
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -77,4 +78,36 @@ it('pins retrieved evidence with version checks and preserves absence of Bing pa
  expect(data.evidence[1].page).toBeNull();expect(data.evidence[2].impressions).toBeNull();const request={evidenceId:data.evidence[0].id,stage:'product-aware',targetUrl:'https://example.com/shoes',version:data.version};
  const pinned=pinIntent(ctx(),request);expect(pinned.pins[0].evidence.clicks).toBe(3);expect(()=>pinIntent(ctx(),request)).toThrow('DECISION_CHANGED');expect(()=>pinIntent(ctx(),{...request,version:pinned.version,evidenceId:'a'.repeat(64)})).toThrow('DECISION_EVIDENCE_EXPIRED');
  const changed=ctx();changed.tenancy!.tenant!.gscProperties=[];expect(intentState(changed).pins).toHaveLength(0);expect(()=>pinIntent(changed,{...request,version:pinned.version})).toThrow('DECISION_PROPERTY_SCOPE');expect(intentState(ctx('other')).pins).toHaveLength(0);
+});
+
+it("tracks an approved robots preview separately from a verified outcome", async () => {
+  const url = "https://example.com/";
+  const read = { ...ctx(), body: { url } };
+  const fetcher = (available: boolean) => async (target: string) => {
+    const ok = target === url || (available && target.endsWith("/robots.txt"));
+    return { url: target, status: ok ? 200 : 404, ok, headers:{}, body: target === url ? "<html><h1>Example</h1></html>" : ok ? "User-agent: *\nAllow: /" : "" };
+  };
+  const first = await measurePlan(read, fetcher(false));
+  const body = { url, revision:first.revision, actionId:"geo.v2.R01", owner:"owner", reviewer:"reviewer", due:"2026-12-09" };
+  const item = addToPlan({...read, body}).fixes[0];
+  expect(addToPlan({...read,body}).fixes).toHaveLength(1);
+  expect(await decisionPlanRoutes[0].handler({...ctx("other"),body:{url}})).toEqual({report:null});
+  await expect(measurePlan(read,async()=>({url:"https://other.example/",body:"",ok:true,headers:{},status:200}))).rejects.toThrow("DECISION_PAGE_SCOPE");
+  const proposal = {kind:"diff",planId:item.id,payload:{url}};
+  const review = await proposeReview(ctx(),proposal,io());
+  expect((await proposeReview(ctx(),proposal,io())).id).toBe(review.id);
+  const decision = { source:"decision",id:review.id,digest:review.digest,confirmed:true,decision:"approve",comment:"Verified diff" };
+  await expect(decideReview(ctx(),decision)).rejects.toThrow();
+  await expect(decideReview(ctx("acme","other-admin"),decision)).rejects.toThrow();
+  await decideReview(ctx("acme","reviewer"),decision);
+  const stillOpen = await measurePlan(read,fetcher(false));
+  expect(stillOpen.fixes[0]).toMatchObject({outcome:"review",review:{status:"approved"}});
+  const edit = {...body, editId:item.id,revision:stillOpen.revision,reviewer:"new-admin"};
+  const updated = addToPlan({...read,body:edit});
+  expect(updated.fixes[0]).toMatchObject({review:null,reviewer:"new-admin"});
+  expect(()=>addToPlan({...read,body:edit})).toThrow("PLAN_CHANGED");
+  const fixed = await measurePlan(read,fetcher(true));
+  expect(fixed.fixes[0].outcome).toBe("pass");
+  expect(fixed.comparison).toMatchObject({actions:{resolved:expect.arrayContaining(["geo.v2.R01"])}});
+  expect(()=>addToPlan({...read,body})).toThrow("PLAN_CHANGED");
 });

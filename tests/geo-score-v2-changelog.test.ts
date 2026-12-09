@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { CATEGORY_WEIGHTS, GRID_VERSION } from "../src/geo/score/v2/rubric.js";
+import { CATEGORY_WEIGHTS } from "../src/geo/score/v2/rubric.js";
 import type { ScoreGrid, V2Category } from "../src/geo/score/v2/rubric.js";
 import { diffScoreGrids } from "../src/geo/score/v2/changelog.js";
 
 const baseline: ScoreGrid = {
-  version: GRID_VERSION,
+  version: "v2.0.0",
   profile: "general",
   categoryWeights: CATEGORY_WEIGHTS,
   controls: (Object.keys(CATEGORY_WEIGHTS) as V2Category[]).map(category => ({
@@ -38,7 +38,7 @@ describe("GEO v2 grid changelog", () => {
 
   it("refuses undocumented changes or silent same-version edits", () => {
     expect(() => diffScoreGrids(baseline, next(), {})).toThrow("Missing changelog reason");
-    expect(() => diffScoreGrids(baseline, { ...next(), version: GRID_VERSION },
+    expect(() => diffScoreGrids(baseline, { ...next(), version: baseline.version },
       { "robots.check": "Reason" })).toThrow("different semantic versions");
   });
 

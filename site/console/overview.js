@@ -5,6 +5,7 @@ import { t, CATEGORY, LANG } from "./i18n.js";
 import { makeKey, keyFile, normalizeHost } from "../indexnow.js";
 import { gauge, metricIcon } from "./visuals.js";
 import { providerMark } from "./provider-marks.js";
+import { controlStats } from "./report-decision.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag, attrs = {}) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
@@ -22,7 +23,7 @@ function kpi(label, value, max, delta, note, color, help) {
 function trajectory(score, projected, recs) {
   const fig = el("figure", "app-chart");
   const steps = recs.filter((r) => r.points > 0).sort((a, b) => b.points - a.points);
-  const cap = el("figcaption", "", t("trajectory")); cap.append(el("span", "", `${score} → ${projected} · ${t("perFix")}`)); fig.append(cap);
+  const cap = el("figcaption", "", `GEO v1 · ${t("trajectory")}`); cap.append(el("span", "", `${score} → ${projected} · ${LANG === "fr" ? "projection estimée" : "estimated projection"}`)); fig.append(cap);
   const lo = Math.max(0, Math.min(Math.floor(score / 10) * 10, 70)); const hi = 100;
   const y = (v) => 216 - ((v - lo) / (hi - lo)) * 180;
   const s = svg("svg", { viewBox: "0 0 620 240", role: "img", "aria-label": `${score} → ${projected}` });
@@ -56,7 +57,7 @@ function rank(platforms) {
 }
 
 function strip(breakdown, max) {
-  const box = el("div", "app-strip"); box.append(el("h3", "", t("where")));
+  const box = el("div", "app-strip"); box.append(el("h3", "", `GEO v1 · ${t("where")}`));
   const ul = el("ul", "strip-list");
   for (const [k, v] of Object.entries(breakdown ?? {})) { const m = max?.[k] ?? 0; const li = el("li"); const bar = el("span", "strip-bar"); bar.append(width(el("i"), m ? (v / m) * 100 : 0)); li.append(el("span", "strip-name", CATEGORY[k] ?? k), bar, el("span", "strip-value", `${v}/${m}`)); ul.append(li); }
   box.append(ul); return box;
@@ -66,14 +67,17 @@ export function renderOverview(d) {
   const ready = d.platforms.filter((p) => p.score >= 80);
   const idxFails = (d.indexnow?.checks ?? []).filter((c) => c.status !== "pass").length;
   const row = el("div", "v-gauge-grid");
+  const coverage = controlStats(d.geoV2?.controls);
+  const french = LANG === "fr";
   row.append(
-    gauge(t("kGeo"), d.geo.score, `${d.geo.projectedScore}/100 ${t("projected")} · ${LANG === "fr" ? "préparation du site" : "site readiness"}`),
+    gauge(french ? "GEO v2 · Couverture des preuves" : "GEO v2 · Evidence coverage", coverage.coverage,
+      coverage.total ? `${coverage.proved}/${coverage.total} ${french ? "contrôles prouvés" : "checks evidenced"}` : (french ? "Aucune grille v2 disponible pour cette lecture." : "No v2 grid available for this read.")),
     gauge(t("kCit"), d.citability?.score ?? null, LANG === "fr" ? "Structure et qualité des passages citables" : "Structure and quality of quotable passages"),
     gauge(t("kIdx"), d.indexnow?.score ?? null, `${idxFails} ${t("toFix")}`),
     gauge(t("kEng"), d.platforms.length ? ready.length / d.platforms.length * 100 : null, `${ready.length}/${d.platforms.length} · ${LANG === "fr" ? "score de préparation ≥ 80" : "readiness score ≥ 80"}`),
   );
   const split = el("div", "app-split"); split.append(trajectory(d.geo.score, d.geo.projectedScore, d.geo.recommendations ?? []), rank(d.platforms));
-  return [el("p", "c-note c-pad", t("hBoard")), row, split, strip(d.geo.breakdown, d.geo.max)];
+  return [row, split, strip(d.geo.breakdown, d.geo.max)];
 }
 
 function tableOf(caption, head, rows) {
@@ -86,7 +90,7 @@ const pill = (status) => el("span", `pill ${status === "pass" ? "ok" : status ==
 
 export function renderPlan(d) {
   const recs = [...(d.geo.recommendations ?? [])].sort((a, b) => b.points - a.points);
-  return [tableOf(`${d.geo.score} → ${d.geo.projectedScore}`, [t("rank"), t("action"), t("impact"), t("area")], recs.map((r, i) => [String(i + 1), r.action, `+${r.points}`, CATEGORY[r.category] ?? r.category ?? ""]))];
+  return [tableOf(`GEO v1 · ${LANG === "fr" ? "Projection estimée" : "Estimated projection"} · ${d.geo.score} → ${d.geo.projectedScore}`, [t("rank"), t("action"), LANG === "fr" ? "Points estimés (v1)" : "Estimated points (v1)", t("area")], recs.map((r, i) => [String(i + 1), r.action, `+${r.points}`, CATEGORY[r.category] ?? r.category ?? ""]))];
 }
 
 

@@ -18,6 +18,7 @@ import type { Express, Request, Response } from "express";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { appendLead, validateLead } from "../leads/store.js";
+import type { FreeReport360 } from "../freeread/report360.js";
 import { runFreeRead } from "../freeread/index.js";
 import { fetchPublicPage } from "./public-fetch.js";
 import { logger } from "../utils/logger.js";
@@ -145,7 +146,7 @@ function cors(res: Response, origin: string | undefined): void {
 const cache = new Map<string, { at: number; payload: unknown }>();
 const inFlight = new Map<string, Promise<unknown>>();
 
-export function mountPublicApi(app: Express, deps: { audits?: AuditStore; validateTarget?: typeof checkTarget } = {}): void {
+export function mountPublicApi(app: Express, deps: { audits?: AuditStore; validateTarget?: typeof checkTarget; saveSnapshot?: (report: FreeReport360) => string | undefined } = {}): void {
   app.options("/api/free-read", (req, res) => {
     cors(res, req.headers.origin);
     res.status(204).end();
@@ -188,9 +189,13 @@ export function mountPublicApi(app: Express, deps: { audits?: AuditStore; valida
       if (!inFlight.has(key)) {
         if (inFlight.size >= 2) return res.status(503).json({ error: "audit_capacity_reached" });
         const work = runFreeRead({ url: key, timeoutMs: 8000, fetcher: fetchPublicPage }).then(result => {
-          cache.set(key, { at: Date.now(), payload: result });
+          let reportSnapshot: string | undefined;
+          try { reportSnapshot = deps.saveSnapshot?.(result.report360); }
+          catch { logger.warn("[free-read] Could not retain the export snapshot."); }
+          const payload = reportSnapshot ? { ...result, reportSnapshot } : result;
+          cache.set(key, { at: Date.now(), payload });
           if (cache.size > 500) cache.clear();
-          return result;
+          return payload;
         }).finally(() => { inFlight.delete(key); });
         inFlight.set(key, work);
       }

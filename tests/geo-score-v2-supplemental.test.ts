@@ -151,7 +151,7 @@ describe("GEO v2 remaining evidence collectors", () => {
     const result = await collectAutomaticV2(audit, [], { pageHtml: altered });
     expect(control(result, "B03")).toMatchObject({ status: "measured", earned: 0 });
     // The proof must name the unmet criterion, never a bare "review".
-    expect(control(result, "B03").proof?.value).toContain("declared in both a visible anchor and schema sameAs=1/3");
+    expect(control(result, "B03").proof?.value).toContain("Missing matching JSON-LD sameAs: x_twitter");
     expect(control(result, "B04").status).toBe("unknown");
     expect(control(result, "B05").status).toBe("unknown");
   });

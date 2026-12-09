@@ -45,7 +45,7 @@ const classify = (step: {
   comparable: boolean;
 }): { confidence: ImpactConfidence; confidenceReasons: string[] } => {
   const reasons: string[] = [];
-  if (!step.comparable) return { confidence: "low", confidenceReasons: ["pair_not_comparable"] };
+  if (!step.comparable) return { confidence: "low", confidenceReasons: step.gridVersions.previous !== step.gridVersions.current ? ["pair_not_comparable", "grid_version_changed"] : ["pair_not_comparable"] };
   reasons.push("comparable_pair");
   reasons.push(step.gridVersions.previous === step.gridVersions.current ? "same_grid_version" : "grid_version_changed");
   const minCoverage = Math.min(step.measuredCoverage.previous, step.measuredCoverage.current);

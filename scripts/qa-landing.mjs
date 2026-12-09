@@ -97,15 +97,20 @@ async function verifyAuditPlacement(browser, locale, viewports = auditViewports,
     const layout = await page.evaluate(() => {
       const hero = document.querySelector('.vh-hero');
       const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+      const auditLink = rect('.hero-copy > .vh-text-link');
+      const sample = rect('.hero-inner > .example-hero');
       return {
         header: rect('.site-header'), input: rect('#url-input'), button: rect('#url-form button'),
-        blank: hero.getBoundingClientRect().bottom - rect('.hero-copy > .vh-text-link').bottom,
+        // The OpenDPE card follows the form when stacked and sits alongside it on desktop.
+        gapToSample: Math.max(0, sample.top - auditLink.bottom),
+        bottomSpace: hero.getBoundingClientRect().bottom - Math.max(auditLink.bottom, sample.bottom),
         innerScroll: hero.scrollTop, pageWidth: document.documentElement.scrollWidth,
       };
     });
     const { header, input, button } = layout;
     assert.equal(layout.innerScroll, 0, label + ' unexpected internal hero scrolling: ' + JSON.stringify(layout));
-    assert.ok(layout.blank < 64, label + ' gap below the form: ' + layout.blank);
+    assert.ok(layout.gapToSample < 64, label + ' gap before the example: ' + layout.gapToSample);
+    assert.ok(layout.bottomSpace < 64, label + ' gap after the hero content: ' + layout.bottomSpace);
     assert.ok(input.top >= Math.max(0, header.bottom) + 4, label + ' header overlaps the field');
     assert.ok(button.bottom <= height && input.left >= 0 && button.right <= width + 1 && layout.pageWidth <= width + 1, label + ' controls must fit');
     assert.ok(Math.min(input.height, button.height) >= 44, label + ' touch target size');
@@ -598,7 +603,9 @@ try {
   assert.doesNotMatch(await frMeasured.locator("#read-result").innerText(), /71\/100/);
   assert.match(await frMeasured.locator("#read-result").innerText(), /SEO — métadonnées/);
   assert.match(await frMeasured.locator("#read-result").innerText(), /48 caractères/);
-  assert.equal(await frMeasured.locator(".landing-next-actions li").count(), 1);
+  const nextActions = frMeasured.locator(".landing-next-actions");
+  assert.equal(await nextActions.locator(":scope > ol > li").count(), 1, "one observed GEO correction in the summary");
+  assert.equal(await nextActions.locator(".live-plan .report360-action").count(), measuredReport.actions.length, "full plan keeps every observed or conditional action");
   assert.equal(await frMeasured.locator(".gg-next").getAttribute("href"), "/console/?lang=fr#c-public-read");
   await frMeasured.screenshot({ path: path.join(outputDir, "fr-measured.png") });
 

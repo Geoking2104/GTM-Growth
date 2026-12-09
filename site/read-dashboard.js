@@ -1,5 +1,5 @@
 /** Anonymous audit charts. Only the public observations enter these views. */
-import { completionStats } from "./console/completion-donut.js";
+import { completionStats, sitemapMonths } from "./console/report-metrics.js";
 
 const categories = {
   robots: ["Accès des robots", "Crawler access"], llms: ["Documentation IA", "AI documentation"],
@@ -158,20 +158,9 @@ export function trendPanel(points, lang) {
 }
 
 export function sitemapActivity(map, observedAt, lang) {
-  const time = Date.parse(observedAt);
-  if (!Number.isFinite(time) || !map?.nodes?.length) return null;
-  const fr = lang === "fr", end = new Date(time);
-  const key = d => d.getUTCFullYear()*12 + d.getUTCMonth();
-  const last = key(end), months = Array(6).fill(0);
-  let dated = 0;
-  for (const n of map.nodes) {
-    const stamp = Date.parse(n.lastmod);
-    if (!Number.isFinite(stamp) || stamp > time) continue;
-    dated++;
-    const idx = key(new Date(stamp)) - last + 5;
-    if (idx >= 0 && idx < 6) months[idx]++;
-  }
-  if (!dated) return null;
+  const activity = sitemapMonths(map, observedAt);
+  if (!activity) return null;
+  const {end, months, dated} = activity, fr = lang === "fr";
   const box = card(fr ? "Dernières modifications déclarées" : "Reported last modifications", "map",
     fr ? `Dates lastmod disponibles pour ${dated}/${map.nodes.length} URL de la carte. Chaque URL compte dans le mois de sa dernière modification déclarée.` :
       `Sitemap lastmod dates available for ${dated}/${map.nodes.length} mapped URLs. Each URL counts in the month of its reported last change.`);

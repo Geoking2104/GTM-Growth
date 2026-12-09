@@ -1,3 +1,4 @@
+import { decisionPlanRoutes } from "./decision-plan.js";
 import { ZodError } from "zod";
 import { CloudAccessError, type CloudAccess } from "../billing/access.js";
 import { crmRoutes } from "./crm.js";
@@ -36,7 +37,7 @@ import { queryCrux } from "../google/crux.js";
 import { measurePageWeight } from "./weight.js";
 import { logger } from "../utils/logger.js";
 import { phase2Routes } from "./phase2.js";
-import { runGeoAudit } from "../geo/audit.js";
+import { runFreeReadWithAudit } from "../freeread/index.js";
 import { buildPlatformReadiness } from "../geo/platforms.js";
 import { auditIndexNow } from "../indexnow/readiness.js";
 import { buildAnalysisBoard } from "../analysis/board.js";
@@ -74,7 +75,7 @@ import { studioRoutes } from "../report/studio.js";
 import { freeSeoRoutes } from "./free-seo.js";
 import { decisionIntentRoutes } from './decision-intent.js';
 import { decisionEditorialRoutes } from './decision-editorial.js';
-import { ReportAccessError } from '../report-access/service.js';
+import { ReportAccessError, normaliseReportEmail } from '../report-access/service.js';
 import { decisionPortfolioRoutes } from './decision-portfolio.js';
 import { measurementRoutes } from './measurement-audit.js';
 import { changeDecision } from './decision-store.js';
@@ -111,7 +112,7 @@ export const phase1Routes: ConsoleRoute[] = [
     // préparation par moteur, citabilité, IndexNow) pour le tableau de bord de la console.
     path: "/overview",
     handler: async ({ url, body }) => {
-      const audit = await runGeoAudit({ url, fetcher: fetchPublicPage });
+      const { read, audit } = await runFreeReadWithAudit({ url, fetcher: fetchPublicPage });
       const platforms = buildPlatformReadiness(audit);
       const citability = await runCitability({ url: audit.finalUrl, fetcher: fetchPublicPage }).catch(() => undefined);
       const host = new URL(audit.finalUrl).hostname;
@@ -119,7 +120,8 @@ export const phase1Routes: ConsoleRoute[] = [
       const board = buildAnalysisBoard({ audit, platforms, citability, indexnow });
       return {
         url: audit.finalUrl, generatedAt: board.generatedAt,
-        geo: { score: audit.score, projectedScore: audit.projectedScore, band: audit.band, breakdown: audit.scoreBreakdown, max: audit.scoreMax, recommendations: audit.recommendations },
+        geoV2: read.geoV2, observedAt: read.report360.observedAt,
+        geo: { rubricVersion: "v1.1", score: audit.score, projectedScore: audit.projectedScore, band: audit.band, breakdown: audit.scoreBreakdown, max: audit.scoreMax, recommendations: audit.recommendations },
         platforms: platforms.map((p) => ({ id: p.id, label: p.label, score: p.score, band: p.band, mainGap: p.mainGap })),
         citability: citability ? { score: citability.score, points: citability.points, max: citability.max } : null,
         indexnow, board,
@@ -271,6 +273,9 @@ const publicTenant = (t: Tenant) => ({ id: t.id, name: t.name, mode: t.mode, dom
 /** Goal ids shared with the console coach model (site/console/coach-model.js). */
 const GROWTH_GOALS = new Set(["traffic", "leads", "sales", "ai-visibility", "local"]);
 
+const verifiedReportEmail = (user?: TokenClaims) => user?.email_verified === true && normaliseReportEmail(user.email) !== null;
+const reportEmailRequired = (res: Response) => res.status(403).json({ code: "email_verification_required", error: "Vérifiez votre adresse e-mail dans votre compte avant de télécharger le PDF. Verify your account email before downloading the PDF." });
+
 export function buildConsoleRouter(routes: ConsoleRoute[], options: ConsoleOptions = {}): Router {
   const router = express.Router();
   const store = options.store ?? new TenantStore();
@@ -301,9 +306,11 @@ export function buildConsoleRouter(routes: ConsoleRoute[], options: ConsoleOptio
     return res.json({ reports: listTenantReports(tenancy.tenant.id) });
   });
   router.get("/reports/:file", (req, res) => {
-    const { tenancy } = res.locals as Locals;
+    const { tenancy, user } = res.locals as Locals;
+    if (!verifiedReportEmail(user)) return reportEmailRequired(res);
+    res.setHeader("Cache-Control", "private, no-store");
     if (!tenancy?.tenant) return fail(res, 400, "Sélectionnez un tenant.");
-    try { return res.type("application/pdf").send(readTenantReport(tenancy.tenant.id, req.params.file)); } catch { return fail(res, 404, "Rapport introuvable."); }
+    try { const pdf = readTenantReport(tenancy.tenant.id, req.params.file); return res.attachment(req.params.file).send(pdf); } catch { return fail(res, 404, "Rapport introuvable."); }
   });
 
   // Tenant administration (tenant-admin of this tenant, or platform super-admin).
@@ -386,6 +393,10 @@ export function buildConsoleRouter(routes: ConsoleRoute[], options: ConsoleOptio
       if (["/scenarios/", "/decision/", "/ai-visibility/accounts", "/local-seo/", "/social/", "/crm/", "/data-agent/", "/journey/"].some(prefix => route.path.startsWith(prefix))) res.setHeader("Cache-Control", "no-store");
       const body = { ...((req.body ?? {}) as Body) };
       const { user, tenancy } = res.locals as Locals;
+      if (route.path === "/report/pdf") {
+        if (!verifiedReportEmail(user)) return reportEmailRequired(res);
+        res.setHeader("Cache-Control", "private, no-store");
+      }
       const scoped = await scopeRequest(route, body, tenancy!);
       if ("error" in scoped) return fail(res, scoped.status, scoped.error);
       try {
@@ -405,7 +416,10 @@ export function buildConsoleRouter(routes: ConsoleRoute[], options: ConsoleOptio
             catch { logger.warn('[console] Campaign evidence snapshot was not saved; returning the live overview.'); }
           }
         }
-        if (Buffer.isBuffer(data)) return res.type("application/pdf").setHeader("Content-Disposition", "attachment; filename=rapport-geo.pdf").send(data);
+        if (route.path === "/report/pdf" && data && typeof data === "object" &&
+            "pdf" in data && Buffer.isBuffer(data.pdf) && "filename" in data && typeof data.filename === "string") {
+          return res.attachment(data.filename).send(data.pdf);
+        }
         return res.json(data);
       } catch (error) {
         logger.info(`[console] ${route.path} failed: ${(error as Error).message}`);
@@ -460,7 +474,7 @@ export function discoverTenant(store: TenantStore, query: { email?: string; host
 
 export function allConsoleRoutes(visibilityJobs?: VisibilityJobStore | null, cloud?: CloudAccess): ConsoleRoute[] {
   const meterPartnerCost = cloud ? (tenantId: string, costUsd: number) => cloud!.meterPartnerCost(tenantId, costUsd) : undefined;
-  return [...phase1Routes, ...phase2Routes, ...phase3Routes, ...analyticsRoutes, ...gtmRoutes, ...aiVisibilityRoutes, ...aiProviderRoutes, ...aiConnectionRoutes, ...aiTrackerRoutes, ...competitionRoutes, ...operationsRoutes, ...(meterPartnerCost ? marketRoutes(marketDataConfig(), { meterPartnerCost }) : marketRoutes()), ...aiCrawlerRoutes(), ...actionRoutes(), ...unifiedActionRoutes(), ...aeoWriterRoutes(), ...visibilityScheduleRoutes(visibilityJobs), ...applyPreviewRoutes, ...applyWriteRoutes, ...localSeoRoutes, ...socialRoutes, ...crmRoutes, ...visualCatalogRoutes, ...dataAgentRoutes, ...journeyRoutes, ...commerceRoutes, ...decisionInboxRoutes, ...decisionIntentRoutes, ...freeSeoRoutes, ...studioRoutes, ...agencyShareRoutes, ...decisionEditorialRoutes, ...decisionPortfolioRoutes, ...measurementRoutes, ...scenarioRoutes];
+  return [...phase1Routes, ...phase2Routes, ...phase3Routes, ...analyticsRoutes, ...gtmRoutes, ...aiVisibilityRoutes, ...aiProviderRoutes, ...aiConnectionRoutes, ...aiTrackerRoutes, ...competitionRoutes, ...operationsRoutes, ...(meterPartnerCost ? marketRoutes(marketDataConfig(), { meterPartnerCost }) : marketRoutes()), ...aiCrawlerRoutes(), ...actionRoutes(), ...unifiedActionRoutes(), ...aeoWriterRoutes(), ...visibilityScheduleRoutes(visibilityJobs), ...applyPreviewRoutes, ...applyWriteRoutes, ...localSeoRoutes, ...socialRoutes, ...crmRoutes, ...visualCatalogRoutes, ...dataAgentRoutes, ...journeyRoutes, ...commerceRoutes, ...decisionInboxRoutes, ...decisionPlanRoutes, ...decisionIntentRoutes, ...freeSeoRoutes, ...studioRoutes, ...agencyShareRoutes, ...decisionEditorialRoutes, ...decisionPortfolioRoutes, ...measurementRoutes, ...scenarioRoutes];
 }
 
 export function mountConsoleApi(app: Express, options: ConsoleOptions = {}): void {

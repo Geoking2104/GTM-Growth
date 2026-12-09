@@ -1,4 +1,4 @@
-import { classifyBot } from "../../robots.js";
+import { titleLengthOk } from "../../config.js";
 import type { GeoAuditResult } from "../../types.js";
 import { approvedV2Grid } from "./approved-grid.js";
 import { calculateV2Coverage } from "./coverage.js";
@@ -17,8 +17,6 @@ export interface V2HttpExtras extends V2SupplementalSources {}
  * the public SEO metadata table and the v2 M01 control apply the same
  * 20-60 trimmed-character target, so the two surfaces never disagree.
  */
-const TITLE_LENGTH_MIN = 20;
-const TITLE_LENGTH_MAX = 60;
 
 export async function collectAutomaticV2(
   audit: GeoAuditResult,
@@ -50,20 +48,8 @@ export async function collectAutomaticV2(
   // is known. Timeouts/network failures (status 0) remain unknown.
   if (robots.status > 0) {
     measured("R01", robots.found, `robots.txt HTTP ${robots.status}`, robotsUrl);
-    if (robots.found) {
-      // Decision #2: an allowance inherited from the generic `*` group is a
-      // real permission, but the proof must always separate explicit rules
-      // from wildcard inheritance. R05 carries the consistency observation.
-      const explicitBots = robots.botsAllowed.filter(bot => !classifyBot(bot, robots.groups).viaWildcard);
-      const wildcardBots = robots.botsAllowed.filter(bot => classifyBot(bot, robots.groups).viaWildcard);
-      measured("R02", robots.citationBotsOk,
-        `AI search bots allowed: ${robots.botsAllowed.join(", ") || "none"}; blocked: ${robots.botsBlocked.join(", ") || "none"}; explicit rules: ${explicitBots.join(", ") || "none"}; allowed by generic * only: ${wildcardBots.join(", ") || "none"}`, robotsUrl);
-    } else {
-      unknown("R02", "Effective crawler rules cannot be evaluated from absent robots.txt");
-    }
   } else {
     unknown("R01", "robots.txt fetch failed without a verified HTTP response");
-    unknown("R02", "Crawler rules were not observed");
   }
 
   if (robots.status > 0) {
@@ -121,9 +107,8 @@ export async function collectAutomaticV2(
     } else {
       unknown("J06", "No valid structured entity fields to compare against visible copy");
     }
-    const titleText = (meta.title ?? "").trim();
-    measured("M01", titleText.length >= TITLE_LENGTH_MIN && titleText.length <= TITLE_LENGTH_MAX,
-      `HTML title ${titleText.length} characters (target ${TITLE_LENGTH_MIN}-${TITLE_LENGTH_MAX}): ${titleText || "(absent)"}`, pageUrl);
+    measured("M01", titleLengthOk(meta.title?.trim().length ?? 0),
+      `HTML title: ${meta.title || "(absent)"}; ${meta.title?.trim().length ?? 0} characters; required 20–60 inclusive`, pageUrl);
     measured("M02", Boolean(meta.description?.trim()),
       `Meta description: ${meta.description || "(absent)"}`, pageUrl);
     let canonicalMatches = false;

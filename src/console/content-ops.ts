@@ -7,6 +7,7 @@
  * T-10: WordPress REST publishing via per-tenant connection (site URL +
  *      application password), stored server-side like the Bing key. On
  *      success, auto-IndexNow (composing the existing indexnow client). */
+import { TITLE_MIN, TITLE_MAX, titleLengthOk } from "../geo/config.js";
 import { randomUUID } from "node:crypto";
 import { generateOutline, type GenInput } from "./generators.js";
 import { insertAlert } from "./ops-store.js";
@@ -64,10 +65,10 @@ export function qualityGates(draft: { title: string; metaDescription: string; ou
   const answerFirst = Boolean(firstBlock && /^(Qu'est-ce|Définition|Comprendre|Introduction|Le guide|Understand|What is|Definition|Answer)/i.test(firstBlock.h2));
   const faqSection = draft.outline.some((s) => /faq|questions/i.test(s.h2));
   const listsUsed = draft.outline.some((s) => s.bullets.length >= 3);
-  const titleLen = draft.title.length;
+  const titleLen = draft.title.trim().length;
   const metaLen = draft.metaDescription.length;
   return [
-    { check: "title.length", passed: titleLen >= 30 && titleLen <= 65, detail: `${titleLen} caractères (cible 30–65)` },
+    { check: "title.length", passed: titleLengthOk(titleLen), detail: `${titleLen} caractères (cible ${TITLE_MIN}–${TITLE_MAX})` },
     { check: "meta.length", passed: metaLen >= 120 && metaLen <= 158, detail: `${metaLen} caractères (cible 120–158)` },
     { check: "answer-first", passed: answerFirst, detail: answerFirst ? "Première section = réponse directe" : "Ouvrir par une section réponse directe (définition)" },
     { check: "faq-section", passed: faqSection, detail: faqSection ? "Section FAQ présente" : "Ajouter une section FAQ (FAQPage schema)" },

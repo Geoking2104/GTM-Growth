@@ -67,6 +67,13 @@
       cookie_domain: host, cookie_expires: lifetime / 1000, cookie_update: false,
       allow_google_signals: false, allow_ad_personalization_signals: false
     });
+    for (const name of ["example_plan_open", "audit_started", "audit_completed", "live_plan_open", "report_code_requested"]) {
+      window.addEventListener(name, () => {
+        if (active.google && !window["ga-disable-" + measurement] && publicVisit() && ["/", "/fr/"].includes(location.pathname)) {
+          gtag("event", name, { send_to: measurement, page_location: location.origin + location.pathname });
+        }
+      });
+    }
     gtag("js", new Date());
     script("https://www.googletagmanager.com/gtm.js?id=GTM-MTLJ6WSM");
   }

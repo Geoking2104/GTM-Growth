@@ -27,7 +27,7 @@ describe("automatic v2 HTTP collectors", () => {
     // Shared 20-60 character title rule (M01): probe with a compliant title.
     audit.details.meta.title = "Acme AI visibility measurement for teams";
     const result = await collectAutomaticV2(audit);
-    expect(result.gridVersion).toBe("v2.0.0");
+    expect(result.gridVersion).toBe("v2.1.0");
     expect(result.status).toBe("incomplete");
     expect(result.score).toBeNull();
     expect(result.applicableMaximum).toBeGreaterThan(0);
@@ -63,7 +63,7 @@ describe("automatic v2 HTTP collectors", () => {
     expect((await probe("A".repeat(61))).earned).toBe(0);
     const short = await probe("Acme");
     expect(short.evidence).toContain("4 characters");
-    expect(short.evidence).toContain("target 20-60");
+    expect(short.evidence).toContain("required 20–60");
   });
 
   it("separates explicitly allowed bots from wildcard-only permissions in R02", async () => {
@@ -72,8 +72,8 @@ describe("automatic v2 HTTP collectors", () => {
     const r02 = result.controls.find(control => control.controlId === "R02")!;
     expect(r02.status).toBe("measured");
     expect(r02.earned).toBe(4);
-    expect(r02.proof?.value).toContain("explicit rules: none");
-    expect(r02.proof?.value).toContain("allowed by generic * only:");
+    expect(r02.proof?.value).toContain("OAI-SearchBot: wildcard allow");
+    expect(r02.proof?.value).toContain("Claude-SearchBot: wildcard allow");
   });
 
   it("awards the last 4 llms points only above 1000 words", async () => {

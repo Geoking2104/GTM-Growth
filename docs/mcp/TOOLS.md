@@ -194,7 +194,7 @@ Source: `src/tools/geo.ts`. Public URLs only; every check returns its evidence. 
 
 | Tool | Stable contract |
 | --- | --- |
-| `geo_audit` | GEO/AEO readiness audit for one URL, scored 0-100 across 8 categories (robots.txt, llms.txt, schema, meta, content, brand, signals, AI discovery). Returns the per-category breakdown, every check with its evidence, and prioritized fixes ordered by recoverable points. Read-only: fetches the same public URLs an AI crawler reads. |
+| `geo_audit` | 42-control GEO v2 evidence ledger shared with the public report. Set `rubricVersion: "v1"` for a separately versioned legacy score. [Control crosswalk](GEO-RUBRIC-CROSSWALK.md) |
 | `geo_audit_sitemap` | Audit a sample of pages from a site's sitemap (robots.txt sitemap first). Reports the average GEO score, the weakest pages with their top fixes, and the checks failing across most of the site — so one strong homepage cannot hide a site-wide gap. Keep maxUrls small (default 10). |
 | `geo_generate_llms_txt` | Generate an llms.txt from the site's sitemap: H1, blockquote summary, H2 sections and markdown links ordered by sitemap priority. Returns the file content ready to deploy at /llms.txt. Read-only — it does not write to the site. |
 | `geo_generate_schema` | Generate JSON-LD for the types that earn GEO points (website, organization, faq, article, product, localbusiness), plus the ready-to-paste <script> tag. Returns rich templates (5+ attributes) rather than generic name+url markup. |

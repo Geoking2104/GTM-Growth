@@ -1,3 +1,4 @@
+import { robotsPlanFix } from "./decision-plan.js";
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { TenantAccessError } from '../tenants/context.js';
@@ -20,7 +21,7 @@ import type { HandlerContext, ConsoleRoute } from './util.js';
 const kinds = ['wordpress', 'diff', 'gtm', 'gtm-publish', 'crm-identity', 'crm-event'] as const;
 const gtmSchema = z.object({ container: z.string(), workspace: z.string().optional(), path: z.string().optional(), kind: z.enum(['tags','triggers','variables']).optional(),
   op: z.enum(['create-workspace','delete-workspace','create','update','delete','create-version']), resource: z.union([z.string().max(50000),z.record(z.unknown())]).optional(), name: z.string().max(200).optional(), description: z.string().max(1000).optional(), notes: z.string().max(2000).optional() }).strict();
-const proposalInput = z.object({ kind: z.enum(kinds), origin: z.string().max(500).default(''), payload: z.unknown(), editorial: editorialReference.optional() }).strict();
+const proposalInput = z.object({ kind: z.enum(kinds), origin: z.string().max(500).default(''), payload: z.unknown(), planId: z.string().uuid().optional(), editorial: editorialReference.optional() }).strict();
 const nativeRoutes = [...socialRoutes, ...localSeoRoutes];
 export const nativeCall = async (ctx: HandlerContext, route: string, body: Record<string, unknown> = {}) => {
   const definition = nativeRoutes.find(r => r.path === route); if (!definition) throw new Error('DECISION_ROUTE');
@@ -31,6 +32,7 @@ const dependencies = { inventory: gtmInventory, write: gtmWrite, publish: gtmPub
   preview: (ctx: HandlerContext) => createApplyPreviewRoutes()[0].handler(ctx), native: nativeCall };
 export async function proposeReview(ctx: HandlerContext, raw: unknown, io = dependencies) {
   const who = decisionPrincipal(ctx, true), input = proposalInput.parse(raw);
+  if (input.planId && input.kind !== "diff") throw new Error("DECISION_CHANGED");
   if (input.editorial && input.kind !== 'wordpress') throw new Error('DECISION_CHANGED');
   let payload: any, title = '', target = '', before: string | undefined;
   if (input.kind === 'wordpress') {
@@ -83,6 +85,13 @@ export async function proposeReview(ctx: HandlerContext, raw: unknown, io = depe
   const at = new Date().toISOString();
   return changeDecision(who.tenant.id, s => {
     let origin = input.origin;
+    const fix = input.planId ? robotsPlanFix(ctx, s, input.planId, target) : null;
+    if (fix) {
+      const previous = s.reviews.find(r => r.id === fix.reviewId);
+      if (previous && ["proposed", "approved"].includes(previous.status) && Date.parse(previous.expiresAt) > Date.now()) return previous;
+      payload.plan = { id: fix.id, action: fix.action.id, reviewer: fix.reviewer, observedAt: fix.observedAt };
+      origin = fix.action.id;
+    }
     if (input.editorial) {
       const { pinId, revision } = input.editorial;
       const pin = requireEditorialPin(ctx, s, pinId);
@@ -102,6 +111,7 @@ export async function proposeReview(ctx: HandlerContext, raw: unknown, io = depe
     const prior = s.reviews.find(r => r.author === who.actor && r.digest === digest && ['proposed','approved'].includes(r.status) && Date.parse(r.expiresAt) > Date.now()); if (prior) return prior;
     const review: Review = { id: randomUUID(), kind: input.kind, title, target, origin, payload, baseline: before, author: who.actor, createdAt: at,
       expiresAt: previewExpiry || new Date(Date.now() + 7 * 86400000).toISOString(), digest, status: 'proposed' };
+    if (fix) fix.reviewId = review.id;
     s.reviews.push(review); logDecision(s, who.actor, 'review-proposed', review.id); return review;
   });
 }
@@ -123,10 +133,13 @@ export async function unifiedInbox(ctx: HandlerContext, io = dependencies) {
       canApprove: who.admin && p.author !== who.actor && p.status === 'draft', canExecute: false, reason: p.author === who.actor ? 'independent-approver' : !who.admin ? 'admin-required' : 'native-publication', details: { before: p.before, after: p.change.value, field: p.change.field, approval: p.approval }, href: '#local_seo/network' });
   }
   for (const r of readDecision(who.tenant.id).reviews.filter(r => who.admin || (r.author === who.actor && !r.kind.startsWith('crm')))) {
+    if (r.payload.plan) {
+      try { ownedPage(ctx, r.target); } catch { continue; }
+    }
     const expired = Date.parse(r.expiresAt) <= Date.now(), blocked = r.kind === 'wordpress' && r.payload.gates.some((g: any) => !g.passed);
     rows.push({ id: r.id, source: 'decision', type: r.kind, title: r.title, target: r.target, origin: r.origin, author: r.author, at: r.createdAt,
       status: expired && ['proposed','approved'].includes(r.status) ? 'expired' : r.status, digest: r.digest, expiresAt: r.expiresAt,
-      canApprove: who.admin && !expired && !blocked && r.status === 'proposed', canExecute: who.admin && r.status === 'approved' && !expired && r.kind !== 'diff', reason: !who.admin ? 'admin-required' : expired ? 'expired' : blocked ? 'quality-gates' : r.kind === 'diff' ? 'preview-only' : 'explicit-execution', details: { ...r.payload, result: r.result, error: r.error },
+      canApprove: who.admin && (!r.payload.plan || (who.actor !== r.author && [who.actor, ctx.user?.preferred_username].includes(r.payload.plan.reviewer))) && !expired && !blocked && r.status === 'proposed', canExecute: who.admin && r.status === 'approved' && !expired && r.kind !== 'diff', reason: !who.admin ? 'admin-required' : expired ? 'expired' : blocked ? 'quality-gates' : r.kind === 'diff' ? 'preview-only' : 'explicit-execution', details: { ...r.payload, result: r.result, error: r.error },
       href: r.kind.startsWith('gtm') ? '#gtm' : r.kind.startsWith('crm') ? '#crm' : r.kind === 'diff' ? '#apply_mode'
         : r.payload.editorial ? `#ops/articles/${r.payload.editorial.pinId}` : '#ops/articles' });
   }
@@ -149,6 +162,10 @@ export async function decideReview(ctx: HandlerContext, raw: unknown, io = depen
   return changeDecision(who.tenant.id, s => {
     const r = s.reviews.find(r => r.id === i.id);
     if (!r || r.status !== 'proposed' || r.digest !== i.digest || Date.parse(r.expiresAt) <= Date.now()) throw new Error('DECISION_CHANGED');
+    if (r.payload.plan) {
+      const fix = robotsPlanFix(ctx, s, r.payload.plan.id, r.target);
+      if (fix.reviewId !== r.id || r.author === who.actor || ![who.actor, ctx.user?.preferred_username].includes(fix.reviewer)) throw new Error("DECISION_ACCESS");
+    }
     if (r.payload.editorial) requireEditorialPin(ctx, s, r.payload.editorial.pinId);
     if (i.decision === 'approve' && r.kind === 'wordpress' && qualityGates(r.payload).some(g => !g.passed)) throw new Error('DECISION_QUALITY_GATES');
     r.status = i.decision === 'approve' ? 'approved' : 'rejected'; r.approval = { actor: who.actor, at: new Date().toISOString(), comment: i.comment };

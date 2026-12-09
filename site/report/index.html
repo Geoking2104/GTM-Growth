@@ -13,12 +13,13 @@
   <link rel="stylesheet" href="../console/shell.css">
   <link rel="stylesheet" href="access.css">
 <link rel="stylesheet" href="/card-illustrations.css">
+<link rel="stylesheet" href="/plan.css">
 </head>
 <body class="console-page report-page">
   <div class="public-console">
     <header class="public-header">
       <a class="public-brand" href="/fr/"><img src="../fr/assets/logo-rocket.png?v=8d3870ff" width="40" height="40" alt="Logo GTM Growth" aria-hidden="true"><span>GTM Growth</span></a>
-      <span class="public-header-label" id="report-brand-label">Votre rapport confidentiel</span>
+      <span class="public-header-label" id="report-brand-label">Espace client · Mon rapport</span>
       <nav class="report-languages" aria-label="Language / Langue">
         <a href="?lang=fr" data-lang="fr" lang="fr">FR</a>
         <a href="?lang=en" data-lang="en" lang="en">EN</a>
@@ -39,19 +40,22 @@
           <label><span id="report-code-label">Code à six chiffres</span><input name="code" id="report-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required placeholder="000000"></label>
           <button class="public-url-button" type="submit" id="report-verify">Vérifier et ouvrir le rapport</button>
           <button class="report-md-button report-resend" type="button" id="report-resend">Renvoyer un nouveau code</button>
+          <button class="report-md-button" type="button" id="report-request-code">Recevoir un nouveau code pour ce rapport</button>
         </form>
         <p id="report-feedback" class="report-feedback" role="status" aria-live="polite"></p>
-        <p id="report-code-hint" class="public-micro">Le code expire après 15 minutes. Il n'est pas inclus dans le lien e-mail.</p>
+        <p id="report-code-hint" class="public-micro">Le code est valable 15 minutes. Vous pouvez rouvrir cet audit avec l’adresse destinataire pendant les sept jours suivant la demande initiale.</p>
       </section>
       <section id="report-ready" hidden>
         <div class="report-downloads" data-card-art="report">
           <div><p class="public-eyebrow" id="report-ready-label">RAPPORT DÉBLOQUÉ</p><h2 id="report-ready-title">Votre rapport est prêt</h2><p id="report-ready-desc">Consultez-le ici ou conservez les fichiers.</p></div>
           <div class="report-download-buttons">
             <a id="report-download-pdf" class="public-url-button" href="#">Télécharger le PDF</a>
+            <a id="report-print-pdf" class="report-md-button" href="#">Ouvrir le PDF pour impression</a>
             <a id="report-download-md" class="report-md-button" href="#">Télécharger le Markdown</a>
           </div>
         </div>
         <div class="c-public-read" id="c-public-read"></div>
+        <div id="report-appendix"></div>
       </section>
     </main>
   </div>

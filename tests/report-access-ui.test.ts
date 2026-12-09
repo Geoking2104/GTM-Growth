@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseHTML } from "linkedom";
 import { readFileSync } from "node:fs";
+import { renderActionBrief, renderReportReturn } from "../site/report/action-brief.js";
 import { renderReportInvitation } from "../site/console/report-invite.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -17,6 +18,31 @@ describe("public report delivery experience", () => {
     await vi.waitFor(() => expect(section!.querySelector(".report-invite-feedback")?.textContent).toContain(lang === "fr" ? "pas encore activé" : "not yet activated"));
     expect(section!.querySelector("button")?.disabled).toBe(true);
     expect(section!.querySelector("input")?.getAttribute("type")).toBe("email");
+  });
+
+  it("copies the exact downloadable action brief, including Markdown punctuation, and links the invitation QR", async () => {
+    const { document, window } = parseHTML("<html><body></body></html>");
+    vi.stubGlobal("document", document);
+    const text = "# https://example.com/\n- [ ] `M01` <b>Audit</b>\n";
+    const request = vi.fn().mockResolvedValue({ ok: true, text: async () => text });
+    vi.stubGlobal("fetch", request);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const href = "/api/report-access/download?id=some-invitation&format=actions-md";
+    const brief = renderActionBrief(href, "en");
+    const button = brief.querySelector("button")!;
+    expect(button.disabled).toBe(true);
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    button.dispatchEvent(new window.Event("click"));
+    expect(writeText).toHaveBeenCalledWith(text);
+    expect(brief.querySelector("pre")?.textContent).toBe(text);
+    expect(brief.querySelector("b")).toBeNull();
+    expect(brief.querySelector("a")?.getAttribute("href")).toBe(href);
+    expect(request).toHaveBeenCalledWith(href, { cache: "no-store", credentials: "same-origin" });
+    const workspaceUrl = "https://gtm.example/report/?id=some-invitation&lang=en";
+    const qr = renderReportReturn({ workspaceUrl, workspaceQr: "data:image/gif;base64,AAAA" }, "en");
+    expect(qr.querySelector("img")?.getAttribute("src")).toBe("data:image/gif;base64,AAAA");
+    expect(qr.querySelector("a")?.getAttribute("href")).toBe(workspaceUrl);
   });
 
   it("requires a code and recipient email before protected HTML/PDF/MD are shown", () => {

@@ -10,16 +10,18 @@ import type { PlatformReadiness } from "../geo/platforms.js";
 import type { CitabilityResult } from "../geo/citability.js";
 import type { GeoAuditResult } from "../geo/types.js";
 
+import { paper } from "./theme.js";
+
 export const CHART = {
-  ink: "#0B1220",
-  muted: "#5A6B83",
-  muted2: "#8494A9",
-  line: "#E2E8F2",
-  track: "#EEF1F6",
-  brand: "#2563EB",
-  teal: "#0EA5B7",
-  green: "#12B76A",
-  amber: "#F79009",
+  ink: paper.ink,
+  muted: paper.muted,
+  muted2: paper.muted2,
+  line: paper.line,
+  track: "#F2EDF7",
+  brand: paper.accent,
+  teal: "#247660",
+  green: "#217754",
+  amber: "#A85B0B",
   red: "#D92D20",
   violet: "#7C3AED",
 };
@@ -53,7 +55,7 @@ export interface ChartBox {
 function frame(doc: Doc, box: ChartBox, title: string): void {
   doc.save();
   doc.roundedRect(box.x, box.y, box.width, box.height, 10).fill("#FFFFFF").stroke(CHART.line);
-  doc.fillColor(CHART.ink).font("Helvetica-Bold").fontSize(9).text(title, box.x + 14, box.y + 12, {
+  doc.fillColor(CHART.ink).font("Inter-Bold").fontSize(9).text(title, box.x + 14, box.y + 12, {
     width: box.width - 28,
   });
   doc.restore();
@@ -85,7 +87,7 @@ export function drawTrajectory(doc: Doc, box: ChartBox, audit: GeoAuditResult, t
     const y = yAt(value);
     doc.strokeColor(CHART.line).lineWidth(0.5).moveTo(plotX, y).lineTo(plotX + plotW, y).stroke();
     if (i > 0) {
-      doc.fillColor(CHART.muted2).font("Helvetica").fontSize(6).text(String(Math.round(value)), box.x + 8, y - 3, {
+      doc.fillColor(CHART.muted2).font("Inter").fontSize(6).text(String(Math.round(value)), box.x + 8, y - 3, {
         width: 16,
         align: "right",
       });
@@ -113,7 +115,7 @@ export function drawTrajectory(doc: Doc, box: ChartBox, audit: GeoAuditResult, t
     const x = xAt(point.step);
     const y = yAt(point.score);
     doc.circle(x, y, 3.2).fillColor("#FFFFFF").fillAndStroke(CHART.brand, CHART.brand);
-    doc.fillColor(CHART.ink).font("Helvetica-Bold").fontSize(8).text(String(point.score), x - 14, y - 14, {
+    doc.fillColor(CHART.ink).font("Inter-Bold").fontSize(8).text(String(point.score), x - 14, y - 14, {
       width: 28,
       align: "center",
     });
@@ -128,7 +130,7 @@ export function drawTrajectory(doc: Doc, box: ChartBox, audit: GeoAuditResult, t
     [lastStep, `+${lastStep} fixes`],
   ];
   for (const [step, label] of labels) {
-    doc.fillColor(CHART.muted).font("Helvetica").fontSize(6).text(label, xAt(step) - 24, plotY + plotH + 6, {
+    doc.fillColor(CHART.muted).font("Inter").fontSize(6).text(label, xAt(step) - 24, plotY + plotH + 6, {
       width: 48,
       align: "center",
     });
@@ -188,7 +190,7 @@ export function drawRadar(doc: Doc, box: ChartBox, platforms: PlatformReadiness[
     const [x, y] = point(index, 1.24);
     const anchor = Math.abs(x - cx) < 6 ? "center" : x > cx ? "left" : "right";
     const left = anchor === "center" ? x - 30 : anchor === "left" ? x : x - 60;
-    doc.fillColor(CHART.muted).font("Helvetica").fontSize(5.4).text(
+    doc.fillColor(CHART.muted).font("Inter").fontSize(5.4).text(
       `${platform.label.replace("Microsoft ", "").replace("Google AI Overviews", "Google AIO")} · ${platform.score}`,
       left,
       y - 3,
@@ -224,14 +226,14 @@ export function drawCategoryBars(doc: Doc, box: ChartBox, audit: GeoAuditResult,
     const max = audit.scoreMax[key] ?? 0;
     const ratio = max ? points / max : 0;
     const y = box.y + 26 + index * rowH;
-    doc.fillColor(CHART.muted).font("Helvetica").fontSize(6.2).text(labels[key] ?? key, box.x + 14, y + 2, {
+    doc.fillColor(CHART.muted).font("Inter").fontSize(6.2).text(labels[key] ?? key, box.x + 14, y + 2, {
       width: labelW - 6,
     });
     doc.roundedRect(trackX, y + 1, trackW, 7, 3.5).fill(CHART.track);
     if (ratio > 0) {
       doc.roundedRect(trackX, y + 1, Math.max(4, trackW * ratio), 7, 3.5).fill(bandColor(ratio));
     }
-    doc.fillColor(CHART.ink).font("Helvetica-Bold").fontSize(6.2).text(`${points}/${max}`, trackX + trackW + 6, y + 1, {
+    doc.fillColor(CHART.ink).font("Inter-Bold").fontSize(6.2).text(`${points}/${max}`, trackX + trackW + 6, y + 1, {
       width: valueW,
       align: "right",
     });
@@ -259,7 +261,7 @@ export function drawCitability(doc: Doc, box: ChartBox, citability: CitabilityRe
     const valueW = 22;
     const trackW = columnW - labelW - valueW - 16;
 
-    doc.fillColor(CHART.muted).font("Helvetica").fontSize(5.4).text(method.label, x, y + 1, { width: labelW - 4 });
+    doc.fillColor(CHART.muted).font("Inter").fontSize(5.4).text(method.label, x, y + 1, { width: labelW - 4 });
     doc.roundedRect(x + labelW, y + 1, trackW, 5, 2.5).fill(CHART.track);
     if (ratio > 0) {
       doc.roundedRect(x + labelW, y + 1, Math.max(3, trackW * ratio), 5, 2.5).fill(bandColor(ratio));
@@ -267,7 +269,7 @@ export function drawCitability(doc: Doc, box: ChartBox, citability: CitabilityRe
     const valueColor = ratio === 1 ? "#0F6B4A" : ratio === 0 ? "#A5241A" : "#93500E";
     doc
       .fillColor(valueColor)
-      .font("Helvetica-Bold")
+      .font("Inter-Bold")
       .fontSize(5.2)
       .text(`${method.points}/${method.max}`, x + labelW + trackW + 5, y + 1, { width: valueW });
   });
@@ -296,7 +298,7 @@ export function drawBandLadder(doc: Doc, box: ChartBox, audit: GeoAuditResult, t
   ];
   for (const [from, to, color, label] of bands) {
     doc.rect(xAt(from), trackY, xAt(to) - xAt(from), 10).fill(color).fillOpacity(0.22).fillOpacity(1);
-    doc.fillColor(color).font("Helvetica-Bold").fontSize(6).text(label, xAt(from) + 4, trackY + 18, {
+    doc.fillColor(color).font("Inter-Bold").fontSize(6).text(label, xAt(from) + 4, trackY + 18, {
       width: xAt(to) - xAt(from) - 8,
     });
   }
@@ -307,7 +309,7 @@ export function drawBandLadder(doc: Doc, box: ChartBox, audit: GeoAuditResult, t
     doc.circle(x, trackY + 5, 5).fillColor("#FFFFFF").fillAndStroke(color, color);
     doc
       .fillColor(color)
-      .font("Helvetica-Bold")
+      .font("Inter-Bold")
       .fontSize(7.5)
       .text(label, x - 24, above ? trackY - 20 : trackY + 34, { width: 48, align: "center" });
   };
@@ -348,7 +350,7 @@ export function drawEntityGraph(doc: Doc, box: ChartBox, facts: SchemaFacts, tit
       present ? "#E7F7EF" : "#FFECEB",
       color
     );
-    doc.fillColor(present ? CHART.ink : "#A5241A").font("Helvetica-Bold").fontSize(5.8).text(label, x + 3, y + 4.5, {
+    doc.fillColor(present ? CHART.ink : "#A5241A").font("Inter-Bold").fontSize(5.8).text(label, x + 3, y + 4.5, {
       width: nodeW - 6,
       align: "center",
     });
@@ -356,8 +358,8 @@ export function drawEntityGraph(doc: Doc, box: ChartBox, facts: SchemaFacts, tit
 
   doc.save();
   // central organisation node
-  doc.lineWidth(1).roundedRect(cx - 34, cy - 9, 68, 18, 6).fillColor("#EEF4FF").fillAndStroke("#EEF4FF", CHART.brand);
-  doc.fillColor(CHART.ink).font("Helvetica-Bold").fontSize(6.2).text("Organization", cx - 32, cy - 3.5, {
+  doc.lineWidth(1).roundedRect(cx - 34, cy - 9, 68, 18, 6).fillColor("#F3EAFF").fillAndStroke("#F3EAFF", CHART.brand);
+  doc.fillColor(CHART.ink).font("Inter-Bold").fontSize(6.2).text("Organization", cx - 32, cy - 3.5, {
     width: 64,
     align: "center",
   });

@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { runGeoAudit } from "../geo/audit.js";
+import { runFreeRead } from "../freeread/index.js";
+import { fetchPublicPage } from "../http/public-fetch.js";
+import { normalizeUrl, runGeoAudit } from "../geo/audit.js";
 import { runSiteGeoAudit, collectSitemapEntries } from "../geo/site.js";
 import { generateLlmsTxt } from "../geo/generate/llms.js";
 import { generateJsonLd, renderJsonLdScript } from "../geo/generate/schema.js";
@@ -19,18 +21,28 @@ export const geoTools = [
   {
     name: "geo_audit",
     description:
-      "GEO/AEO readiness audit for one URL, scored 0-100 across 8 categories (robots.txt, llms.txt, schema, meta, content, brand, signals, AI discovery). Returns the per-category breakdown, every check with its evidence, and prioritized fixes ordered by recoverable points. Read-only: fetches the same public URLs an AI crawler reads.",
+      "Audit one public URL using the same 42-control GEO v2 evidence ledger as the web report. Returns dated findings and unresolved checks. The public score is withheld. Select rubricVersion=v1 only for the separate legacy scoring model.",
     schema: strict({
       url: z.string(),
       includeAiDiscovery: z.boolean().optional(),
+      rubricVersion: z.enum(["v1", "v2"]).optional(),
     }),
     handler: async (args: any) => {
       try {
-        const result = await runGeoAudit({
-          url: args.url,
-          includeAiDiscovery: args.includeAiDiscovery,
+        const options = { url: normalizeUrl(args.url), includeAiDiscovery: args.includeAiDiscovery, fetcher: fetchPublicPage };
+        if (args.rubricVersion === "v1") {
+          return success({ rubricVersion: "v1.1", ...summarizeAudit(await runGeoAudit(options)) });
+        }
+        const read = await runFreeRead(options);
+        return success({
+          url: read.finalUrl, httpStatus: read.httpStatus, observedAt: read.report360.observedAt,
+          method: read.report360.method, scope: read.report360.scope, rubricVersion: read.geoV2.gridVersion,
+          geoV2: read.geoV2,
+          recommendations: read.report360.actions.filter(item => item.pillar === "geo"),
+          supplemental: {
+            citability: "outside_public_read", contentRisks: "outside_public_read", platformReadiness: "outside_public_read",
+          },
         });
-        return success(summarizeAudit(result));
       } catch (err) {
         return fail(err);
       }
@@ -39,7 +51,7 @@ export const geoTools = [
   {
     name: "geo_audit_sitemap",
     description:
-      "Audit a sample of pages from a site's sitemap (robots.txt sitemap first). Reports the average GEO score, the weakest pages with their top fixes, and the checks failing across most of the site — so one strong homepage cannot hide a site-wide gap. Keep maxUrls small (default 10).",
+      "Legacy GEO v1 site-wide comparison: audit a sample of pages from a site's sitemap (robots.txt sitemap first). Reports the average GEO score, the weakest pages with their top fixes, and the checks failing across most of the site — so one strong homepage cannot hide a site-wide gap. Keep maxUrls small (default 10).",
     schema: strict({
       url: z.string(),
       sitemapUrl: z.string().optional(),

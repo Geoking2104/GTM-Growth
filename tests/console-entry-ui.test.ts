@@ -60,6 +60,18 @@ describe.each(["fr", "en"])("first-click console entry (%s)", lang => {
     expect(api).not.toHaveBeenCalled();
   });
 
+  it("sends the selected console language to the signed-in PDF export despite a stale URL", async () => {
+    vi.stubGlobal("location", { search: lang === "fr" ? "?lang=en" : "?lang=fr" });
+    const { renderAction } = await import("../site/console/action-view.js");
+    const api = vi.fn().mockResolvedValue({ blob: new Blob(["fixture"]), filename: "fixture.pdf" });
+    const url = "https://example.org/foreign-language-page";
+    const card = renderAction({ label: "PDF", route: "/report/pdf", download: true }, { state: { url }, api, automaticRoutes: new Set() });
+    const form = card.querySelector("form");
+    form.onsubmit(new window.Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(card.querySelector(".c-out a")?.download).toBe("fixture.pdf"));
+    expect(api).toHaveBeenCalledWith("/report/pdf", { url, property: undefined, language: lang }, { binary: true });
+  });
+
   it("shows a recovery procedure when a read fails or returns a structured problem", async () => {
     const { renderAction } = await import("../site/console/action-view.js");
     for (const api of [vi.fn().mockRejectedValue(new Error("HTTP 503")), vi.fn().mockResolvedValue({ problem: { message: "No access" } })]) {

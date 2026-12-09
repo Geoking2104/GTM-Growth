@@ -11,7 +11,7 @@ const TEXT = {
     high: "Haute", medium: "Moyenne", low: "Basse",
     reasons: "Raisons de la confiance",
     improved: "améliorés", regressed: "dégradés", unchanged: "inchangés",
-    newlyObserved: "nouvellement observés", newlyUnavailable: "nouvellement indisponibles",
+    unconfirmed: "Résolution à vérifier", newlyObserved: "nouvellement observés", newlyUnavailable: "nouvellement indisponibles",
     newlyApplicable: "nouvellement applicables", noLongerApplicable: "non applicables",
     actionsResolved: "actions résolues", actionsNew: "actions nouvelles", actionsUnchanged: "actions inchangées",
     notComparable: "Paire non comparable",
@@ -27,7 +27,7 @@ const TEXT = {
     high: "High", medium: "Medium", low: "Low",
     reasons: "Confidence reasons",
     improved: "improved", regressed: "regressed", unchanged: "unchanged",
-    newlyObserved: "newly observed", newlyUnavailable: "newly unavailable",
+    unconfirmed: "Resolution unconfirmed", newlyObserved: "newly observed", newlyUnavailable: "newly unavailable",
     newlyApplicable: "newly applicable", noLongerApplicable: "no longer applicable",
     actionsResolved: "actions resolved", actionsNew: "new actions", actionsUnchanged: "actions unchanged",
     notComparable: "Pair not comparable",
@@ -78,7 +78,9 @@ function stepBlock(step, index, copy, lang) {
     const counters = el("ul", "impact-counters");
     for (const [key, value] of Object.entries(comparison.summary ?? {})) counters.append(el("li", `impact-counter impact-counter-${key}`, `${copy[key] ?? key} : ${value}`));
     block.append(counters);
+    const pending = comparison.actions?.unconfirmed ?? [];
     const actions = el("p", "impact-actions", `${copy.actionsResolved} : ${comparison.actions?.resolved?.length ?? 0} · ${copy.actionsNew} : ${comparison.actions?.new?.length ?? 0} · ${copy.actionsUnchanged} : ${comparison.actions?.unchanged ?? 0}`);
+    if (pending.length) actions.append(" · " + copy.unconfirmed + " · " + pending.join(", "));
     block.append(actions);
   } else {
     block.append(el("p", "public-description", `${copy.notComparable} : ${comparison?.note ?? ""}`));

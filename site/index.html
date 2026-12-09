@@ -15,10 +15,13 @@
 
 
 
-<meta content="https://gtm.kayroslab.com" name="gg-api"><link href="/styles.css?v=89089b54f555" rel="stylesheet"><link href="/sitemap-map.css?v=c3d0753e0daa" rel="stylesheet"><link href="/landing.css?v=0afd916a815c" rel="stylesheet"><link href="/reading-guides.css?v=93f8638746b5" rel="stylesheet"><link href="/local-seo.css?v=7d7f26450709" rel="stylesheet"><link type="image/png" href="/fr/assets/logo-rocket.png?v=8d3870ff" rel="icon"><link rel="stylesheet" href="/crm-public.css?v=279466ad584f">
-<link rel="stylesheet" href="/visual-home.css?v=b3492c8b4602">
-<link rel="stylesheet" href="/card-illustrations.css?v=d0dc872bea88">
+<meta content="https://gtm.kayroslab.com" name="gg-api"><link href="/styles.css?v=f5c36b79adef" rel="stylesheet"><link href="/sitemap-map.css?v=c360718ea4bc" rel="stylesheet"><link href="/landing.css?v=3a880843413d" rel="stylesheet"><link href="/reading-guides.css?v=631e9c084fc6" rel="stylesheet"><link href="/local-seo.css?v=8620595e3d4a" rel="stylesheet"><link type="image/png" href="/fr/assets/logo-rocket.png?v=8d3870ff" rel="icon"><link rel="stylesheet" href="/crm-public.css?v=e96673028262">
+<link rel="stylesheet" href="/visual-home.css?v=253d7e93dcc9">
+<link rel="stylesheet" href="/card-illustrations.css?v=1fa39e59766b">
 <link rel="stylesheet" href="/growth-intelligence-v1.css">
+<link rel="stylesheet" href="/plan.css?v=4b2726081cd7">
+<script defer src="/privacy.js?v=4899a5f5ec7d"></script>
+<script type="module" src="/example-plan.js?v=5e5f51577d7f"></script>
 <meta property="og:type" content="website">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="GTM Growth — Turn visibility into your next growth move">
@@ -28,7 +31,7 @@
 <meta name="twitter:card" content="summary">
 <meta property="article:modified_time" content="2026-12-05">
 <meta name="author" content="Geoffroy de La Tournelle"><link rel="alternate" type="application/rss+xml" title="GTM Growth — guides and reports" href="/feed.xml">
-<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://gtm.kayroslab.com/#website","name":"GTM Growth","url":"https://gtm.kayroslab.com/","inLanguage":"en","description":"Open-source SEO, GEO and AI visibility workspace with keyword research, technical audits, specialist agents and branded reports. Start with a free website analysis.","publisher":{"@id":"https://gtm.kayroslab.com/#organization"},"datePublished":"2026-11-02","dateModified":"2026-12-05"},{"@type":"Organization","@id":"https://gtm.kayroslab.com/#organization","name":"KayrosLab","alternateName":"KayrosLab SASU (in formation)","url":"https://www.kayroslab.com/","logo":"https://gtm.kayroslab.com/fr/assets/logo-rocket.png","email":"contact@kayroslab.com","address":{"@type":"PostalAddress","streetAddress":"36, rue de l’Abbé Groult","postalCode":"75015","addressLocality":"Paris","addressCountry":"FR"},"contactPoint":{"@type":"ContactPoint","contactType":"customer support","email":"contact@kayroslab.com","availableLanguage":["en","fr"]},"founder":{"@id":"https://gtm.kayroslab.com/#founder"},"sameAs":["https://www.kayroslab.com/","https://github.com/Geoking2104/GTM-Growth","https://forum.gtmgrowth.kayroslab.com/"]},{"@type":"Person","@id":"https://gtm.kayroslab.com/#founder","name":"Geoffroy de La Tournelle","jobTitle":"Founder, publication director","worksFor":{"@id":"https://gtm.kayroslab.com/#organization"},"sameAs":["https://github.com/Geoking2104","https://www.linkedin.com/in/gdelatournelle/","https://x.com/gdelatournelle"]},{"@type":"SoftwareApplication","name":"GTM Growth","applicationCategory":"DeveloperApplication","operatingSystem":"Node.js 24+","url":"https://gtm.kayroslab.com/","codeRepository":"https://github.com/Geoking2104/GTM-Growth","license":"https://www.apache.org/licenses/LICENSE-2.0","author":{"@id":"https://gtm.kayroslab.com/#organization"},"publisher":{"@id":"https://gtm.kayroslab.com/#organization"},"dateModified":"2026-12-05"},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is the free read a real audit ?","acceptedAnswer":{"@type":"Answer","text":"Two layers. The URL score runs in your browser: HTTPS, hostname shape, path depth, tracking parameters, fragments, length and extensions — this part fetches nothing. The SEO, GA4 and Search Console tables are measured server-side by /api/free-read, on the page, its robots.txt and sitemap. Without a connected API, these tables are labelled sample ; pnpm run cli geo-free-read --url … returns the same rows locally."}},{"@type":"Question","name":"What is GEO, and how does it differ from SEO ?","acceptedAnswer":{"@type":"Answer","text":"SEO optimises for a list of traditional links. GEO optimises for being cited in an answer : an engine must retrieve the page, parse it, resolve the entity and find a passage worth citing. They overlap (crawler access, structure, metadata), but a page can rank well and remain hard to cite — which is why citability is scored separately."}},{"@type":"Question","name":"How long before AI engines cite me ?","acceptedAnswer":{"@type":"Answer","text":"Nobody can promise a date, and any tool that does is guessing. What can be measured: whether crawlers are allowed, whether the entity resolves, whether a passage is citable and how quickly a change is announced (IndexNow). The report provides these, plus the projected score once fixes are delivered."}},{"@type":"Question","name":"Which AI collections are available ?","acceptedAnswer":{"@type":"Answer","text":"You can import saved answers, or explicitly collect through OpenAI, Claude, Mistral and Grok using named API accounts. Gemini collection is disabled. API usage may be billed by the provider; a consumer chat subscription is not API access. Detected mentions need human review."}},{"@type":"Question","name":"Can the article pipeline publish by itself ?","acceptedAnswer":{"@type":"Answer","text":"No. Seven quality gates block publication while they fail (title, metadata, answer-first, FAQ, length, lists, entities), and even after they pass, sending requires explicit approval. Content is sent to WordPress as a draft — never live without human review. That is the difference between a copilot and autopilot."}},{"@type":"Question","name":"Do you need access to my Google account ?","acceptedAnswer":{"@type":"Answer","text":"Only for GA4 and Tag Manager audits. They use a service account invited with read access to your properties. Every write — tags, sitemaps, Indexing API and Measurement Protocol secrets — is disabled by default and requires an additional flag plus confirm=true."}},{"@type":"Question","name":"What happens after I submit the form ?","acceptedAnswer":{"@type":"Answer","text":"The request is recorded for human review. No PDF is sent automatically. You can continue with the free page analysis while the request is reviewed."}},{"@type":"Question","name":"Is it really open source ?","acceptedAnswer":{"@type":"Answer","text":"Yes — Apache-2.0. The GEO rubric is adapted from the MIT-licensed geo-optimizer-skill model, credited in the documentation. The server, CLI, website and tests are in the same repository."}}]}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://gtm.kayroslab.com/#website","name":"GTM Growth","url":"https://gtm.kayroslab.com/","inLanguage":"en","description":"Open-source SEO, GEO and AI visibility workspace with keyword research, technical audits, specialist agents and branded reports. Start with a free website analysis.","publisher":{"@id":"https://gtm.kayroslab.com/#organization"},"datePublished":"2026-11-02","dateModified":"2026-12-05"},{"@type":"Organization","@id":"https://gtm.kayroslab.com/#organization","name":"KayrosLab","alternateName":"KayrosLab SASU (in formation)","url":"https://www.kayroslab.com/","logo":"https://gtm.kayroslab.com/fr/assets/logo-rocket.png","email":"contact@kayroslab.com","address":{"@type":"PostalAddress","streetAddress":"36, rue de l’Abbé Groult","postalCode":"75015","addressLocality":"Paris","addressCountry":"FR"},"contactPoint":{"@type":"ContactPoint","contactType":"customer support","email":"contact@kayroslab.com","availableLanguage":["en","fr"]},"founder":{"@id":"https://gtm.kayroslab.com/#founder"},"sameAs":["https://www.kayroslab.com/","https://github.com/Geoking2104/GTM-Growth","https://forum.gtmgrowth.kayroslab.com/"]},{"@type":"Person","@id":"https://gtm.kayroslab.com/#founder","name":"Geoffroy de La Tournelle","jobTitle":"Founder, publication director","worksFor":{"@id":"https://gtm.kayroslab.com/#organization"},"sameAs":["https://github.com/Geoking2104","https://www.linkedin.com/in/gdelatournelle/","https://x.com/gdelatournelle"]},{"@type":"SoftwareApplication","name":"GTM Growth","applicationCategory":"DeveloperApplication","operatingSystem":"Node.js 24+","url":"https://gtm.kayroslab.com/","codeRepository":"https://github.com/Geoking2104/GTM-Growth","license":"https://www.apache.org/licenses/LICENSE-2.0","author":{"@id":"https://gtm.kayroslab.com/#organization"},"publisher":{"@id":"https://gtm.kayroslab.com/#organization"},"dateModified":"2026-12-05"},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is the free read a real audit ?","acceptedAnswer":{"@type":"Answer","text":"Two layers. The URL score runs in your browser: HTTPS, hostname shape, path depth, tracking parameters, fragments, length and extensions — this part fetches nothing. The SEO, GA4 and Search Console tables are measured server-side by /api/free-read, on the page, its robots.txt and sitemap. Without a connected API, these tables are labelled sample ; pnpm run cli geo-free-read --url … returns the same rows locally."}},{"@type":"Question","name":"What is GEO, and how does it differ from SEO ?","acceptedAnswer":{"@type":"Answer","text":"SEO optimises for a list of traditional links. GEO optimises for being cited in an answer : an engine must retrieve the page, parse it, resolve the entity and find a passage worth citing. They overlap (crawler access, structure, metadata), but a page can rank well and remain hard to cite — which is why citability is scored separately."}},{"@type":"Question","name":"How long before AI engines cite me ?","acceptedAnswer":{"@type":"Answer","text":"Nobody can promise a date, and any tool that does is guessing. What can be measured: whether crawlers are allowed, whether the entity resolves, whether a passage is citable and how quickly a change is announced (IndexNow). The report provides these, plus the projected score once fixes are delivered. The public audit measures readiness. Verify mentions using dated AI answers."}},{"@type":"Question","name":"Which AI collections are available ?","acceptedAnswer":{"@type":"Answer","text":"You can import saved answers, or explicitly collect through OpenAI, Claude, Mistral and Grok using named API accounts. Gemini collection is disabled. API usage may be billed by the provider; a consumer chat subscription is not API access. Detected mentions need human review. Suggested buyer questions are hypotheses. Saving a question never triggers paid collection."}},{"@type":"Question","name":"Can the article pipeline publish by itself ?","acceptedAnswer":{"@type":"Answer","text":"No. Seven quality gates block publication while they fail (title, metadata, answer-first, FAQ, length, lists, entities), and even after they pass, sending requires explicit approval. Content is sent to WordPress as a draft — never live without human review. That is the difference between a copilot and autopilot."}},{"@type":"Question","name":"Do you need access to my Google account ?","acceptedAnswer":{"@type":"Answer","text":"Only for GA4 and Tag Manager audits. They use a service account invited with read access to your properties. Every write — tags, sitemaps, Indexing API and Measurement Protocol secrets — is disabled by default and requires an additional flag plus confirm=true."}},{"@type":"Question","name":"What happens after I submit the form ?","acceptedAnswer":{"@type":"Answer","text":"The request is recorded for human review. No PDF is sent automatically. You can continue with the free page analysis while the request is reviewed."}},{"@type":"Question","name":"Is it really open source ?","acceptedAnswer":{"@type":"Answer","text":"Yes — Apache-2.0. The GEO rubric is adapted from the MIT-licensed geo-optimizer-skill model, credited in the documentation. The server, CLI, website and tests are in the same repository. Each optional service needs configuration and a connection test after installation."}}]}]}</script>
 </head>
 <body class="shared-landing growth-home"><a href="#main" class="skip-link">Skip to content</a>
 
@@ -54,9 +57,136 @@
 <p class="lede hero-sub">From the first search to the next customer. Audit your visibility, turn evidence into actions and share the results with your team.</p>
 <form class="check-form" id="url-form" data-clarity-mask="true" novalidate><label for="url-input" class="journey-url-label">Your website URL</label><input id="url-input" aria-describedby="form-msg" aria-label="Your website URL" type="text" inputmode="url" placeholder="https://your-website.com" autocomplete="url"><button class="btn" type="submit">Analyse for free <span aria-hidden="true">↗</span></button></form>
 <p class="form-msg" id="form-msg" data-clarity-mask="true" role="status" aria-live="polite"></p><p class="vh-free-note">No signup. No AI key. Your first priorities, free.</p>
-<a class="vh-text-link" href="#console">See the platform in action <span aria-hidden="true">↓</span></a>
-</div></div><span class="vh-hero-orbit" aria-hidden="true"></span></header>
+<a class="vh-text-link" href="#example-plan">View all 16 fixes <span aria-hidden="true">↓</span></a>
+</div><aside class="example-hero">
+   <p>OpenDPE · GEO v1 · 2 November 2026</p><h2>Technical readiness <strong>71/100</strong></h2>
+   <progress value="71" max="100" aria-label="GEO v1"></progress>
+   <p>Projected after 6 fixes <b>86/100</b> · after 16 <b>100/100</b></p><ol><li>Clarify AI crawler access <b>+3</b></li><li>Mark up editorial content <b>+3</b></li><li>Link official brand identities <b>+3</b></li></ol>
+   <details><summary>8 categories · 5 engines · Citability 53/100</summary>
+   <p>Readiness does not establish whether an engine cited this page.</p>
+   <ul><li>robots.txt <b>15/18</b><progress max="18" value="15" aria-label="robots.txt"></progress></li><li>llms.txt <b>12/18</b><progress max="18" value="12" aria-label="llms.txt"></progress></li><li>JSON-LD <b>13/16</b><progress max="16" value="13" aria-label="JSON-LD"></progress></li><li>Metadata <b>14/14</b><progress max="14" value="14" aria-label="Metadata"></progress></li><li>Content <b>11/12</b><progress max="12" value="11" aria-label="Content"></progress></li><li>Brand <b>3/10</b><progress max="10" value="3" aria-label="Brand"></progress></li><li>Signals <b>3/6</b><progress max="6" value="3" aria-label="Signals"></progress></li><li>AI discovery <b>0/6</b><progress max="6" value="0" aria-label="AI discovery"></progress></li><li>Google AI Overviews <b>100/100</b><progress max="100" value="100" aria-label="Google AI Overviews"></progress><small>Ready · No blocking gap found</small></li><li>ChatGPT <b>100/100</b><progress max="100" value="100" aria-label="ChatGPT"></progress><small>Ready · No blocking gap found</small></li><li>Perplexity <b>65/100</b><progress max="100" value="65" aria-label="Perplexity"></progress><small>Partial · Outbound citations</small></li><li>Gemini <b>60/100</b><progress max="100" value="60" aria-label="Gemini"></progress><small>Partial · Knowledge Graph links (sameAs)</small></li><li>Microsoft Copilot <b>80/100</b><progress max="100" value="80" aria-label="Microsoft Copilot"></progress><small>Ready · Freshness date</small></li></ul></details>
+   <small>Public archive without analytics access. Your audit uses GEO v2 (42 checks).</small>
+   <a href="#example-plan">View all 16 fixes ↓</a></aside></div><span class="vh-hero-orbit" aria-hidden="true"></span></header>
 <div class="wrap"><section id="read-result" data-clarity-mask="true" class="gg-free-result" aria-label="Free-read results" aria-live="polite" hidden></section></div>
+<div class="wrap"><div class="plan-steps"><a href="/console/?lang=en#audit"><b>Find ↗</b><span>Read the checks and verify their sources.</span></a><a href="/console/?lang=en#diagnose/intent"><b>Understand ↗</b><span>Confirm the buyer and need. Suggested questions are hypotheses.</span></a><a href="/console/?lang=en#apply_mode/plan"><b>Prepare and measure ↗</b><span>Review the fix, then compare two audits.</span></a></div>
+<details class="vh-disclosure"><summary>OpenDPE · View all 16 fixes</summary><section class="example-plan" id="example-plan" data-example-plan="https://www.opendpe.net/ · GEO v1 · 2026-11-02T09:13:03.105Z">
+   <h2>Action plan · OpenDPE</h2>
+   <p>OpenDPE · GEO v1 · 2 November 2026 · https://www.opendpe.net/ · 41 checks</p>
+   <p><b>71/100 · +29 potential points</b> · Projected after 6 fixes <b>86/100</b> · after 16 <b>100/100</b></p>
+   <p>Ranked by priority then points. The proposed schedule starts at kickoff. Verify outcomes with a new audit.</p>
+   <ol><li data-check="robots.citation_bots" data-priority="high" data-type="Technical" data-channel="geo" data-status="partial">
+    <div><b>1. Clarify AI crawler access</b><small>robots.citation_bots · <span class="channel">GEO</span> · <span class="type">Technical</span> · <span class="priority">high</span> · <span class="status">Partial</span></small></div>
+    <strong>+3</strong><span class="plan-weeks"><span class="planned">W1 ●</span><span class="planned">W2 ●</span><span>W3</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (10/13) · <span lang="en">Citation bots are allowed only through the wildcard group — an explicit rule is safer</span></p>
+    <p>Add explicit User-agent rules for OAI-SearchBot, Claude-SearchBot, PerplexityBot, Googlebot, Applebot instead of relying on &quot;*&quot;.</p><p>Suggested lead · Technical team / Review · Site owner</p>
+    </details></li>
+<li data-check="schema.article" data-priority="medium" data-type="Entity" data-channel="geo" data-status="fail">
+    <div><b>2. Mark up editorial content</b><small>schema.article · <span class="channel">GEO</span> · <span class="type">Entity</span> · <span class="priority">medium</span> · <span class="status">To fix</span></small></div>
+    <strong>+3</strong><span class="plan-weeks"><span>W1</span><span class="planned">W2 ●</span><span class="planned">W3 ●</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/3) · <span lang="en">No Article/BlogPosting schema</span></p>
+    <p>Add Article or BlogPosting schema (headline, author, datePublished, dateModified) to editorial pages.</p><p>Suggested lead · Technical team / Review · Site owner</p>
+    </details></li>
+<li data-check="brand.kg_readiness" data-priority="medium" data-type="Entity" data-channel="geo" data-status="fail">
+    <div><b>3. Link official brand identities</b><small>brand.kg_readiness · <span class="channel">GEO</span> · <span class="type">Entity</span> · <span class="priority">medium</span> · <span class="status">To fix</span></small></div>
+    <strong>+3</strong><span class="plan-weeks"><span>W1</span><span class="planned">W2 ●</span><span class="planned">W3 ●</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/3) · <span lang="en">0/4 pillars linked</span></p>
+    <p>Add sameAs URLs to Wikipedia, Wikidata, LinkedIn and Crunchbase in Organization schema.</p><p>Suggested lead · Brand team / Review · Site owner</p>
+    </details></li>
+<li data-check="llms.depth" data-priority="medium" data-type="Content" data-channel="geo" data-status="fail">
+    <div><b>4. Enrich llms.txt context</b><small>llms.depth · <span class="channel">GEO</span> · <span class="type">Content</span> · <span class="priority">medium</span> · <span class="status">To fix</span></small></div>
+    <strong>+2</strong><span class="plan-weeks"><span>W1</span><span class="planned">W2 ●</span><span class="planned">W3 ●</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/2) · <span lang="en">818 words</span></p>
+    <p>Expand llms.txt with product, documentation and company sections — thin files carry little signal.</p><p>Suggested lead · Content team / Review · Site owner</p>
+    </details></li>
+<li data-check="llms.depth_high" data-priority="medium" data-type="Content" data-channel="geo" data-status="fail">
+    <div><b>5. Expand the AI reference</b><small>llms.depth_high · <span class="channel">GEO</span> · <span class="type">Content</span> · <span class="priority">medium</span> · <span class="status">To fix</span></small></div>
+    <strong>+2</strong><span class="plan-weeks"><span>W1</span><span class="planned">W2 ●</span><span class="planned">W3 ●</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/2) · <span lang="en">818 words</span></p>
+    <p>For a full reference, ship /llms-full.txt and link it from llms.txt.</p><p>Suggested lead · Content team / Review · Site owner</p>
+    </details></li>
+<li data-check="llms.full" data-priority="medium" data-type="Content" data-channel="geo" data-status="fail">
+    <div><b>6. Add llms-full.txt</b><small>llms.full · <span class="channel">GEO</span> · <span class="type">Content</span> · <span class="priority">medium</span> · <span class="status">To fix</span></small></div>
+    <strong>+2</strong><span class="plan-weeks"><span>W1</span><span class="planned">W2 ●</span><span class="planned">W3 ●</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/2) · <span lang="en">No /llms-full.txt</span></p>
+    <p>Publish /llms-full.txt with the expanded corpus and link it from llms.txt.</p><p>Suggested lead · Content team / Review · Site owner</p>
+    </details></li>
+<li data-check="brand.name_coherence" data-priority="medium" data-type="Entity" data-channel="geo" data-status="fail">
+    <div><b>7. Unify the brand name</b><small>brand.name_coherence · <span class="channel">GEO</span> · <span class="type">Entity</span> · <span class="priority">medium</span> · <span class="status">To fix</span></small></div>
+    <strong>+2</strong><span class="plan-weeks"><span>W1</span><span class="planned">W2 ●</span><span class="planned">W3 ●</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/2) · <span lang="en">Names found: Ne laissez plus le DPE faire décoter vos mandats · DPE d'un bien a vendre : le verifier avant le mandat · OpenDPE · OpenDPE — Simulateur DPE 3CL &amp; recherche ADEME</span></p>
+    <p>Use one brand name across &lt;title&gt;, og:title, H1 and Organization schema so the entity resolves cleanly.</p><p>Suggested lead · Brand team / Review · Site owner</p>
+    </details></li>
+<li data-check="brand.desc_coherence" data-priority="medium" data-type="Entity" data-channel="geo" data-status="fail">
+    <div><b>8. Align brand descriptions</b><small>brand.desc_coherence · <span class="channel">GEO</span> · <span class="type">Entity</span> · <span class="priority">medium</span> · <span class="status">To fix</span></small></div>
+    <strong>+1</strong><span class="plan-weeks"><span>W1</span><span class="planned">W2 ●</span><span class="planned">W3 ●</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/1) · <span lang="en">Schema and meta descriptions do not overlap</span></p>
+    <p>Reuse the same positioning sentence in Organization schema description and the meta description.</p><p>Suggested lead · Brand team / Review · Site owner</p>
+    </details></li>
+<li data-check="brand.about_link" data-priority="medium" data-type="Entity" data-channel="geo" data-status="fail">
+    <div><b>9. Make the company identifiable</b><small>brand.about_link · <span class="channel">GEO</span> · <span class="type">Entity</span> · <span class="priority">medium</span> · <span class="status">To fix</span></small></div>
+    <strong>+1</strong><span class="plan-weeks"><span>W1</span><span class="planned">W2 ●</span><span class="planned">W3 ●</span><span>W4</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/1) · <span lang="en">No about/company link found</span></p>
+    <p>Link a visible /about or /company page from the homepage.</p><p>Suggested lead · Brand team / Review · Site owner</p>
+    </details></li>
+<li data-check="signals.rss" data-priority="low" data-type="Discovery" data-channel="seo" data-status="fail">
+    <div><b>10. Expose a content feed</b><small>signals.rss · <span class="channel">SEO</span> · <span class="type">Discovery</span> · <span class="priority">low</span> · <span class="status">To fix</span></small></div>
+    <strong>+2</strong><span class="plan-weeks"><span>W1</span><span>W2</span><span class="planned">W3 ●</span><span class="planned">W4 ●</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/2) · <span lang="en">No feed link in &lt;head&gt;</span></p>
+    <p>Add &lt;link rel=&quot;alternate&quot; type=&quot;application/rss+xml&quot; href=&quot;/feed.xml&quot;&gt; so agents can discover new pages.</p><p>Suggested lead · SEO team / Review · Site owner</p>
+    </details></li>
+<li data-check="ai_discovery.well_known" data-priority="low" data-type="Discovery" data-channel="ai" data-status="fail">
+    <div><b>11. Add an AI discovery entry</b><small>ai_discovery.well_known · <span class="channel">AI</span> · <span class="type">Discovery</span> · <span class="priority">low</span> · <span class="status">To fix</span></small></div>
+    <strong>+2</strong><span class="plan-weeks"><span>W1</span><span>W2</span><span class="planned">W3 ●</span><span class="planned">W4 ●</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/2) · <span lang="en">HTTP 404</span></p>
+    <p>Publish /.well-known/ai.txt describing crawler permissions and key resources.</p><p>Suggested lead · Technical team / Review · Marketing lead</p>
+    </details></li>
+<li data-check="ai_discovery.summary" data-priority="low" data-type="Discovery" data-channel="ai" data-status="fail">
+    <div><b>12. Write a machine-readable summary</b><small>ai_discovery.summary · <span class="channel">AI</span> · <span class="type">Discovery</span> · <span class="priority">low</span> · <span class="status">To fix</span></small></div>
+    <strong>+2</strong><span class="plan-weeks"><span>W1</span><span>W2</span><span class="planned">W3 ●</span><span class="planned">W4 ●</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/2) · <span lang="en">HTTP 404</span></p>
+    <p>Publish /ai/summary.json with {&quot;name&quot;: &quot;...&quot;, &quot;description&quot;: &quot;...&quot;} (description ≥ 20 chars).</p><p>Suggested lead · Technical team / Review · Marketing lead</p>
+    </details></li>
+<li data-check="content.links" data-priority="low" data-type="Citability" data-channel="geo" data-status="fail">
+    <div><b>13. Cite reliable sources</b><small>content.links · <span class="channel">GEO</span> · <span class="type">Citability</span> · <span class="priority">low</span> · <span class="status">To fix</span></small></div>
+    <strong>+1</strong><span class="plan-weeks"><span>W1</span><span>W2</span><span class="planned">W3 ●</span><span class="planned">W4 ●</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/1) · <span lang="en">0 external link(s)</span></p>
+    <p>Cite authoritative external sources — it raises perceived credibility.</p><p>Suggested lead · Content team / Review · Site owner</p>
+    </details></li>
+<li data-check="signals.freshness" data-priority="low" data-type="Citability" data-channel="seo" data-status="fail">
+    <div><b>14. Signal content freshness</b><small>signals.freshness · <span class="channel">SEO</span> · <span class="type">Citability</span> · <span class="priority">low</span> · <span class="status">To fix</span></small></div>
+    <strong>+1</strong><span class="plan-weeks"><span>W1</span><span>W2</span><span class="planned">W3 ●</span><span class="planned">W4 ●</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/1) · <span lang="en">No dateModified, datePublished or article:modified_time</span></p>
+    <p>Publish dateModified in Article/WebPage schema — AI search favors recently updated content.</p><p>Suggested lead · SEO team / Review · Site owner</p>
+    </details></li>
+<li data-check="ai_discovery.faq" data-priority="low" data-type="Discovery" data-channel="ai" data-status="fail">
+    <div><b>15. Structure AI answers</b><small>ai_discovery.faq · <span class="channel">AI</span> · <span class="type">Discovery</span> · <span class="priority">low</span> · <span class="status">To fix</span></small></div>
+    <strong>+1</strong><span class="plan-weeks"><span>W1</span><span>W2</span><span class="planned">W3 ●</span><span class="planned">W4 ●</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/1) · <span lang="en">HTTP 404</span></p>
+    <p>Publish /ai/faq.json with question/answer pairs an assistant can quote.</p><p>Suggested lead · Technical team / Review · Marketing lead</p>
+    </details></li>
+<li data-check="ai_discovery.service" data-priority="low" data-type="Discovery" data-channel="ai" data-status="fail">
+    <div><b>16. Describe services</b><small>ai_discovery.service · <span class="channel">AI</span> · <span class="type">Discovery</span> · <span class="priority">low</span> · <span class="status">To fix</span></small></div>
+    <strong>+1</strong><span class="plan-weeks"><span>W1</span><span>W2</span><span class="planned">W3 ●</span><span class="planned">W4 ●</span></span>
+    <details><summary>View evidence and prepare</summary>
+    <p>Original finding (0/1) · <span lang="en">HTTP 404</span></p>
+    <p>Publish /ai/service.json with {&quot;name&quot;: &quot;...&quot;, &quot;capabilities&quot;: [...]} for agent discovery.</p><p>Suggested lead · Technical team / Review · Marketing lead</p>
+    </details></li></ol><p>SMS · If SMS is selected, check opt-ins and approve the pilot message. CRM team / Privacy lead <span class="plan-weeks"><span>W1</span><span>W2</span><span class="planned">W3 ●</span><span class="planned">W4 ●</span></span></p>
+   <a href="/reports/opendpe.json">Original data</a> · <a href="/report/?sample=opendpe&amp;lang=en">PDF with verified email</a></section><p><a href="/reports/opendpe.html">Read the full report</a></p></details></div>
 <section class="vh-product" id="console" aria-labelledby="demo-heading"><div class="wrap"><div class="vh-product-heading"><span class="kicker">Explore the platform</span><h2 id="demo-heading">A bigger picture. A clearer next step.</h2></div><div class="vh-showcase" data-product-demo><div class="vh-demo-panels"><div class="vh-demo-panel" id="demo-search" role="tabpanel" aria-labelledby="tab-search" tabindex="0" ><div class="vh-demo-copy"><span class="vh-scene-number">01 / 06</span><h3>Turn a URL into your next move.</h3><p>Find the issues. See the evidence. Start with the fix that matters.</p><a class="vh-action" href="#url-form">Analyse my website<span aria-hidden="true"> ↗</span></a><small>Free page analysis</small></div><div class="vh-device"><div class="vh-device-bar"><span class="vh-window-dots" aria-hidden="true">● ● ●</span><span>GTM Growth</span><span class="vh-demo-badge">DEMO</span></div><div class="vh-screen"><div class="vh-screen-title"><div><small>atelier.example</small><h3>Your action plan</h3></div><span class="vh-pill">Page audit</span></div><div class="vh-audit-grid"><div class="vh-score"><div class="vh-score-ring"><strong>71<small>/100</small></strong></div><span>GEO readiness</span></div><div class="vh-audit-rows"><div class="vh-row"><span class="vh-check">01</span><span><strong>Make your offer clear</strong><small>Title & page headings</small></span><span aria-hidden="true">↗</span></div><div class="vh-row"><span class="vh-check">02</span><span><strong>Describe your business</strong><small>Structured data</small></span><span aria-hidden="true">↗</span></div><div class="vh-row"><span class="vh-check">03</span><span><strong>Guide AI crawlers</strong><small>robots.txt · llms.txt</small></span><span aria-hidden="true">↗</span></div></div></div><div class="vh-screen-foot"><span class="vh-pill">Evidence → priority → action</span><span>Technical readiness, not AI mentions</span></div></div></div></div><div class="vh-demo-panel" id="demo-ai" role="tabpanel" aria-labelledby="tab-ai" tabindex="0" hidden><div class="vh-demo-copy"><span class="vh-scene-number">02 / 06</span><h3>See where AI mentions your brand.</h3><p>Compare collected answers, inspect citations and find gaps in your content.</p><a class="vh-action" href="/console/?lang=en#ai_visibility">Explore AI visibility<span aria-hidden="true"> ↗</span></a><small>Answer imports · optional API collection</small></div><div class="vh-device"><div class="vh-device-bar"><span class="vh-window-dots" aria-hidden="true">● ● ●</span><span>GTM Growth</span><span class="vh-demo-badge">DEMO</span></div><div class="vh-screen"><div class="vh-screen-title"><div><small>AI answer review</small><h3>From a question to a citation</h3></div><span class="vh-pill">Sources attached</span></div><div class="vh-question">Which leather shoes can be repaired?</div><div class="vh-answer"><span class="vh-spark">✳</span><div><strong>A useful answer starts with product facts.</strong><p>Materials, repair services and product pages make each answer verifiable.</p><div class="vh-citations"><span class="vh-pill">01 · atelier.example</span><span class="vh-pill">02 · cordonnier.example</span></div></div></div><div class="vh-source-list"><span>ChatGPT</span><span>Gemini</span><span>Claude</span><span>Mistral</span><span>Grok</span></div></div></div></div><div class="vh-demo-panel" id="demo-local" role="tabpanel" aria-labelledby="tab-local" tabindex="0" hidden><div class="vh-demo-copy"><span class="vh-scene-number">03 / 06</span><h3>Every location. One clear view.</h3><p>Bring listings, reviews and Google interactions together. Assign the next local action.</p><a class="vh-action" href="/console/?lang=en#local_seo/network">Open my local dashboard<span aria-hidden="true"> ↗</span></a><small>Google Business Profile · authorised connection</small></div><div class="vh-device"><div class="vh-device-bar"><span class="vh-window-dots" aria-hidden="true">● ● ●</span><span>GTM Growth</span><span class="vh-demo-badge">DEMO</span></div><div class="vh-screen"><div class="vh-screen-title"><div><small>Google Business Profile</small><h3>Close to your customers</h3></div><span class="vh-pill">3 locations</span></div><div class="vh-local-grid"><div class="vh-map" aria-hidden="true"><svg viewBox="0 0 300 230"><rect width="300" height="230" fill="#f0eee8"/><path d="M-30 220 110 85 280 60 330 5" stroke="#c0dfcd" stroke-width="42" fill="none"/><path d="M0 40 300 180M0 130 300 70M65 0 140 230M240 0 220 230" stroke="white" stroke-width="15"/><path d="M0 40 300 180M0 130 300 70M65 0 140 230M240 0 220 230" stroke="#e2ded4" stroke-width="2"/></svg><span class="vh-pin pin-one">1</span><span class="vh-pin pin-two">2</span><span class="vh-pin pin-three">3</span></div><div class="vh-local-stats"><span>Average Google rating</span><strong>4,6<span>/5</span></strong><div class="vh-stars" aria-hidden="true">★★★★★</div><div class="vh-mini-stats"><div><b>176</b><small>Reviews</small></div><div><b>3</b><small>Actions to review</small></div></div><span class="vh-pill">One owner per action</span></div></div></div></div></div><div class="vh-demo-panel" id="demo-social" role="tabpanel" aria-labelledby="tab-social" tabindex="0" hidden><div class="vh-demo-copy"><span class="vh-scene-number">04 / 06</span><h3>Your products. Content that fits.</h3><p>Build campaigns from your product facts, adapt each network and approve before publishing.</p><a class="vh-action" href="/console/?lang=en#social/campaigns">Prepare a campaign<span aria-hidden="true"> ↗</span></a><small>Publication requires configured Postiz and ZenML</small></div><div class="vh-device"><div class="vh-device-bar"><span class="vh-window-dots" aria-hidden="true">● ● ●</span><span>GTM Growth</span><span class="vh-demo-badge">DEMO</span></div><div class="vh-screen"><div class="vh-screen-title"><div><small>Campaign studio</small><h3>One product. Many stories.</h3></div><span class="vh-pill">In review</span></div><div class="vh-posts"><div class="vh-post"><div class="vh-poster poster-one"><small>ATELIER</small><strong>Made to
 last.</strong><span class="vh-orbit"></span></div><div>Instagram <span>↗</span></div></div><div class="vh-post"><div class="vh-poster poster-two"><small>THE CRAFT</small><strong>Material.
 Method.
@@ -147,6 +277,7 @@ Meaning.</strong></div><div>LinkedIn <span>↗</span></div></div><div class="vh-
     </div>
   </div>
 </div></section>
+<section class="wrap"><h2>How can I work with an agent?</h2><div class="plan-steps"><a href="/console/?lang=en#overview"><b>Console ↗</b><span>Prepare an action in your workspace and request review.</span></a><a href="/console/?lang=en#agents"><b>Connected agent ↗</b><span>Read-only PAP pilot. Revocable access for up to 30 days or until the session ends.</span></a><a href="/guides/technical/"><b>Copy and CLI ↗</b><span>Copy instructions from the plan. CLI and general MCP are operator tools.</span></a></div></section>
 <section class="block section section-alt" id="offres"><div class="wrap">
   <span class="kicker">Plans</span>
   <h2 class="title">Start free. Grow your way.</h2>
@@ -164,9 +295,9 @@ Meaning.</strong></div><div>LinkedIn <span>↗</span></div></div><div class="vh-
       </ul>
       <a class="btn-primary btn" href="#url-form">Analyse my site</a>
     </div>
-    <div class="plan hot" data-card-art="billing">
+    <div class="plan hot" data-pilot="solo" data-card-art="billing">
       <div class="pl-name">Cloud Solo · pilot</div>
-      <span class="pl-flag">Popular</span>
+      <span class="pl-flag">Pilot estimate</span>
       <div class="pl-price">39&#160;€ <small>/ month*</small></div>
       <p class="pl-target">For one hosted workspace · pilot enquiries</p>
       <ul>
@@ -176,9 +307,9 @@ Meaning.</strong></div><div>LinkedIn <span>↗</span></div></div><div class="vh-
       </ul>
       <a class="btn-primary btn" href="#contact">Ask about Solo</a>
     </div>
-    <div class="plan" data-card-art="overview">
+    <div class="plan" data-pilot="agency" data-card-art="overview">
       <div class="pl-name">Cloud Agency · pilot</div>
-      <span class="pl-flag">Multi-client</span>
+      <span class="pl-flag">Pilot estimate</span>
       <div class="pl-price">149&#160;€ <small>/ month*</small></div>
       <p class="pl-target">For several client workspaces · pilot enquiries</p>
       <ul>
@@ -211,98 +342,9 @@ Meaning.</strong></div><div>LinkedIn <span>↗</span></div></div><div class="vh-
 <section class="block showcase section" id="audit"><div class="wrap">
   <span class="kicker">The GEO audit</span>
   <h2 class="title">A score, evidence and a plan — no black box</h2>
-  <p class="lede">A real, repeatable example: a public audit of <b>opendpe.net</b> (2 November 2026). Every score point comes with measured evidence and a prioritised fix.</p>
+  <p class="lede">A real, repeatable example: a public audit of <b>opendpe.net</b> (GEO v1 archive). Open the plan for evidence and scheduling.</p>
 
-  <figure class="journey-audit-image"><img loading="lazy" src="/assets/screens/geo-board-en.svg" width="1400" height="880" alt="GTM Growth console illustration: GEO score and projected improvement"><figcaption>Illustration based on the opendpe.net audit; projected improvement, not historical results.</figcaption></figure><div class="audit-grid">
-    <!-- gauge panel -->
-    <div class="panel" data-card-art="geo">
-      <h4>GEO score — opendpe.net</h4>
-      <div class="gauge-wrap">
-        <div class="gauge" role="img" aria-label="GEO score 71 out of 100">
-          <svg width="220" height="220" viewBox="0 0 220 220">
-            <defs>
-              <lineargradient id="gfill" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#7c3aed" />
-                <stop offset="100%" stop-color="#ec4899" />
-              </lineargradient>
-            </defs>
-            <circle cx="110" cy="110" r="92" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="16" />
-            <circle cx="110" cy="110" r="92" fill="none" stroke="url(#gfill)" stroke-width="16" stroke-linecap="round" stroke-dasharray="408.4" stroke-dashoffset="118.4" />
-          </svg>
-          <div class="gauge-center">
-            <div class="gauge-n">71</div>
-            <div class="gauge-d">/ 100</div>
-          </div>
-        </div>
-        <p class="gauge-note">↑ <b>+29 projected points</b> after the 16 fixes<br>Historical example · the public analysis uses the deployed GEO v1 rubric</p>
-      </div>
-    </div>
-
-    <!-- categories panel -->
-    <div class="panel" data-card-art="overview">
-      <h4>Category breakdown</h4>
-      <div class="cat-row"><span class="cat-name">robots.txt</span><span class="cat-track"><span class="cat-fill" style="width:83%"></span></span><span class="cat-val">15/18</span></div>
-      <div class="cat-row"><span class="cat-name">llms.txt</span><span class="cat-track"><span class="cat-fill" style="width:67%"></span></span><span class="cat-val">12/18</span></div>
-      <div class="cat-row"><span class="cat-name">JSON-LD schema</span><span class="cat-track"><span class="cat-fill" style="width:81%"></span></span><span class="cat-val">13/16</span></div>
-      <div class="cat-row"><span class="cat-name">Metadata</span><span class="cat-track"><span class="cat-fill" style="width:93%"></span></span><span class="cat-val">13/14</span></div>
-      <div class="cat-row"><span class="cat-name">Brand &amp; entity</span><span class="cat-track"><span class="cat-fill low" style="width:30%"></span></span><span class="cat-val">3/10</span></div>
-      <div class="cat-row"><span class="cat-name">AI discovery</span><span class="cat-track"><span class="cat-fill zero" style="width:2%"></span></span><span class="cat-val">0/6</span></div>
-      <div class="radar-wrap" style="margin-top:24px">
-        <svg width="240" height="200" viewBox="0 0 210 190" role="img" aria-label="Illustrative readiness profile; not measured AI mentions">
-          <defs>
-            <lineargradient id="rfill" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#7c3aed" stop-opacity=".30" />
-              <stop offset="100%" stop-color="#ec4899" stop-opacity=".30" />
-            </lineargradient>
-            <lineargradient id="rstroke" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#7c3aed" />
-              <stop offset="100%" stop-color="#ec4899" />
-            </lineargradient>
-          </defs>
-          <!-- grid pentagon (r=75, c=105,95) -->
-          <polygon points="105,20 176.1,71.6 148.9,155.4 61.1,155.4 33.9,71.6" fill="none" stroke="rgba(255,255,255,.09)" />
-          <polygon points="105,45 148.5,76.6 131.9,127.7 78.1,127.7 61.5,76.6" fill="none" stroke="rgba(255,255,255,.09)" />
-          <polygon points="105,70 120.9,81.6 114.9,100 95.1,100 89.1,81.6" fill="none" stroke="rgba(255,255,255,.09)" />
-          <!-- data polygon: AIO 100, ChatGPT 100, Copilot 80, Perplexity 65, Gemini 60 -->
-          <polygon points="105,20 176.1,71.6 140,133.3 76.1,131.3 62.2,81.1" fill="url(#rfill)" stroke="url(#rstroke)" stroke-width="2" />
-          <!-- vertex dots -->
-          <circle cx="105" cy="20" r="3.5" fill="#a78bfa" />
-          <circle cx="176.1" cy="71.6" r="3.5" fill="#c084fc" />
-          <circle cx="140" cy="133.3" r="3.5" fill="#ec4899" />
-          <circle cx="76.1" cy="131.3" r="3.5" fill="#f472b6" />
-          <circle cx="62.2" cy="81.1" r="3.5" fill="#f9a8d4" />
-        </svg>
-        <div class="radar-legend">
-          <span><b>Google AIO</b> 100</span><span><b>ChatGPT</b> 100</span><span><b>Copilot</b> 80</span><span><b>Perplexity</b> 65</span><span><b>Gemini</b> 60</span>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- before / after -->
-  <div class="ba-grid">
-    <div class="panel" data-card-art="audit">
-      <h4>Before — day-one page (9/100)</h4>
-      <div class="ba-row"><span class="ba-name">robots.txt</span><span class="ba-track"><span class="ba-before" style="width:2%"></span></span><span class="ba-val">0/18</span></div>
-      <div class="ba-row"><span class="ba-name">llms.txt</span><span class="ba-track"><span class="ba-before" style="width:2%"></span></span><span class="ba-val">0/18</span></div>
-      <div class="ba-row"><span class="ba-name">JSON-LD</span><span class="ba-track"><span class="ba-before" style="width:2%"></span></span><span class="ba-val">0/16</span></div>
-      <div class="ba-row"><span class="ba-name">Metadata</span><span class="ba-track"><span class="ba-before" style="width:36%"></span></span><span class="ba-val">5/14</span></div>
-      <div class="ba-row"><span class="ba-name">Content</span><span class="ba-track"><span class="ba-before" style="width:17%"></span></span><span class="ba-val">2/12</span></div>
-      <div class="ba-row"><span class="ba-name">Brand</span><span class="ba-track"><span class="ba-before" style="width:20%"></span></span><span class="ba-val">2/10</span></div>
-      <div class="ba-total"><span class="lab">Total</span><span class="nums">9 <span style="color:var(--faint)">/100</span></span></div>
-    </div>
-    <div class="panel" data-card-art="performance">
-      <h4>After — generated fixes (96/100)</h4>
-      <div class="ba-row"><span class="ba-name">robots.txt</span><span class="ba-track"><span class="ba-after" style="width:100%"></span></span><span class="ba-val">18/18</span></div>
-      <div class="ba-row"><span class="ba-name">llms.txt</span><span class="ba-track"><span class="ba-after" style="width:78%"></span></span><span class="ba-val">14/18</span></div>
-      <div class="ba-row"><span class="ba-name">JSON-LD</span><span class="ba-track"><span class="ba-after" style="width:100%"></span></span><span class="ba-val">16/16</span></div>
-      <div class="ba-row"><span class="ba-name">Metadata</span><span class="ba-track"><span class="ba-after" style="width:100%"></span></span><span class="ba-val">14/14</span></div>
-      <div class="ba-row"><span class="ba-name">Content</span><span class="ba-track"><span class="ba-after" style="width:100%"></span></span><span class="ba-val">12/12</span></div>
-      <div class="ba-row"><span class="ba-name">Brand</span><span class="ba-track"><span class="ba-after" style="width:100%"></span></span><span class="ba-val">10/10</span></div>
-      <div class="ba-total"><span class="lab">Total</span><span class="nums">9 <span class="to">→ 96</span> <span style="color:var(--faint)">/100</span></span></div>
-    </div>
-  </div>
-  <p class="note-inline">Repeat the before/after demo offline: <code style="font-family:ui-monospace,Consolas,monospace;font-size:11.5px">pnpm run build &amp;&amp; pnpm run demo:geo</code> — the rubric also tells you when to stop: the last 4 points require an llms.txt longer than 1,000 words.</p>
+  <figure class="journey-audit-image"><img loading="lazy" src="/assets/screens/geo-board-en.svg" width="1400" height="880" alt="GTM Growth console illustration: GEO score and projected improvement"><figcaption>Illustration based on the opendpe.net audit; projected improvement, not historical results.</figcaption></figure><a href="#example-plan">View all 16 fixes</a>
 </div></section>
 
 </details><details class="journey-detail"><summary class="wrap">What the free analysis checks</summary>
@@ -554,6 +596,7 @@ Meaning.</strong></div><div>LinkedIn <span>↗</span></div></div><div class="vh-
 <section class="block section section-alt" id="faq"><div class="wrap">
   <span class="kicker">FAQ</span>
   <h2 class="title">The questions that decide the engagement</h2>
+<p><a href="/guides/jam-comparison/">What do Jam and GTM Growth measure?</a></p><p><a href="/guides/brand-correction/">How do you correct a brand error in an AI answer?</a></p>
   <div class="faq" style="margin-top:36px">
     <details>
       <summary>Is the free read a real audit&#160;?</summary>
@@ -565,11 +608,11 @@ Meaning.</strong></div><div>LinkedIn <span>↗</span></div></div><div class="vh-
     </details>
     <details>
       <summary>How long before AI engines cite me&#160;?</summary>
-      <p>Nobody can promise a date, and any tool that does is guessing. What can be measured: whether crawlers are allowed, whether the entity resolves, whether a passage is citable and how quickly a change is announced (IndexNow). The report provides these, plus the projected score once fixes are delivered.</p>
+      <p>Nobody can promise a date, and any tool that does is guessing. What can be measured: whether crawlers are allowed, whether the entity resolves, whether a passage is citable and how quickly a change is announced (IndexNow). The report provides these, plus the projected score once fixes are delivered. The public audit measures readiness. Verify mentions using dated AI answers.</p>
     </details>
     <details>
       <summary>Which AI collections are available&#160;?</summary>
-      <p>You can import saved answers, or explicitly collect through OpenAI, Claude, Mistral and Grok using named API accounts. Gemini collection is disabled. API usage may be billed by the provider; a consumer chat subscription is not API access. Detected mentions need human review.</p>
+      <p>You can import saved answers, or explicitly collect through OpenAI, Claude, Mistral and Grok using named API accounts. Gemini collection is disabled. API usage may be billed by the provider; a consumer chat subscription is not API access. Detected mentions need human review. Suggested buyer questions are hypotheses. Saving a question never triggers paid collection.</p>
     </details>
     <details>
       <summary>Can the article pipeline publish by itself&#160;?</summary>
@@ -585,7 +628,7 @@ Meaning.</strong></div><div>LinkedIn <span>↗</span></div></div><div class="vh-
     </details>
     <details>
       <summary>Is it really open source&#160;?</summary>
-      <p>Yes — Apache-2.0. The GEO rubric is adapted from the MIT-licensed geo-optimizer-skill model, credited in the documentation. The server, CLI, website and tests are in the same repository.</p>
+      <p>Yes — Apache-2.0. The GEO rubric is adapted from the MIT-licensed geo-optimizer-skill model, credited in the documentation. The server, CLI, website and tests are in the same repository. Each optional service needs configuration and a connection test after installation.</p>
     </details>
   </div>
 </div></section>
@@ -648,5 +691,5 @@ Meaning.</strong></div><div>LinkedIn <span>↗</span></div></div><div class="vh-
 
 
 
-<script type="module" src="/visual-home.js?v=8c38cc195de2"></script><script type="module" src="/journey.js?v=e0a9eca28f23"></script><script src="/landing.js?v=14eb0a5fd691" type="module"></script><script src="/locale-links.js?v=77669828dc6c" type="module"></script><script src="/local-seo-preview.js?v=72379f4d8966" type="module"></script><script defer src="/privacy.js?v=c9341517c552"></script></body>
+<script type="module" src="/visual-home.js?v=3ced8747ab33"></script><script type="module" src="/journey.js?v=a99b885a2a9e"></script><script src="/landing.js?v=03d070e2e280" type="module"></script><script src="/locale-links.js?v=3179c4f7c2d3" type="module"></script><script src="/local-seo-preview.js?v=7c65fd184c60" type="module"></script></body>
 </html>

@@ -1,5 +1,5 @@
 /** Versioned category budgets. The v1 rubric remains unchanged. */
-export const GRID_VERSION = "v2.0.0" as const;
+export const GRID_VERSION = "v2.1.0" as const;
 
 export const CATEGORY_WEIGHTS = {
   robots: 14,

@@ -1,3 +1,4 @@
+import type { PagePlan } from "./decision-plan.js";
 /** Durable workspace UI state; no connector credentials or cross-tenant index. */
 import fs from "node:fs";
 import path from "node:path";
@@ -38,6 +39,7 @@ export interface DecisionState {
   version: number; reviews: Review[]; audits: any[]; evidence: IntentEvidence[]; pins: IntentPin[];
   auditLog: Array<{ at: string; actor: string; action: string; target: string }>;
   overviews?: Array<{ url: string; at: string; score: number | null }>;
+  pagePlans?: PagePlan[];
   editorialBriefs?: EditorialBrief[];
   editorialInterventions?: EditorialIntervention[];
 }

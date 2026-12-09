@@ -220,8 +220,9 @@ describe("isolation stricte entre tenants", () => {
     expect((await (await call("/c/reports", acmeUser)).json()).reports).toEqual([]);
     const g = (await (await call("/c/reports", superAdmin, undefined, { "X-Tenant": "globex" })).json()).reports;
     expect(g).toHaveLength(1);
-    expect((await call(`/c/reports/${g[0].file}`, acmeUser)).status).toBe(404);
-    expect((await call(`/c/reports/..%2F..%2Ftenants.json`, acmeUser)).status).toBe(404);
+    const verifiedAcme = { ...acmeUser, email: "reader@acme.fr", email_verified: true };
+    expect((await call(`/c/reports/${g[0].file}`, verifiedAcme)).status).toBe(404);
+    expect((await call(`/c/reports/..%2F..%2Ftenants.json`, verifiedAcme)).status).toBe(404);
   });
   it("/me expose le tenant, le rôle et la console de compte", async () => {
     const me = await (await call("/c/me", acmeUser)).json();

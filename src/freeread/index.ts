@@ -43,6 +43,7 @@ export interface FreeReadOptions {
   /** Injected for tests; defaults to the real fetcher. */
   fetcher?: Fetcher;
   timeoutMs?: number;
+  includeAiDiscovery?: boolean;
   /** Real traffic rows, when the caller has a connected property. */
   traffic?: { ga4?: TrafficSample | null; gsc?: TrafficSample | null; connected: boolean };
 }
@@ -52,6 +53,8 @@ export interface FreeReadResult {
   finalUrl: string;
   httpStatus: number;
   durationMs: number;
+  /** Absent in historical v1.0 snapshots. */
+  legacyRubricVersion?: "v1.1";
   /** Deprecated legacy GEO v1 metric; never use as a GEO v2 score. */
   score: number;
   band: string;
@@ -68,7 +71,7 @@ export interface FreeReadResult {
   socialProfiles: FreeReadSocialProfile[];
   /** Observed page facts for a clearly hypothetical customer journey. */
   journeyContext: JourneyContext;
-  pageSignals: { title: string; description: string; htmlLang: string; h1: string[]; h2: string[]; h3: string[]; headingCounts: { h2: number; h3: number } };
+  pageSignals: { title: string; description: string; htmlLang: string; h1: string[]; h2: string[]; h3: string[]; headingCounts?: { h2: number; h3: number }; h2Count?: number; h3Count?: number };
   evidence: FreeReadEvidence;
   tables: DataTable[];
   /** Sitemap architecture and freshness data for the free visual map. */
@@ -151,6 +154,11 @@ async function tryFetch(
 }
 
 export async function runFreeRead(options: FreeReadOptions): Promise<FreeReadResult> {
+  return (await runFreeReadWithAudit(options)).read;
+}
+
+/** Console enrichments may reuse the very same fetched audit without a second crawl. */
+export async function runFreeReadWithAudit(options: FreeReadOptions) {
   const fetcher = options.fetcher ?? fetchText;
   const timeoutMs = options.timeoutMs ?? 12_000;
   const started = Date.now();
@@ -176,6 +184,7 @@ export async function runFreeRead(options: FreeReadOptions): Promise<FreeReadRes
   const audit = await runGeoAudit({
     url: options.url,
     fetcher: withSeeds(seeds, fetcher),
+    includeAiDiscovery: options.includeAiDiscovery,
     timeoutMs,
   });
 
@@ -233,6 +242,7 @@ export async function runFreeRead(options: FreeReadOptions): Promise<FreeReadRes
     finalUrl,
     httpStatus: page.status,
     durationMs: Date.now() - started,
+    legacyRubricVersion: "v1.1" as const,
     score: audit.score,
     band: audit.band,
     projectedScore: audit.projectedScore,
@@ -262,10 +272,12 @@ export async function runFreeRead(options: FreeReadOptions): Promise<FreeReadRes
       description: (doc.metaByName("description")?.attrs.content ?? "").replace(/\s+/g, " ").trim().slice(0, 180),
       htmlLang: (doc.htmlLang() ?? "").slice(0, 20),
       h1: doc.all("h1").slice(0, 4).map((node) => doc.textOf(node).replace(/\s+/g, " ").trim().slice(0, 130)),
+      h2Count: page.status === 200 || page.status === 203 ? doc.all("h2").length : undefined,
+      h3Count: page.status === 200 || page.status === 203 ? doc.all("h3").length : undefined,
       h2: doc.all("h2").slice(0, 8).map((node) => doc.textOf(node).replace(/\s+/g, " ").trim().slice(0, 130)),
       h3: doc.all("h3").slice(0, 8).map((node) => doc.textOf(node).replace(/\s+/g, " ").trim().slice(0, 130)),
       // Full observed counts (the h2/h3 lists above are bounded for display).
-      headingCounts: { h2: doc.all("h2").length, h3: doc.all("h3").length },
+      headingCounts: page.status === 200 || page.status === 203 ? { h2: doc.all("h2").length, h3: doc.all("h3").length } : undefined,
     },
     tables,
     sitemapMap: buildSitemapMap(sitemap?.body ?? null, sitemap?.url ?? null, host),
@@ -280,5 +292,5 @@ export async function runFreeRead(options: FreeReadOptions): Promise<FreeReadRes
   };
   const report360 = buildFreeReport360(result);
   // Do not ship numeric point ledgers in anonymous JSON or saved email reports.
-  return { ...result, geoV2: report360.geoV2!, report360 };
+  return { audit, read: { ...result, geoV2: report360.geoV2!, report360 } };
 }

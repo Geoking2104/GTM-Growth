@@ -9,13 +9,19 @@ export async function resolveWorkspace(loadMe, selected, remember) {
   return me;
 }
 
+/** Only the reports view can include a PDF basename as a third path segment. */
+export function reportFileFromHash(hash) {
+  const match = typeof hash === "string" && /^#overview\/reports\/([A-Za-z0-9_-][A-Za-z0-9_.-]{0,250}\.pdf)$/.exec(hash);
+  return match && !match[1].includes("..") ? match[1] : null;
+}
+
 /** Preserve a Slack/console deep link across the OIDC round trip. The server
  * still authorizes the requested tenant before it becomes the active selection. */
 export function workspaceHandoff(location, storage, now = Date.now()) {
   const key = "gtm-console-handoff", params = new URLSearchParams(location.search);
   const tenant = params.get("tenant");
   const validTenant = value => typeof value === "string" && /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(value);
-  const validHash = value => typeof value === "string" && /^#[a-z0-9_]+(?:\/[a-z0-9-]+)?$/.test(value);
+  const validHash = value => typeof value === "string" && (/^#[a-z0-9_]+(?:\/[a-z0-9-]+)?$/.test(value) || Boolean(reportFileFromHash(value)));
   if (validTenant(tenant)) {
     const value = { tenant, hash: validHash(location.hash) ? location.hash : "#overview", expires: now + 600000 };
     storage.setItem(key, JSON.stringify(value)); return value;

@@ -63,6 +63,13 @@ it("preserves the requested tenant and section through SSO without accepting sta
   const memory = new Map(); const storage = { getItem: k => memory.get(k), setItem: (k, v) => memory.set(k, v), removeItem: k => memory.delete(k) };
   expect(workspaceHandoff({ search: "?tenant=acme&lang=en", hash: "#ops/alerts" }, storage, 1000)).toMatchObject({ tenant: "acme", hash: "#ops/alerts" });
   expect(workspaceHandoff({ search: "?code=callback", hash: "" }, storage, 2000)).toMatchObject({ tenant: "acme", hash: "#ops/alerts" });
+  const file = "gtm-growth-example.org-2026-12-04-987a.pdf";
+  const hash = `#overview/reports/${file}`;
+  expect(workspaceHandoff({ search: "?tenant=acme", hash }, storage, 3000)).toMatchObject({ tenant: "acme", hash });
+  expect(workspaceHandoff({ search: "?code=callback", hash: "" }, storage, 4000)).toMatchObject({ tenant: "acme", hash });
+  for (const invalid of ["../acme.pdf", "one%2ftwo.pdf", "report.pdf/other", "report.md", "a..pdf"]) {
+    expect(workspaceHandoff({ search: "?tenant=acme", hash: `#overview/reports/${invalid}` }, storage, 5000).hash).toBe("#overview");
+  }
   const remember = vi.fn(); const load = vi.fn(async () => { throw new Error("Denied"); });
   await expect(resolveWorkspace(load, "acme", remember)).rejects.toThrow("Denied"); expect(remember).not.toHaveBeenCalled(); expect(load).toHaveBeenCalledTimes(1);
   expect(workspaceHandoff({ search: "", hash: "" }, storage, 700000)).toBe(null);
