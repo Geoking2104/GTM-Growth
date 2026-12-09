@@ -128,6 +128,16 @@ export function mountReportAccessApi(app: Express, deps: ReportAccessDependencie
     } catch (error) { return apiError(res, error); }
   });
 
+  app.post("/api/report-access/resend", async (req, res) => {
+    if (!available || !service || !sender) return res.status(503).json({ error: "mail_not_configured" });
+    if (!sameOrigin(req, res)) return;
+    if (JSON.stringify(req.body || {}).length > MAX_JSON_LENGTH) return res.status(413).json({ error: "payload_too_large" });
+    try {
+      const result = await service.resend(req.body || {}, sender);
+      return res.json({ ok: true, id: result.id, expiresIn: result.expiresIn });
+    } catch (error) { return apiError(res, error); }
+  });
+
   const authorised = (req: Request, res: Response, includeEvidence = false) => {
     if (!available || !service) { res.status(503).json({ error: "mail_not_configured" }); return null; }
     try { return service.authorisedReport(req.query.id, cookieToken(req), includeEvidence); }

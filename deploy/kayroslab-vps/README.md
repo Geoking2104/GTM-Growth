@@ -144,6 +144,15 @@ La clé n'est jamais générée par le dépôt ni par le déploiement. Le géné
 3. Console → IndexNow → « Vérifier » (ou outil MCP `indexnow_verify`), puis soumettre les URL modifiées.
 4. Bing Webmaster Tools : vérifier le site (balise `msvalidate.01` ou DNS) pour le quota et les rapports.
 
+
+## Clé Google PageSpeed / CrUX (`GOOGLE_API_KEY`)
+
+La clé n'est jamais écrite dans le dépôt. Pour la poser sur le VPS :
+
+1. Créer une clé API dans le projet `gtm-growth-513720`, limitée aux API PageSpeed Insights et Chrome UX Report.
+2. La coller comme secret `GOOGLE_API_KEY` de l'environnement GitHub `production` (Settings → Environments → production). Elle ne transite pas par le chat.
+3. Lancer le workflow `Deploy GTM Growth to KayrosLab VPS` sur `main` avec `confirmation=DEPLOY` et `sync_google_api_key=true`. Le secret est envoyé uniquement sur l'entrée standard SSH ; le script `sync-google-api-key.sh` met à jour `.env.local` (écriture atomique, mode 600), recrée le service `gtm-growth` et n'affiche que `GOOGLE_API_KEY updated`. Si le secret est vide, le run s'arrête avant toute connexion et `.env.local` n'est pas modifié.
+
 ## Keycloak (SSO de la console)
 
 Services ajoutés au compose : `keycloak` (Keycloak 26, `start --import-realm`, mode
@@ -207,3 +216,7 @@ Sauvegarder la base avec l'API de sauvegarde SQLite ou arrêter tous les process
 Le premier accès importe transactionnellement `tenants.json` dans `tenants.json.sqlite3` et conserve le JSON. Arrêter tous les anciens processus avant la migration : les modifications ultérieures au JSON ne sont pas synchronisées. L'application et les scripts de provisionnement doivent utiliser la nouvelle version et le même volume local. Ne pas modifier manuellement le JSON après migration.
 
 Sauvegarder la base par l'API SQLite, ou arrêter tous les processus avant de copier la base avec son éventuel journal. Inclure aussi le JSON historique dans les règles de sauvegarde et d'effacement. Un retour à l'ancien code nécessite un export préalable des données SQLite ; le fichier JSON d'origine n'est plus mis à jour. Les modifications simultanées d'un même client sont refusées avec HTTP 409 et doivent être réessayées après actualisation. SQLite est limité à un même hôte et un disque local.
+
+## Prebuilt release path (VPS package download recovery)
+
+When dependency installation on the shared VPS times out, use **Deploy prebuilt GTM Growth release to OVH** on main with confirmation `DEPLOY`. It validates source on a GitHub runner, builds one image tagged with the exact commit, then requires the existing production environment approval. The production job checks the pinned SSH host key, clean checkout, matching main revision, CPU architecture and Docker storage before transferring the image. Both application and audit worker use the loaded image with `--no-build --pull never`; no global Docker prune, reboot, new registry, secret changes or changes to other applications are performed. Existing named volumes are preserved. The original build-on-VPS procedure remains available. A stale release, insufficient capacity or a failed readiness/public-page check stops the workflow; investigate the receipt instead of blindly retrying. The initial workflow merge triggers a single gated release; subsequent runs can be dispatched manually.

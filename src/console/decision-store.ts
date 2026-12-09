@@ -30,6 +30,12 @@ export interface EditorialIntervention {
   reviewId: string; pinId: string; revision: number; effectiveAt: string; verifiedAt: string; postId: number;
 }
 export interface DecisionState {
+  agencyShares?: import("../report/agency-shares.js").AgencyShare[];
+  studioTemplates?: import("../report/studio.js").StudioTemplate[];
+  studioReports?: import("../report/studio.js").StudioReport[];
+  siteAuditJobs?: import("./site-audit-pro.js").SiteAuditJob[];
+  freeRankHistory?: import("./free-rank-history.js").RankHistorySnapshot[];
+  growthMemory?: { revision: number; memory: import("./free-seo.js").GrowthMemory; updatedAt: string };
   version: number; reviews: Review[]; audits: any[]; evidence: IntentEvidence[]; pins: IntentPin[];
   auditLog: Array<{ at: string; actor: string; action: string; target: string }>;
   overviews?: Array<{ url: string; at: string; score: number | null }>;

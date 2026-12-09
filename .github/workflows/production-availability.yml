@@ -1,0 +1,55 @@
+name: Production availability probes
+on:
+  pull_request:
+    paths:
+      - 'scripts/probe-production*.mjs'
+      - '.github/workflows/production-availability.yml'
+  push:
+    branches: [main, fix/p0-continuous-availability]
+    paths:
+      - 'scripts/probe-production*.mjs'
+      - '.github/workflows/production-availability.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '17,47 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: production-availability-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  probe-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test scripts/probe-production.test.mjs
+  public-availability:
+    if: github.event_name != 'pull_request'
+    needs: probe-contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Probe public endpoints without authentication or mutation
+        run: |
+          set -euo pipefail
+          node scripts/probe-production.mjs | tee production-availability.json
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: production-availability
+          path: production-availability.json
+          if-no-files-found: warn
+          retention-days: 7

@@ -187,7 +187,35 @@ export function renderOpsActions({ api, me }) {
       renderOperations(operations.operations ?? []);
     } catch (error) { operationsBox.replaceChildren(el("h4", "", L("Opérations du client", "Tenant operations")), el("p", "c-note", error.message)); }
   };
-  content.append(catalogBox, proposeBox, operationsBox, auditBox);
+  /* U03.01 — Unified action registry: same action ID across screens and exports. */
+  const unifiedBox = el("div");
+  unifiedBox.append(el("h4", "", L("Registre unifié des actions", "Unified action registry")), el("p", "c-note", L("Chargement…", "Loading…")));
+  const loadUnified = async () => {
+    try {
+      const result = await api("/actions/unified", {});
+      const actions = result.actions ?? [];
+      unifiedBox.replaceChildren(
+        el("h4", "", L("Registre unifié des actions", "Unified action registry")),
+        el("p", "c-note", L("Constats d'audit, propositions du coach, actions de campagne, correctifs prévisualisés et opérations pré-approuvées partagent un modèle d'action unique et versionné : le même identifiant sur chaque écran et dans chaque export, avec les origines et le responsable conservés. Lecture seule : rien n'est proposé, approuvé ni exécuté ici.", "Audit findings, coach proposals, campaign actions, previewed fixes and pre-approved operations share one versioned action model: the same ID on every screen and in every export, with origins and owner retained. Read-only: nothing is proposed, approved or executed here.")),
+        actions.length ? (() => {
+          const table = el("table", "c-table");
+          const head = el("tr");
+          for (const h of [L("Identifiant", "ID"), L("Origines", "Origins"), L("Action", "Action"), L("État", "State"), L("Responsable", "Owner")]) head.append(el("th", "", h));
+          table.append(head);
+          for (const a of actions) {
+            const tr = el("tr");
+            const origins = [...new Set((a.sources ?? []).map((s) => s.origin))].join(", ");
+            tr.append(el("td", "", dash(a.id)), el("td", "", origins), el("td", "", dash(a.title)), el("td", "", dash(a.status)), el("td", "", dash(a.owner)));
+            table.append(tr);
+          }
+          return table;
+        })() : el("p", "c-note", L("Aucune action mappée pour le moment : le registre se remplit avec les propositions, scénarios, prévisualisations et opérations de cet espace.", "No mapped action yet: the registry fills with this workspace's proposals, scenarios, previews and operations.")),
+      );
+    } catch (error) { unifiedBox.replaceChildren(el("h4", "", L("Registre unifié des actions", "Unified action registry")), el("p", "c-note", error.message)); }
+  };
+
+  content.append(catalogBox, proposeBox, operationsBox, unifiedBox, auditBox);
   void load();
+  void loadUnified();
   return box;
 }

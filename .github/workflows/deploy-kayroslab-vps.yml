@@ -12,8 +12,23 @@ on:
         description: 'Type DEPLOY to confirm the production VPS release'
         required: true
         type: string
+      enable_report_access:
+        description: 'Enable report access using the existing GTM Growth SMTP configuration on the VPS'
+        required: false
+        default: false
+        type: boolean
       sync_login_titles:
         description: 'Synchronize the FR/EN login title overrides in the GTM Growth realm'
+        required: false
+        default: false
+        type: boolean
+      sync_registration_allowed:
+        description: 'Enable user self-registration (registrationAllowed=true) on the existing GTM Growth realm only'
+        required: false
+        default: false
+        type: boolean
+      registration_only:
+        description: 'Maintenance only: enable self-registration on the gtm-growth realm (sync-registration-allowed.sh) without rebuilding or redeploying containers'
         required: false
         default: false
         type: boolean
@@ -29,6 +44,11 @@ on:
         type: boolean
       reload_nginx:
         description: 'Backup, patch, test and reload gtm.kayroslab.com nginx for MCP resource metadata'
+        required: false
+        default: false
+        type: boolean
+      sync_google_api_key:
+        description: 'Write the GOOGLE_API_KEY production secret into the VPS .env.local and recreate gtm-growth (the value is never printed)'
         required: false
         default: false
         type: boolean
@@ -54,12 +74,31 @@ jobs:
         env:
           VPS_DEPLOY_USER: ${{ secrets.VPS_SSH_USER }}
           VPS_DEPLOY_KEY: ${{ secrets.VPS_SSH_KEY }}
+          ENABLE_REPORT_ACCESS: ${{ inputs.enable_report_access }}
           SYNC_LOGIN_TITLES: ${{ inputs.sync_login_titles }}
+          SYNC_REGISTRATION_ALLOWED: ${{ inputs.sync_registration_allowed }}
+          REGISTRATION_ONLY: ${{ inputs.registration_only }}
           PAP_READINESS_ONLY: ${{ inputs.pap_readiness_only }}
           APPLY_MCP_OAUTH: ${{ inputs.apply_mcp_oauth }}
           RELOAD_NGINX: ${{ inputs.reload_nginx }}
+          SYNC_GOOGLE_API_KEY: ${{ inputs.sync_google_api_key }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
         run: |
           set -euo pipefail
+          if [[ "$ENABLE_REPORT_ACCESS" == true && "$SYNC_LOGIN_TITLES $PAP_READINESS_ONLY $APPLY_MCP_OAUTH $RELOAD_NGINX $SYNC_GOOGLE_API_KEY" != "false false false false false" ]]; then
+            echo "Run report activation separately from other operations." >&2
+            exit 1
+          fi
+          if [[ "$REGISTRATION_ONLY" == true && "$SYNC_LOGIN_TITLES $PAP_READINESS_ONLY $APPLY_MCP_OAUTH $RELOAD_NGINX $ENABLE_REPORT_ACCESS $SYNC_GOOGLE_API_KEY" != "false false false false false false" ]]; then
+            echo "Run registration-only maintenance separately from other operations." >&2
+            exit 1
+          fi
+          if [ "${SYNC_GOOGLE_API_KEY}" = true ]; then
+            if [ -z "${GOOGLE_API_KEY:-}" ]; then
+              echo "GOOGLE_API_KEY is empty or missing in the production environment secrets; refusing to deploy, leaving .env.local unchanged." >&2
+              exit 1
+            fi
+          fi
           ssh_dir="$(mktemp -d)"
           trap 'rm -rf "$ssh_dir"' EXIT
           chmod 700 "$ssh_dir"
@@ -79,7 +118,7 @@ jobs:
             -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
             -o UserKnownHostsFile="$ssh_dir/known_hosts" -o GlobalKnownHostsFile=/dev/null \
             -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
-            "$VPS_DEPLOY_USER@51.210.9.71" "bash -se -- ${SYNC_LOGIN_TITLES:-false} ${PAP_READINESS_ONLY:-false} ${APPLY_MCP_OAUTH:-false} ${RELOAD_NGINX:-false}" <<'REMOTE'
+            "$VPS_DEPLOY_USER@51.210.9.71" "bash -se -- ${SYNC_LOGIN_TITLES:-false} ${PAP_READINESS_ONLY:-false} ${APPLY_MCP_OAUTH:-false} ${RELOAD_NGINX:-false} ${ENABLE_REPORT_ACCESS:-false} ${SYNC_REGISTRATION_ALLOWED:-false} ${REGISTRATION_ONLY:-false}" <<'REMOTE'
             set -euo pipefail
             git config --global --add safe.directory /opt/gtm-growth
             cd /opt/gtm-growth
@@ -89,8 +128,17 @@ jobs:
             fi
             git fetch origin main
             git merge --ff-only origin/main
+            if [ "${5:-false}" = true ]; then
+              bash deploy/kayroslab-vps/enable-report-access.sh
+              exit
+            fi
             if [ "${2:-false}" = true ]; then
               bash deploy/kayroslab-vps/pap-readiness.sh
+              exit
+            fi
+            if [ "${7:-false}" = true ]; then
+              # Maintenance only: no MCP OAuth helper, no image build, no container change.
+              bash deploy/kayroslab-vps/sync-registration-allowed.sh
               exit
             fi
             if [ -x deploy/kayroslab-vps/release-mcp-oauth.sh ]; then
@@ -103,4 +151,19 @@ jobs:
             if [ "${1:-false}" = true ]; then
               bash deploy/kayroslab-vps/sync-login-titles.sh
             fi
+            if [ "${6:-false}" = true ]; then
+              bash deploy/kayroslab-vps/sync-registration-allowed.sh
+            fi
           REMOTE
+
+          if [ "${SYNC_GOOGLE_API_KEY}" = true ]; then
+            # The key travels only on SSH stdin. Python reads it from the
+            # environment so it never appears in the process argument list.
+            python3 -c 'import os,sys; sys.stdout.buffer.write(os.environ["GOOGLE_API_KEY"].encode())' \
+              | timeout 30m ssh -T -p 22 -i "$ssh_dir/deploy_key" \
+                -o BatchMode=yes -o IdentitiesOnly=yes \
+                -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
+                -o UserKnownHostsFile="$ssh_dir/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+                -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+                "$VPS_DEPLOY_USER@51.210.9.71" "bash /opt/gtm-growth/deploy/kayroslab-vps/sync-google-api-key.sh"
+          fi

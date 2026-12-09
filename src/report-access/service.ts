@@ -36,7 +36,7 @@ export interface PrivateVisibilityEvidence { source: string; observedAt: string;
 interface RecordRow {
   id: string; email_digest: string; ip_digest: string; code_digest: string;
   payload: string; language: ReportLanguage; brand: string | null; created_at: number;
-  expires_at: number; attempts: number; consumed_at: number | null;
+  expires_at: number; attempts: number; consumed_at: number | null; resends: number;
 }
 
 const CODE_TTL_MS = 15 * 60_000;
@@ -45,6 +45,8 @@ const RETENTION_MS = 7 * 24 * 60 * 60_000;
 const MAX_ATTEMPTS = 5;
 const MAX_EMAIL_DAY = 4;
 const MAX_IP_HOUR = 8;
+/** Bounded re-issuing per invitation so the resend link cannot mail-bomb. */
+const MAX_RESENDS = 3;
 const MAX_REPORT_BYTES = 500_000;
 /** Follow-up rows outlive invitations (J+28 needs 28 days; invitations go after 7). */
 const FOLLOWUP_RETENTION_MS = 90 * 24 * 60 * 60_000;
@@ -129,6 +131,8 @@ export class ReportAccessService {
     // White-label branding column (additive migration for existing installs).
     const columns = this.db.prepare("PRAGMA table_info(invitations)").all() as { name: string }[];
     if (!columns.some(column => column.name === "brand")) this.db.exec("ALTER TABLE invitations ADD COLUMN brand TEXT");
+    // Bounded resend counter (additive migration for existing installs).
+    if (!columns.some(column => column.name === "resends")) this.db.exec("ALTER TABLE invitations ADD COLUMN resends INTEGER NOT NULL DEFAULT 0");
     this.secret = options.secret;
     this.now = options.now ?? Date.now;
   }
@@ -366,6 +370,36 @@ export class ReportAccessService {
     });
     consume.immediate();
     return { token, expiresIn: SESSION_TTL_MS / 1000 };
+  }
+
+  /** Bounded re-issue of a fresh code for the SAME saved snapshot. The
+   * recipient must match the invitation, the page is never re-read, and a
+   * failed SMTP send restores the previous code (acceptance U01.02). */
+  async resend(input: { id: unknown; email: unknown }, send: MailSender): Promise<{ id: string; expiresIn: number }> {
+    const now = this.now();
+    const email = normaliseReportEmail(input.email);
+    const id = typeof input.id === "string" && /^[0-9a-f-]{36}$/.test(input.id) ? input.id : "";
+    if (!email || !id) throw new ReportAccessError(401, "invalid_or_expired_code");
+    const digest = this.digest(`email:${email}`);
+    const row = this.db.prepare("SELECT * FROM invitations WHERE id = ?").get(id) as RecordRow | undefined;
+    if (!row || row.email_digest !== digest || row.consumed_at !== null || row.created_at <= now - RETENTION_MS) throw new ReportAccessError(404, "invitation_not_found");
+    if (row.resends >= MAX_RESENDS) throw new ReportAccessError(429, "too_many_resends");
+    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+    const expiresAt = now + CODE_TTL_MS;
+    const url = (JSON.parse(row.payload) as FreeReport360).sourceUrl;
+    const previous = { codeDigest: row.code_digest, expiresAt: row.expires_at, attempts: row.attempts };
+    const claimed = this.db.prepare("UPDATE invitations SET code_digest = ?, expires_at = ?, attempts = 0, resends = resends + 1 WHERE id = ? AND consumed_at IS NULL AND resends < ?")
+      .run(this.digest(`code:${id}:${digest}:${code}`), expiresAt, id, MAX_RESENDS);
+    if (claimed.changes !== 1) throw new ReportAccessError(429, "too_many_resends");
+    try {
+      await send({ id, code, email, language: row.language, url, expiresAt });
+    } catch {
+      // Keep the previous code usable until its own expiry; never auto-retry.
+      this.db.prepare("UPDATE invitations SET code_digest = ?, expires_at = ?, attempts = ? WHERE id = ?")
+        .run(previous.codeDigest, previous.expiresAt, previous.attempts, id);
+      throw new ReportAccessError(503, "mail_unavailable");
+    }
+    return { id, expiresIn: CODE_TTL_MS / 1000 };
   }
 
   shareVisibilityEvidence(input: { id: string; email: string; tenantId: string; pinId: string; page: string; evidence: PrivateVisibilityEvidence }): void {

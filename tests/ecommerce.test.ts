@@ -20,7 +20,7 @@ afterEach(() => { closeEcommerceStores(); vi.unstubAllEnvs(); });
 
 const secret = randomBytes(32);
 const order = (overrides: Partial<Order> = {}): Order => ({
-  id: "shopify-test:1001", storeId: "shopify-test", number: "1001", createdAt: "2026-11-01T10:00:00Z", currency: "EUR",
+  id: "shopify-test:1001", storeId: "shopify-test", number: "1001", createdAt: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(), currency: "EUR",
   total: 120, subtotal: 100, discount: 5, shipping: 10, tax: 5, status: "paid",
   lines: [{ productId: "shopify:Product/1", sku: "SKU-1", title: "Produit A", quantity: 2, unitPrice: 50, total: 100 }],
   customerRef: null, attribution: { channel: "unknown", engine: null, referrer: null, landingPage: null, utm: {}, method: "none", confidence: "low", firstTouch: true, windowDays: 30 },

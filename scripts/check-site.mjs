@@ -37,6 +37,12 @@ for (const [i, document] of documents.entries()) {
     assert.ok(file.startsWith(root + path.sep) || file === root, `Path outside site: ${value}`);
     assert.ok(fs.existsSync(file), `${locale}: missing asset ${value}`);
   }
+  const intelligence = document.querySelector('#growth-intelligence');
+  assert.ok(intelligence, 'Local-first capability section');
+  assert.equal(intelligence.querySelectorAll('.gi-card').length, 6);
+  assert.deepEqual([...intelligence.querySelectorAll('.gi-metrics strong')].map(n => n.textContent), ['42','34','7','108']);
+  assert.ok(intelligence.querySelector('a[href="/console/?lang='+locale+'#overview/reports"]'));
+  assert.ok(document.querySelector('a[href="#growth-intelligence"]'));
   const text = document.querySelector('#offres').textContent;
   assert.match(text, /39/); assert.match(text, /149/); assert.match(text, /Mollie/);
   assert.match(text, locale === 'fr' ? /HT\/TTC/ : /VAT/);
