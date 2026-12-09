@@ -23,6 +23,7 @@ import { renderCompetition } from "./competition.js";
 import { renderAiVisibility } from "./ai-visibility.js";
 import { renderAiTracker } from "./ai-tracker.js";
 import { renderAudienceOverview } from "./audience-overview.js";
+import { renderCockpit } from "./cockpit.js";
 import { renderOverview, renderPlan, renderIndexNow } from "./overview.js";
 import { renderOnboarding } from "./onboarding.js";
 import { renderAccessManagement } from "./access-management.js";
@@ -281,7 +282,7 @@ const SECTIONS = {
         if (ov?.loadError) technical.append(renderDataGuide('geo', { error: ov.loadError, retry: rerender }));
         else if (ov) technical.append(...renderOverview(ov));
         const feed = createOperationsFeed({ api, language: LANG, getScope: coachScope });
-        return [renderJourneyBoard({ overview: ov?.loadError ? null : ov, status, search, ga4, bing, language: LANG }), renderDecisionPriorities(ov?.loadError ? null : ov), feed, renderAudienceOverview({ search, ga4, bing, status, state, rerender, ai, progressive: true }), ...(ov ? [technical] : []), setup, loaded];
+        return [renderCockpit({ overview: ov?.loadError ? null : ov, status, search, ga4, bing, ai, state, api }), renderJourneyBoard({ overview: ov?.loadError ? null : ov, status, search, ga4, bing, language: LANG }), renderDecisionPriorities(ov?.loadError ? null : ov), feed, renderAudienceOverview({ search, ga4, bing, status, state, rerender, ai, progressive: true }), ...(ov ? [technical] : []), setup, loaded];
       } },
       { id: "plan", label: t("t_plan"), async: async () => renderPlan(await overview()) }]) },
     { id: "local_seo", icon: "local_seo", build: () => custom("local_seo", [{ id: "website", label: LANG === "fr" ? "SEO du site" : "Website SEO", needsDomain: false, async: async () => renderGlobalSeo({ state, api, scope }) }, { id: "network", label: "Google Business Profile", needsDomain: false, async: async () => renderLocalSeo({ api, me: state.me }) }, { id: "planning", label: LANG === "fr" ? "Préparer mon établissement" : "Plan my business", needsDomain: false, async: async () => renderLocalSeoWorkspace({ state }) }]) },
