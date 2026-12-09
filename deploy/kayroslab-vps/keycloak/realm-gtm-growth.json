@@ -3,7 +3,7 @@
   "displayName": "GTM Growth",
   "enabled": true,
   "sslRequired": "external",
-  "registrationAllowed": false,
+  "registrationAllowed": true,
   "loginWithEmailAllowed": true,
   "resetPasswordAllowed": true,
   "rememberMe": false,

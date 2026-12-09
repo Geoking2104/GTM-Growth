@@ -105,9 +105,11 @@ function renderInitialResult(url, report) {
   const nextPanelBody = element("p", "gg-note", L("Ouvrez votre rapport 360° complet : les questions de vos clients, les chantiers priorisés et les correctifs à appliquer. Votre lecture est conservée, le rapport reprend la mesure sans réanalyser votre site.", "Open your full 360° report: your customers’ questions, prioritized workstreams and the fixes to apply. Your read is kept, the report reuses it without re-analyzing your site."));
   const nextPanelCta = element("a", "btn read-next-cta", L("Ouvrir mon rapport 360° complet", "Open my full 360° report"));
   nextPanelCta.href = `/console/?lang=${language}#c-public-read`;
+  const nextPanelSignup = element("a", "read-next-secondary", L("Créer mon espace et garder ce rapport →", "Create my workspace and keep this report →"));
+  nextPanelSignup.href = `/console/?lang=${language}&signup=1#c-login-form`;
   const nextPanelContact = element("a", "read-next-secondary", L("Discuter avec un expert →", "Talk to an expert →"));
   nextPanelContact.href = "#contact";
-  nextPanel.append(nextPanelTitle, nextPanelBody, nextPanelCta, nextPanelContact);
+  nextPanel.append(nextPanelTitle, nextPanelBody, nextPanelCta, nextPanelSignup, nextPanelContact);
   result.replaceChildren(head, metrics, charts, geo, actions, next, panel("address", heading, addressNote, renderChecks(report)), apiHeading, note, tables, inventory, nextPanel);
   result.hidden = false;
   result.scrollIntoView({ behavior: "instant", block: "start" });
