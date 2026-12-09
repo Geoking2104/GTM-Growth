@@ -44,6 +44,7 @@ import { mountPublicRead } from "./public-read.js";
 import { renderAction } from "./action-view.js";
 import { renderDataGuide } from "./data-guidance.js";
 import { resolveWorkspace, workspaceHandoff, featureHandoff } from "./workspace-context.js";
+import { captureBillingReturn, rememberBillingCheckout, clearBillingReturn } from "./billing-context.js";
 import { renderGlobalSeo } from "./global-seo.js";
 import { renderCustomerJourneyWorkspace } from "./customer-journey-workspace.js";
 import { renderCatalog } from "./catalog.js";
@@ -83,19 +84,29 @@ const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } 
 function billingView() {
   const tenant = selectedTenant();
   const me = state.me;
-  const request = async (route, body) => {
+  const request = async (route, body, { binary = false } = {}) => {
     const token = await accessToken();
     if (!token || selectedTenant() !== tenant) throw new Error(LANG === "fr" ? "Espace ou session modifié. Rechargez la page." : "Workspace or session changed. Reload this page.");
     const res = await fetch(`${API_BASE.replace(/\/console\/?$/, "/billing")}${route}`, {
       method: body === undefined ? "GET" : "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Tenant": tenant },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }), cache: "no-store",
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }), cache: "no-store", signal: AbortSignal.timeout(60000),
     });
-    const data = await res.json();
-    if (!res.ok) { const error = new Error(data.error || `HTTP ${res.status}`); error.status = res.status; throw error; }
+    if (!res.ok) { const data = await res.json().catch(() => ({})); const error = new Error(data.error || `HTTP ${res.status}`); error.status = res.status; throw error; }
+    const data = binary ? await res.blob() : await res.json();
     if (selectedTenant() !== tenant) throw new Error("Workspace changed. Reload this page.");
     return data;
   };
-  return renderBilling({ me, request, fr: LANG === "fr" });
+  return renderBilling({ me, request, fr: LANG === "fr",
+    returnAttemptId: state.billingReturn?.tenant === tenant ? state.billingReturn.attemptId : null,
+    onReturnHandled: () => { state.billingReturn = null; clearBillingReturn(sessionStorage); },
+    onCheckoutPrepared: attemptId => rememberBillingCheckout(sessionStorage, attemptId, tenant),
+    downloadReceipt: async id => {
+      if (typeof id !== "string" || !/^[a-f0-9-]{36}$/i.test(id)) throw new Error("Invalid receipt reference");
+      const blob = await request(`/receipts/${encodeURIComponent(id)}`, undefined, { binary: true });
+      const url = URL.createObjectURL(blob), link = document.createElement("a"); link.href = url; link.download = `gtm-growth-confirmation-${id}.txt`;
+      document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+  });
 }
 
 /** Pin every studio request to the workspace that opened the editor. */
@@ -642,13 +653,14 @@ async function loginScreen() {
 function i18nStaticLogin() { document.querySelectorAll("#c-login [data-i18n]").forEach((n) => { n.textContent = t(n.getAttribute("data-i18n")); }); document.title = t("title"); }
 
 async function start() {
+  const billingReturn = captureBillingReturn(location, sessionStorage);
   const handoff = workspaceHandoff(location, sessionStorage);
   const destination = featureHandoff(location, sessionStorage);
   let tokens;
   try { tokens = await handleRedirect(); } catch (error) { console.error(error); $("#c-login-error").textContent = error.message; }
   if (!tokens) return loginScreen();
   $("#c-app").hidden = false; i18nStatic();
-  $("#c-logout").onclick = () => { mountedEditor?.dispose?.(); consoleCoach?.dispose(); contextualHelp?.dispose(); setTenant(null); sessionStorage.removeItem("gtm-console-selected"); sessionStorage.removeItem("gtm-console-handoff"); logout(); };
+  $("#c-logout").onclick = () => { mountedEditor?.dispose?.(); consoleCoach?.dispose(); contextualHelp?.dispose(); setTenant(null); sessionStorage.removeItem("gtm-console-selected"); sessionStorage.removeItem("gtm-console-handoff"); clearBillingReturn(sessionStorage); logout(); };
   $("#c-account").href = accountConsoleUrl();
   $("#c-account svg").outerHTML = icon("account");
   const picker = $("#c-picker"); const sw = $("#c-switch");
@@ -660,8 +672,13 @@ async function start() {
       const value = await res.json();
       if (!res.ok) throw Object.assign(new Error(value.error || `Erreur ${res.status}`), { status: res.status });
       return value;
-    }, handoff?.tenant || selectedTenant(), id => sessionStorage.setItem("gtm-console-selected", id));
-    if (handoff) {
+    }, billingReturn?.tenant || handoff?.tenant || selectedTenant(), id => sessionStorage.setItem("gtm-console-selected", id));
+    if (billingReturn && me.tenant) {
+      if (billingReturn.tenant && me.tenant.id !== billingReturn.tenant) throw new Error(LANG === "fr" ? "L'espace du paiement n'est pas accessible avec ce compte." : "The payment workspace is not accessible with this account.");
+      state.billingReturn = { ...billingReturn, tenant: me.tenant.id };
+      sessionStorage.removeItem("gtm-console-handoff");
+      history.replaceState(null, "", `?lang=${LANG}#billing`);
+    } else if (handoff) {
       if (me.tenant?.id !== handoff.tenant) throw new Error(LANG === "fr" ? "L'espace demandé n'est pas accessible avec ce compte." : "The requested workspace is not accessible with this account.");
       sessionStorage.removeItem("gtm-console-handoff");
       history.replaceState(null, "", `?lang=${LANG}${handoff.hash}`);
@@ -683,7 +700,7 @@ async function start() {
     }
     select.onchange = () => {
       if (!select.value || select.value === selectedTenant()) return;
-      sessionStorage.removeItem("gtm-console-handoff"); sessionStorage.setItem("gtm-console-selected", select.value); location.reload();
+      sessionStorage.removeItem("gtm-console-handoff"); clearBillingReturn(sessionStorage); sessionStorage.setItem("gtm-console-selected", select.value); location.reload();
     };
     if (me.tenant) {
       // The picker was historically shared by all tenants on this browser.

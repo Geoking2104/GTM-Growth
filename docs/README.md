@@ -13,6 +13,7 @@ English is the reference language; existing French specifications remain availab
 | Marketing / growth / client lead | [Marketing](marketing/README.md) → [shared journey](journey/README.md) → [measurement](marketing/MEASUREMENT.md) → [capabilities](journey/CAPABILITIES.md) |
 | Developer / integrator | [Technical](technical/README.md) → [integration map](technical/INTEGRATION-MAP.md) → the domain contract below → [operations](technical/OPERATIONS.md) |
 | Operator | [Operations](technical/OPERATIONS.md) → [OVH runbook](../deploy/kayroslab-vps/README.md) → [CI/CD](CI_CD.md) → [release evidence](journey/CAPABILITIES.md#release-evidence) |
+| Cloud customer / billing administrator | [Subscription journey (EN/FR)](billing/CUSTOMER-GUIDE.md) → console Billing → published terms and privacy notice |
 | Maintainer / reviewer | [Repository audit](maintenance/REPOSITORY-AUDIT.md) → [contribution rules](../CONTRIBUTING.md) → [changelog](../CHANGELOG.md) |
 
 ## Visual reading guide
@@ -63,6 +64,7 @@ beside them provide exact mappings and limitations; the diagrams do not imply ne
 | Social worker and provider | [ZenML/Postiz operations](../deploy/social/README.md) |
 | Local durable jobs | [Node-RED operations](../deploy/node-red/README.md) |
 | Optional Slack agent | [Eve runbook](../integrations/eve-data-agent/README.md), [upstream notice](../integrations/eve-data-agent/NOTICE.md) |
+| Cloud subscriptions, payment recovery and acceptance | [Operator EN](billing/MOLLIE-SUBSCRIPTIONS-IMPLEMENTATION.md), [opérateur FR](billing/MOLLIE-SUBSCRIPTIONS-OPERATIONS-FR.md), [customer guide](billing/CUSTOMER-GUIDE.md) |
 | Cache | [Redis](CACHING.md) |
 | CLI and agent tool reference | [CLI](CLI.md), [tool catalog](../skills/gtm-growth/references/tools.md), [examples](../skills/gtm-growth/references/examples.md), [sGTM](../skills/gtm-growth/references/sgtm.md), [GEO](../skills/gtm-growth/references/geo.md) |
 | MCP client setup | [Claude](CLAUDE_SETUP.md), [Codex](CODEX_SETUP.md), [Grok](GROK_SETUP.md), [Grok Build](GROK_BUILD.md), [OAuth / Mistral](mcp/OAUTH.md), [canonical skill](../skills/gtm-growth/SKILL.md), [setup](../skills/gtm-growth/references/setup.md) |
@@ -77,6 +79,7 @@ capabilities and do not override source behavior or release evidence.
 | --- | --- |
 | [Original Social specification](product/SOCIAL-TOOLKIT-SOURCE-SPEC.md) | Preserved source input; use [reviewed adaptations](product/SOCIAL-TOOLKIT-SPEC-REVIEW.md) for implemented behavior |
 | [Original UX/UI roadmap](UX_UI_ROADMAP.md) | Dated planning snapshot; current website/console contracts supersede its delivery status |
+| [Original Mollie go-live specification](billing/MOLLIE-SUBSCRIPTIONS-GO-LIVE.md) | Preserved 9 November 2026 design; use the current billing runbooks for implemented behavior and acceptance |
 | [Free console value plan](product/FREE-CONSOLE-VALUE-PLAN.md) | Initial implementation and proposed conversion experiments |
 | [Early local SEO research](product/LOCAL-SEO-INTEGRATION.md) | Original planning tab and proposal; later global/local contract governs current integration |
 | [AI visibility requirements](CAHIER-CHARGES-VISIBILITE-IA.md) | Requirements, not a blanket implementation or provider-availability claim |

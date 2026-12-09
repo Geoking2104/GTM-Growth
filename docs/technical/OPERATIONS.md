@@ -21,6 +21,7 @@ not the current production topology.
 | Node-RED | Protected worker-token configuration and optional isolated runtime | Queued job execution with actual receipt; polling is not recurring collection scheduling |
 | Social | Postiz config/allowlist, worker token, ZenML volume/resources | Draft → independent review → explicit schedule → exact provider readback; ambiguity/recovery |
 | Slack | Separate Eve deployment, model credentials, HMAC and exact audience binding | Approved and rejected channel/user cases; sourced answer and tenant-preserving console link |
+| Cloud billing | Dedicated GTM Mollie profile and mode, approved prices/terms/limits, enrolled workspaces, durable ledger and reconciliation | Follow the [EN](../billing/MOLLIE-SUBSCRIPTIONS-IMPLEMENTATION.md) / [FR](../billing/MOLLIE-SUBSCRIPTIONS-OPERATIONS-FR.md) billing runbooks: local fixtures, actual Mollie Test lifecycle and Live acceptance are separate records |
 
 Detailed secret formats belong in each [integration runbook](../README.md#operations-and-integration-runbooks).
 Do not commit credentials. Preserve application databases and the keys required to
@@ -35,6 +36,7 @@ read encrypted/pseudonymous records together in a protected backup procedure.
 | Draft → approved action | Apply/Social/local publication tests | Actual adapter credentials and explicit authorised execution |
 | Store → contact timeline | Ecommerce, CRM, plugin-client/HTTP tests; CRM browser QA | Real source permissions, identity proof and collection authorisation |
 | Observations → report/team review | Analytics, data-agent, PDF and tenant tests | Source comparison, source coverage and audience review |
+| Offer → subscription → renewal/cancellation | Billing unit/API checks and FR/EN browser fixtures | Actual GTM Mollie Test profile, public webhook, server-confirmed payment, mandate, renewal, cancellation and accounting process; production remains a separate acceptance |
 
 Fixtures are labelled synthetic. A fixture pass validates behavior under controlled
 conditions; it is not evidence of a real store, live Slack installation or paid account.
