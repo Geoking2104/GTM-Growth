@@ -131,9 +131,13 @@ it("requires an explicit, never automatic approval with visible evidence", async
 it("aligns with the existing visual direction and stays framework-free", () => {
   const ds = read("site/console/design-system.js");
   // Reuses the console's existing classes instead of a second skin.
-  for (const cls of ["audience-card", "wizard-overlay", "wizard-panel", "decision-badge", "c-note", "c-error", "btn-ghost", "btn btn-small", "v-source"]) {
+  for (const cls of ["audience-card", "wizard-overlay", "wizard-panel", "decision-badge", "c-note", "c-error", "btn-ghost", "btn btn-small"]) {
     expect(ds).toContain(cls);
   }
+  // The v-source badge visual is reused from visuals.js through sourceBadge,
+  // never duplicated as a second skin.
+  expect(ds).toContain("sourceBadge(source)");
+  expect(read("site/console/visuals.js")).toContain('"v-source"');
   expect(ds).not.toMatch(/from\s+["'](?:vue|nuxt|react|svelte)/);
 });
 
