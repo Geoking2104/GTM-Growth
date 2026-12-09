@@ -1,0 +1,41 @@
+# Native AI tracker — local infrastructure (Docker Compose)
+# Chromium lives in the worker image, not as a separate service.
+services:
+  app:
+    build: ../..
+    env_file: .env
+    environment:
+      AI_TRACKER_DB_PATH: /data/ai-tracker.sqlite3
+    volumes:
+      - tracker_data:/data
+
+  ai-worker:
+    build:
+      context: ../..
+      dockerfile: deploy/geo-renderer/Dockerfile
+    user: "1001:1001"
+    env_file: .env
+    command: ["node", "dist/ai-tracker/scheduler.js"]
+    environment:
+      - AI_TRACKER_DB_PATH=/data/ai-tracker.sqlite3
+      - AI_TRACKER_TENANT_ID=${AI_TRACKER_TENANT_ID:?set the tenant id}
+      - OLLAMA_URL=http://ollama:11434
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-qwen2.5:14b}
+      - AI_TRACKER_SCRAPER_SESSION_DIR=/data/ai-tracker-sessions
+      - HOME=/tmp
+    volumes:
+      - tracker_data:/data
+    depends_on:
+      - app
+      - ollama
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+
+volumes:
+  ollama_data:
+  tracker_data:

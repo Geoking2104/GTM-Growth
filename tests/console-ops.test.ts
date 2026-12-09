@@ -6,13 +6,28 @@ import { addPrompt, listPrompts, removePrompt, addRankKeyword, listRankKeywords,
 import { runVisibilityCheck, engineStatuses, visibilityDelta } from "../src/console/visibility-runner.js";
 import { extractOrganicPositions, checkKeywordRank, runRankCheck, rankBoard, alertForRankDrop } from "../src/console/rank-tracking.js";
 import { buildBrief, buildDraftSkeleton, produceDraft, qualityGates, wpConfigFromEnv, publishToWordPress } from "../src/console/content-ops.js";
+import { contentRoutes } from "../src/console/ops-routes.js";
+import type { HandlerContext } from "../src/console/util.js";
 import { runDueJobs, stopScheduler, alertOnVisibilityLoss } from "../src/console/ops-scheduler.js";
 import { TenantStore, type Tenant } from "../src/tenants/store.js";
 
 const dir = () => mkdtempSync(path.join(tmpdir(), "ops-"));
-afterEach(() => { closeOpsStores(); stopScheduler(); vi.unstubAllEnvs(); });
+afterEach(() => { closeOpsStores(); stopScheduler(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe("ops store (T-2/T-4/T-11)", () => {
+  it("preserves declared journey provenance without claiming observed AI searches", () => {
+    process.env.OPS_STORE_PATH = dir();
+    const prompt = addPrompt("acme", "What do freelancers compare?", "solution-aware", {
+      sourceKind: "inferred", sourceRef: "gtm-journey-template:1.0.0",
+      locale: "en", targetUrl: "https://acme.fr/services",
+    });
+    expect(prompt.sourceKind).toBe("inferred");
+    expect(listPrompts("acme")[0]).toMatchObject({
+      group: "solution-aware", sourceKind: "inferred", locale: "en",
+      targetUrl: "https://acme.fr/services",
+    });
+  });
+
   it("manages the prompt pool with dedupe and bounds", () => {
     process.env.OPS_STORE_PATH = dir();
     addPrompt("acme", "quel est le meilleur outil GA4 ?");
@@ -65,11 +80,19 @@ describe("visibility runner (T-1)", () => {
     expect(datasets[0].observations).toHaveLength(1);
     closeVisibilityStores();
   });
-  it("reports unconfigured engines without failing the run", async () => {
+  it("blocks Gemini even with a configured key and never contacts the provider", async () => {
     process.env.OPS_STORE_PATH = dir();
+    vi.stubEnv("AI_VISIBILITY_GEMINI_KEY_ACME", "test-key");
     addPrompt("acme", "test prompt");
-    const { results } = await runVisibilityCheck("acme", { engines: ["gemini"], brands: [{ name: "Acme" }] });
-    expect(results[0].error).toMatch(/Clé API non configurée/);
+    const transport = vi.fn<typeof fetch>();
+    try {
+      const { results } = await runVisibilityCheck("acme", { engines: ["gemini"], brands: [{ name: "Acme" }], transport });
+      expect(results[0].error).toMatch(/Gemini Search is disabled/);
+      expect(engineStatuses("acme").find((e) => e.id === "gemini")).toMatchObject({ configured: true, enabled: false });
+      expect(transport).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
   it("lists engine statuses and computes dataset deltas", () => {
     expect(engineStatuses("acme").map((e) => e.id)).toEqual(["openai", "gemini"]);
@@ -147,6 +170,24 @@ describe("content pipeline (T-9)", () => {
 });
 
 describe("wordpress publishing (T-10)", () => {
+  it("reports a WordPress draft, not a public publication, and never announces the draft to IndexNow", async () => {
+    vi.stubEnv("OPS_STORE_PATH", dir());
+    vi.stubEnv("WP_SITE_URL_ACME", "https://acme.fr");
+    vi.stubEnv("WP_USERNAME_ACME", "editor");
+    vi.stubEnv("WP_APP_PASSWORD_ACME", "test-password");
+    const transport = vi.fn(async () => ({ ok: true, json: async () => ({ id: 43, link: "https://acme.fr/?p=43" }) }) as unknown as Response);
+    vi.stubGlobal("fetch", transport);
+    const route = contentRoutes.find(r => r.path === "/content/publish");
+    expect(route).toBeDefined();
+    const ctx = { url: "", body: { draft: { title: "Test", slug: "test", body: "Article", approved: true, gates: [] },
+      indexnowKey: "provided-but-must-not-be-used" }, tenancy: { tenant: { id: "acme" } } } as unknown as HandlerContext;
+    const result = await route!.handler(ctx);
+    expect(result).toMatchObject({ created: true, published: false, publicationStatus: "draft", postId: 43, indexNow: null });
+    expect(transport).toHaveBeenCalledTimes(1);
+    const [url, init] = transport.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://acme.fr/wp-json/wp/v2/posts");
+    expect(JSON.parse(String(init.body)).status).toBe("draft");
+  });
   it("reads config from env and publishes as draft via mocked transport", async () => {
     process.env.WP_SITE_URL_ACME = "https://acme.fr";
     process.env.WP_USERNAME_ACME = "editor";

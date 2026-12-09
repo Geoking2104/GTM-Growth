@@ -13,6 +13,10 @@ import { saveTenantReport } from "../src/tenants/data.js";
 import { KeycloakAdmin } from "../src/tenants/keycloak-admin.js";
 import { buildCompetitionMcpRouter } from "../src/console/competition-mcp.js";
 import { aiVisibilityRoutes } from "../src/console/ai-visibility.js";
+import { aiConnectionRoutes, connectAIAccount } from "../src/console/ai-connections.js";
+import { aiProviderRoutes } from "../src/console/ai-visibility-providers.js";
+import { createApplyPreviewRoutes } from "../src/console/apply-routes.js";
+import type { Fetcher } from "../src/geo/http.js";
 
 const dir = mkdtempSync(join(tmpdir(), "iso-"));
 process.env.REPORTS_PATH = join(dir, "reports");
@@ -50,6 +54,11 @@ const superAdmin = { realm_access: { roles: ["platform-admin"] } };
 const app = express();
 app.use(express.json());
 const echo = { path: "/echo", needsUrl: false, handler: async ({ url, body, tenancy }: any) => ({ url, property: body.property, tenant: tenancy?.tenant?.id }) };
+const applyFetches: string[] = [];
+const applyFetcher: Fetcher = async url => {
+  applyFetches.push(url);
+  return { url, status: 200, ok: true, headers: {}, body: "User-agent: *\nAllow: /\n" };
+};
 const kcCalls: string[] = [];
 const fakeFetch = (async (u: string | URL, init?: RequestInit) => {
   const url = String(u); kcCalls.push(`${init?.method ?? "GET"} ${url}`);
@@ -60,7 +69,7 @@ const fakeFetch = (async (u: string | URL, init?: RequestInit) => {
   return new Response(null, { status: 204 });
 }) as typeof fetch;
 const keycloakAdmin = new KeycloakAdmin({ baseUrl: "http://kc", authRealm: "master", clientId: "p", clientSecret: "s", fetch: fakeFetch });
-app.use("/c", buildConsoleRouter([echo, ...aiVisibilityRoutes], { config, jwksLoader: loader, store, keycloakAdmin }));
+app.use("/c", buildConsoleRouter([echo, ...aiVisibilityRoutes, ...aiProviderRoutes, ...aiConnectionRoutes, ...createApplyPreviewRoutes(applyFetcher)], { config, jwksLoader: loader, store, keycloakAdmin }));
 app.use("/mcp-competition", buildCompetitionMcpRouter({ config, jwksLoader: loader, store }));
 app.use("/p", buildPlatformRouter({ config, jwksLoader: loader, store, keycloakAdmin }));
 let server: ReturnType<typeof app.listen>; let root = "";
@@ -71,6 +80,25 @@ const call = (path: string, claims: Record<string, unknown>, body?: unknown, hea
   fetch(`${root}${path}`, { method: body === undefined ? "GET" : path.includes("settings") ? "PUT" : "POST", headers: { Authorization: `Bearer ${token(claims)}`, "Content-Type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
 
 describe("isolation stricte entre tenants", () => {
+  it("protège le preview Apply Mode même si un appelant tente de contourner le scope URL commun", async () => {
+    applyFetches.length = 0;
+    const foreign = await call("/c/apply/preview", acmeUser,
+      { url: "https://globex.com", fix: "robots-ai", mode: "dry-run", usePage: "non" });
+    expect(foreign.status).toBe(403);
+    expect(applyFetches).toHaveLength(0);
+    const elevated = await call("/c/apply/preview", superAdmin,
+      { url: "https://acme.fr", fix: "robots-ai", mode: "dry-run", usePage: "non" },
+      { "X-Tenant": "globex" });
+    expect(elevated.status).toBe(403);
+    expect(applyFetches).toHaveLength(0);
+    const owned = await call("/c/apply/preview", acmeUser,
+      { url: "https://acme.fr", fix: "robots-ai", mode: "dry-run", usePage: "non" });
+    expect(owned.status).toBe(200);
+    const json = await owned.json();
+    expect(json).toMatchObject({ writesEnabled: false,
+      preview: { mode: "dry-run", tenantId: "acme", target: { url: "https://acme.fr/robots.txt" } } });
+    expect(applyFetches).toEqual(["https://acme.fr/robots.txt"]);
+  });
   it("scope l'URL au domaine du tenant", async () => {
     // public IPs needed by SSRF guard: use well-known domains? we only test the tenant rejection path with a host the guard accepts.
     const r = await call("/c/echo", acmeUser, { url: "https://globex.com" });
@@ -147,6 +175,18 @@ describe("isolation stricte entre tenants", () => {
   });
   it("refuse un en-tête X-Tenant usurpé", async () => {
     expect((await call("/c/me", acmeUser, undefined, { "X-Tenant": "globex" })).status).toBe(403);
+  });
+  it.each(["claude", "mistral", "grok"])("isole les clés %s et réserve la collecte aux administrateurs", async provider => {
+    const variable = `AI_VISIBILITY_${provider.toUpperCase()}_KEY_ACME`; process.env[variable] = "tenant-test-secret";
+    try {
+      expect((await call(`/c/ai-visibility/${provider}-status`, acmeUser, {})).status).toBe(403);
+      expect((await call(`/c/ai-visibility/${provider}-run`, acmeUser, {})).status).toBe(403);
+      const a = await (await call(`/c/ai-visibility/${provider}-status`, acmeAdmin, {})).json();
+      const b = await (await call(`/c/ai-visibility/${provider}-status`, superAdmin, {}, { "X-Tenant": "globex" })).json();
+      expect(a).toMatchObject({ configured: true, keyVariable: variable, maxCalls: 5 });
+      expect(JSON.stringify(a)).not.toContain("tenant-test-secret"); expect(b.configured).toBe(false);
+      expect((await call(`/c/ai-visibility/${provider}-run`, acmeAdmin, { confirmed: false })).status).toBe(502);
+    } finally { delete process.env[variable]; }
   });
   it("ignore un groupe sans appartenance à l'organisation", async () => {
     expect((await call("/c/me", { organization: ["acme"], groups: ["/tenants/globex/tenant-admin"] })).status).toBe(403);
@@ -243,4 +283,19 @@ describe("MCP concurrence tenant", () => {
     const other = await send(superAdmin, rpc("competition_report", { datasetId: id }), "globex"); expect(await other.text()).not.toContain("Acme");
     const spoof = await send(acmeUser, rpc("competition_report", { datasetId: id, tenantId: "globex" })); expect(await spoof.text()).toContain("Invalid arguments");
   });
+});
+
+
+it("restricts account management to tenant admins and never exposes keys across tenants", async () => {
+  const saved = await connectAIAccount("acme", { provider: "openai", label: "Test project", key: "sk-test-not-real-secret-12345", confirmed: true }, async () => new Response('{"data":[]}'));
+  for (const route of ["accounts", "accounts/connect", "accounts/check", "accounts/disconnect"]) {
+    expect((await call(`/c/ai-visibility/${route}`, acmeUser, { provider: "openai", accountId: saved.id })).status).toBe(403);
+  }
+  const own = await call("/c/ai-visibility/accounts", acmeAdmin, { provider: "openai" });
+  expect(own.headers.get("cache-control")).toBe("no-store"); const payload = await own.json();
+  expect(payload.accounts.some((a: any) => a.id === saved.id)).toBe(true); expect(JSON.stringify(payload)).not.toContain("sk-test");
+  const other = await call("/c/ai-visibility/accounts", { organization: ["globex"], groups: ["/tenants/globex/tenant-admin"] }, { provider: "openai" });
+  expect((await other.json()).accounts.some((a: any) => a.id === saved.id)).toBe(false);
+  const foreign = await call("/c/ai-visibility/accounts/disconnect", { organization: ["globex"], groups: ["/tenants/globex/tenant-admin"] }, { provider: "openai", accountId: saved.id, confirmed: true });
+  expect(foreign.status).toBe(502);
 });

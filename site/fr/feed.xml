@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+<title>GTM Growth — guides et rapports</title>
+<link>https://gtm.kayroslab.com/fr/</link>
+<atom:link href="https://gtm.kayroslab.com/fr/feed.xml" rel="self" type="application/rss+xml"/>
+<description>Guides, exemples de rapports et nouveautés de GTM Growth.</description>
+<language>fr</language>
+<lastBuildDate>Mon, 30 Nov 2026 08:00:00 GMT</lastBuildDate>
+<item><title>À propos — GTM Growth</title><link>https://gtm.kayroslab.com/fr/about.html</link><guid isPermaLink="true">https://gtm.kayroslab.com/fr/about.html</guid><pubDate>Mon, 30 Nov 2026 08:00:00 GMT</pubDate><description>Éditeur, équipe, principes et contact.</description><author>contact@kayroslab.com (Geoffroy de La Tournelle)</author></item>
+<item><title>Guide marketing</title><link>https://gtm.kayroslab.com/fr/guides/marketing/</link><guid isPermaLink="true">https://gtm.kayroslab.com/fr/guides/marketing/</guid><pubDate>Sat, 14 Nov 2026 08:00:00 GMT</pubDate><description>Sachez quoi examiner, quoi préparer et comment interpréter le résultat. Commencez par une page, puis connectez les sources nécessaires à votre prochaine décision.</description><author>contact@kayroslab.com (Geoffroy de La Tournelle)</author></item>
+<item><title>Guide technique</title><link>https://gtm.kayroslab.com/fr/guides/technical/</link><guid isPermaLink="true">https://gtm.kayroslab.com/fr/guides/technical/</guid><pubDate>Sat, 14 Nov 2026 08:00:00 GMT</pubDate><description>Suivez chaque étape client dans le socle existant, les contrôles d’accès et les connecteurs. Activez une connexion, vérifiez-la, puis étendez le parcours.</description><author>contact@kayroslab.com (Geoffroy de La Tournelle)</author></item>
+<item><title>Exemple de rapport : OpenDPE</title><link>https://gtm.kayroslab.com/reports/opendpe.html</link><guid isPermaLink="true">https://gtm.kayroslab.com/reports/opendpe.html</guid><pubDate>Mon, 02 Nov 2026 08:00:00 GMT</pubDate><description>Un rapport GTM Growth généré à partir de données publiques (en anglais).</description><author>contact@kayroslab.com (Geoffroy de La Tournelle)</author></item>
+</channel>
+</rss>

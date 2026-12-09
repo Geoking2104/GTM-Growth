@@ -1,7 +1,9 @@
 /* Track : Search Console, GA4 et Bing en direct + statut des accès et paramètres.
  * Même vocabulaire visuel que la vue d'ensemble (kpi-row, app-chart, app-table). */
 import { el, table } from "./render.js";
+import { renderDataGuide } from "./data-guidance.js";
 import { LANG } from "./i18n.js";
+import { metricIcon } from "./visuals.js";
 
 export const L = (fr, en) => (LANG === "en" ? en : fr);
 const loc = LANG === "en" ? "en-GB" : "fr-FR";
@@ -30,6 +32,7 @@ export function toolbar(state, rerender, { searchType = false } = {}) {
 
 function kpi(label, value, deltaPct, { invert = false, note } = {}) {
   const c = el("div", "kpi-cell");
+  c.append(metricIcon(/position/i.test(label) ? "geo" : /reven|revenue/i.test(label) ? "products" : "overview"));
   const v = el("div", "kpi-value"); v.append(el("strong", "", value)); c.append(el("span", "kpi-label", label), v);
   const f = el("div", "kpi-foot");
   if (deltaPct === null || deltaPct === undefined) f.append(el("span", "kpi-note", note ?? L("pas de période précédente", "no previous period")));
@@ -51,9 +54,20 @@ export function lineChart(rows, series, title) {
   for (let i = 0; i < 4; i += 1) grid.append(svg("line", { x1: 30, y1: 10 + (i * (H - 20)) / 3, x2: 610, y2: 10 + (i * (H - 20)) / 3 }));
   s.append(grid);
   for (const ser of series) {
-    const vals = rows.map((r) => Number(r[ser.key] ?? 0)); const max = Math.max(...vals); const min = ser.invert ? Math.min(...vals) : 0; const span = Math.max(1e-9, max - min);
+    const vals = rows.map(r => typeof r[ser.key] === 'number' && Number.isFinite(r[ser.key]) ? r[ser.key] : null);
+    const known = vals.filter(v => v !== null); if (!known.length) continue;
+    const max = Math.max(...known); const min = ser.invert ? Math.min(...known) : 0; const span = Math.max(1e-9, max - min);
     const y = (v) => (ser.invert ? 10 + ((v - min) / span) * (H - 20) : H - 10 - ((v - min) / span) * (H - 20));
-    s.append(svg("polyline", { points: vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" "), fill: "none", stroke: ser.color, "stroke-width": "2", "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    // Missing observations break the line; zero remains a real measurement.
+    let points = [];
+    const flush = () => { if (points.length > 1) s.append(svg('polyline', { points: points.join(' '), fill: 'none', stroke: ser.color, 'stroke-width': '2', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' })); points = []; };
+    vals.forEach((v, i) => {
+      if (v === null) { flush(); return; }
+      points.push(`${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+      const dot = svg('circle', { cx: x(i), cy: y(v), r: 2.5, fill: ser.color });
+      const tooltip = svg('title'); tooltip.textContent = `${rows[i].date} · ${ser.label}: ${v.toLocaleString(loc)}`; dot.append(tooltip); s.append(dot);
+    });
+    flush();
   }
   const labels = svg("g", { fill: "#9aa3b2", "font-size": "10" });
   const ticks = [0, Math.floor((rows.length - 1) / 2), rows.length - 1];
@@ -92,11 +106,10 @@ function filterable(rows, columns, filename) {
 
 /** Problème d'accès : quoi faire, et quel e-mail autoriser. */
 export function problemBox(p) {
-  const box = el("div", "c-problem");
-  box.append(el("strong", "", p.state === "no-access" ? L("Accès manquant", "Access missing") : p.state === "not-configured" ? L("À configurer", "To configure") : p.state === "no-credentials" ? L("Compte de service absent", "Service account missing") : L("Erreur", "Error")));
-  box.append(el("p", "", p.message));
+  const source = /GA4|Analytics/i.test(p.message) ? "ga4" : /Bing/i.test(p.message) ? "bing" : /GTM|Tag Manager|conteneur/i.test(p.message) ? "gtm" : "gsc";
+  const box = renderDataGuide(source, { error: p.message });
   if (p.grantEmail) { const e = el("p", ""); e.append(L("E-mail à autoriser : ", "Email to grant: ")); const c = el("code", "", p.grantEmail); const copy = el("button", "c-btn c-btn-ghost", L("Copier", "Copy")); copy.type = "button"; copy.onclick = () => navigator.clipboard?.writeText(p.grantEmail); e.append(c, " ", copy); box.append(e); }
-  if (p.steps?.length) { const ol = el("ol", "c-list"); for (const s of p.steps) ol.append(el("li", "", s)); box.append(ol); }
+  if (p.steps?.length) { const detail = el("details"); detail.append(el("summary", "", L("Instructions renvoyées par la source", "Instructions returned by the source"))); const ol = el("ol", "c-list"); for (const s of p.steps) ol.append(el("li", "", s)); detail.append(ol); box.append(detail); }
   return box;
 }
 
@@ -357,6 +370,7 @@ export function renderGtm(d, api, rerender) {
   const dry = el("input"); dry.type = "checkbox"; dry.checked = true; const dl = el("label", "c-field c-inline"); dry.name = "dryRun"; dl.append(dry, el("span", "", L("Simulation (rien n'est envoyé à Google)", "Dry run (nothing sent to Google)"))); form.append(dl);
   const go = el("button", "btn btn-small", L("Exécuter", "Run")); go.type = "submit"; form.append(go);
   form.onsubmit = async (e) => { e.preventDefault(); const fd = Object.fromEntries(new FormData(form)); const body = { ...fd, dryRun: dry.checked }; if (body.op === "update" || body.op === "delete") body.path = path.value; else delete body.path; if (body.op === "delete-workspace" && !confirm(L("Supprimer cet espace de travail ?", "Delete this workspace?"))) return; const r = await call("/gtm/write", body); if (r && !r.problem && !dry.checked) rerender(); };
+  const queue=el('button','btn btn-small',L('Envoyer à l’inbox','Send to inbox'));queue.type='button';queue.onclick=async()=>{queue.disabled=true;try{const payload={...Object.fromEntries(new FormData(form)),container:c.path};delete payload.dryRun;if(!['update','delete'].includes(payload.op))delete payload.path;await api('/decision/propose',{kind:'gtm',origin:'GTM workspace',payload});msg.replaceChildren(el('p','c-note',L('Proposition enregistrée dans Studio → Approbations.','Proposal saved in Studio → Approvals.')));}catch(e){msg.replaceChildren(el('p','c-error',e.message));}finally{queue.disabled=false;}};form.append(queue);
   // Publication avec confirmation
   const pub = el("form", "c-form");
   const ver = el("select"); ver.name = "version"; for (const v of d.versions.filter((x) => !x.deleted)) { const o = el("option", "", `${v.id} · ${v.name ?? ""} (${v.tags ?? 0} ${L("balises", "tags")})`); o.value = v.id; ver.append(o); }
@@ -364,6 +378,7 @@ export function renderGtm(d, api, rerender) {
   const cf = el("label", "c-field"); const conf = el("input"); conf.name = "confirm"; conf.placeholder = c.publicId; cf.append(el("span", "", L(`Retapez ${c.publicId} pour confirmer`, `Type ${c.publicId} to confirm`)), conf); pub.append(cf);
   const pb = el("button", "btn btn-small btn-danger", L("Publier en production", "Publish to production")); pb.type = "submit"; pub.append(pb);
   pub.onsubmit = async (e) => { e.preventDefault(); if (conf.value.trim() !== c.publicId) { msg.replaceChildren(el("p", "c-error", L(`Confirmation incorrecte : tapez ${c.publicId}.`, `Wrong confirmation: type ${c.publicId}.`))); return; } if (!confirm(L(`Publier la version ${ver.value} sur ${c.publicId} ? Elle sera en ligne immédiatement.`, `Publish version ${ver.value} to ${c.publicId}? It goes live immediately.`))) return; await call("/gtm/publish", { version: ver.value, confirm: conf.value.trim() }); };
+  const queuePublish=el('button','btn btn-small',L('Proposer la publication dans l’inbox','Propose publication in inbox'));queuePublish.type='button';queuePublish.onclick=async()=>{queuePublish.disabled=true;try{await api('/decision/propose',{kind:'gtm-publish',origin:'GTM version',payload:{container:c.path,version:ver.value}});msg.replaceChildren(el('p','c-note',L('Publication proposée, non exécutée. Ouvrez les approbations.','Publication proposed, not executed. Open approvals.')));}catch(e){msg.replaceChildren(el('p','c-error',e.message));}finally{queuePublish.disabled=false;}};pub.append(queuePublish);
   const card = (title, ...kids) => { const s = el("section", "c-card"); s.append(el("h3", "", title), ...kids); return s; };
   out.push(segments([
     { label: L("Balises", "Tags"), count: d.tags.length, render: () => filterable(d.tags, [["name", L("Nom", "Name")], ["type", "Type"], [(r) => r.firing.join(", "), L("Déclencheurs", "Triggers")], [(r) => (r.paused ? L("en pause", "paused") : "✓"), L("État", "State")], ["path", L("Chemin", "Path")]], "gtm-balises.csv") },

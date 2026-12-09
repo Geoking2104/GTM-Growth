@@ -52,7 +52,7 @@ page that needs JavaScript to render, and JSON-LD that fails to parse.
 | `geo_llms_drift` | Compares the deployed `/llms.txt` with the sitemap: stale links, missing pages, coverage percentage. | ✅ |
 | `geo_content_risks` | Defensive scan for hidden text, LLM instructions in copy or comments, invisible Unicode, CTA overload, thin copy, keyword stuffing. | ✅ |
 | `geo_positioning` | On-page positioning against 1–5 competitor URLs: shared vocabulary, themes unique to you, themes only they use, overlap score. | ✅ |
-| `geo_platform_readiness` | Per-platform readiness for Google AI Overviews, ChatGPT, Perplexity, Gemini and Copilot: score, band, signals and each engine's main gap. | ✅ |
+| `geo_platform_readiness` | Per-platform readiness for Google AI Overviews, ChatGPT, Perplexity, Gemini, Copilot, Claude and Grok: score, band, signals and each engine's main gap. | ✅ |
 
 Every tool is a read of public URLs plus a local computation. Nothing is written
 to the site, to GA4, or to GTM, so no write flag and no `confirm=true` is needed.
@@ -78,28 +78,28 @@ Five smaller tools answer questions the rubric cannot:
 - **llms.txt drift** (`geo_llms_drift`) — stale links and missing pages, with coverage. No per-link fetches, so it is cheap enough to gate a deploy.
 - **Content risks** (`geo_content_risks`) — hidden text, prompt-like instructions, invisible Unicode, CTA overload, thin copy, keyword stuffing. Defensive only; nothing is executed.
 - **Positioning** (`geo_positioning`) — vocabulary overlap with competitors: what you all say, what only you say, what only they say. Public copy only, no rankings or traffic.
-- **Platform readiness** (`geo_platform_readiness`) — the same evidence mapped to Google AI Overviews, ChatGPT, Perplexity, Gemini and Copilot, with each engine's main gap.
+- **Platform readiness** (`geo_platform_readiness`) — the same evidence mapped to Google AI Overviews, ChatGPT, Perplexity, Gemini, Copilot, Claude and Grok, with each engine's main gap.
 
 ---
 
 ## 3. CLI
 
 ```bash
-npm run cli -- geo-audit --url https://example.com
-npm run cli -- geo-audit --url https://example.com --no-ai-discovery
-npm run cli -- geo-sitemap --url https://example.com --max-urls 10
-npm run cli -- geo-llms --url https://example.com --out ./public/llms.txt
-npm run cli -- geo-schema --kind organization --name "Acme" --url https://acme.com \
+pnpm run cli geo-audit --url https://example.com
+pnpm run cli geo-audit --url https://example.com --no-ai-discovery
+pnpm run cli geo-sitemap --url https://example.com --max-urls 10
+pnpm run cli geo-llms --url https://example.com --out ./public/llms.txt
+pnpm run cli geo-schema --kind organization --name "Acme" --url https://acme.com \
   --same-as "https://wikipedia.org/wiki/Acme,https://linkedin.com/company/acme" \
   --out ./public/schema.html
-npm run cli -- geo-robots --url https://example.com --out ./public/robots.txt
-npm run cli -- geo-citability --url https://example.com
-npm run cli -- geo-crawlers --url https://example.com
-npm run cli -- geo-drift --url https://example.com          # exit 1 when stale
-npm run cli -- geo-risks --url https://example.com
-npm run cli -- geo-positioning --url https://acme.com --competitors https://a.com,https://b.com
-npm run cli -- geo-platforms --url https://acme.com
-npm run cli -- geo-report --url https://acme.com --out ./report.pdf
+pnpm run cli geo-robots --url https://example.com --out ./public/robots.txt
+pnpm run cli geo-citability --url https://example.com
+pnpm run cli geo-crawlers --url https://example.com
+pnpm run cli geo-drift --url https://example.com          # exit 1 when stale
+pnpm run cli geo-risks --url https://example.com
+pnpm run cli geo-positioning --url https://acme.com --competitors https://a.com,https://b.com
+pnpm run cli geo-platforms --url https://acme.com
+pnpm run cli geo-report --url https://acme.com --out ./report.pdf
 ```
 
 `geo-audit` prints the same JSON an agent receives: score, breakdown, checks and
@@ -111,7 +111,7 @@ artifact when `--out` is given, otherwise print it to stdout.
 `geo-free-read` returns the same payload the landing page consumes:
 
 ```bash
-npm run cli -- geo-free-read --url https://example.com
+pnpm run cli geo-free-read --url https://example.com
 ```
 
 It fetches the page, `robots.txt` and one sitemap once, injects them into the GEO
@@ -143,7 +143,7 @@ Colour follows the band (green ≥80, amber ≥60, red below); charts and pictog
 are drawn as vectors, so the file stays around 43 kB and uses standard PDF fonts.
 
 ```bash
-npm run cli -- geo-report --url https://example.com --out ./report.pdf --contact https://your-site
+pnpm run cli geo-report --url https://example.com --out ./report.pdf --contact https://your-site
 ```
 
 ---
@@ -165,11 +165,11 @@ npm run cli -- geo-report --url https://example.com --out ./report.pdf --contact
 
 A worked report with real numbers — 78/100 for `stripe.com`, the 8-category
 breakdown and the returned fix order — is in the README, section 8,
-[“Example GEO report”](../README.md#example-geo-report).
+[“Example GEO report”](../site/reports/opendpe.html).
 
 A reproducible before/after — a day-one page at 9/100, then 96/100 after the
 generated artifacts and editorial fixes — is printed by
-`npm run build && npm run demo:geo` (offline, no credentials).
+`pnpm run build && pnpm run demo:geo` (offline, no credentials).
 
 ---
 

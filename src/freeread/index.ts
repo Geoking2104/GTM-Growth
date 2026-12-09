@@ -5,17 +5,38 @@
  * GEO audit, so a free read costs the target one request per resource — the
  * same shape as a normal visitor, not a crawler storm.
  *
- * Returns the GEO score, the fixes that move it most, the SEO tables and the
+ * Returns legacy v1 values (for API compatibility), the v2 evidence ledger, SEO tables and the
  * GA4 / Search Console blocks. Traffic rows are real only when a credential is
  * supplied; otherwise they carry `sample: true`.
  */
 
+import { extractJourneyContext, type JourneyContext } from "./journey-context.js";
 import { runGeoAudit } from "../geo/audit.js";
 import { fetchText, type FetchResult, type Fetcher } from "../geo/http.js";
 import { HtmlDoc } from "../geo/html.js";
 import { ga4Table, gscTable, trafficTable, type TrafficSample } from "./analytics.js";
 import { seoTables, type DataTable } from "./seo.js";
 import { buildSitemapMap, type SitemapMap } from "./sitemap-map.js";
+import { buildFreeReadEvidence, sitemapEvidence, type FreeReadEvidence } from "./evidence.js";
+import { buildFreeReport360, type FreeReport360 } from "./report360.js";
+import { collectAutomaticV2 } from "../geo/score/v2/automatic.js";
+import type { PublicV2Coverage } from "../geo/score/v2/public.js";
+
+export interface FreeReadOpportunity {
+  checkId: string;
+  category: string;
+  priority: "critical" | "high" | "medium" | "low";
+  status: "fail" | "partial";
+  points: number;
+  action: string;
+  evidence: string;
+}
+
+export interface FreeReadSocialProfile {
+  platform: string;
+  url: string;
+  source: "page" | "schema";
+}
 
 export interface FreeReadOptions {
   url: string;
@@ -31,19 +52,65 @@ export interface FreeReadResult {
   finalUrl: string;
   httpStatus: number;
   durationMs: number;
+  /** Deprecated legacy GEO v1 metric; never use as a GEO v2 score. */
   score: number;
   band: string;
+  /** Deprecated GEO v1 projection; never render as a v2 forecast. */
   projectedScore: number;
+  /** Deprecated GEO v1 points, NOT approved v2 rubric points. */
   recoverablePoints: number;
   headline: { label: string; value: string }[];
   topFixes: { checkId: string; points: number; action: string }[];
+  /** A bounded, evidence-backed set of choices for the public recommendation assistant. */
+  opportunities: FreeReadOpportunity[];
+  checksSummary: { passed: number; toImprove: number; total: number };
+  /** Outbound social profile links only; inbound backlinks are never inferred. */
+  socialProfiles: FreeReadSocialProfile[];
+  /** Observed page facts for a clearly hypothetical customer journey. */
+  journeyContext: JourneyContext;
+  pageSignals: { title: string; description: string; htmlLang: string; h1: string[]; h2: string[] };
+  evidence: FreeReadEvidence;
   tables: DataTable[];
   /** Sitemap architecture and freshness data for the free visual map. */
   sitemapMap: SitemapMap | null;
   limitations: string[];
+  /** Versioned five-pillar public report; unknown private metrics remain null. */
+  report360: FreeReport360;
+  /** Full 42-control v2 evidence ledger; incomplete controls never earn zero points. */
+  geoV2: PublicV2Coverage;
 }
 
 const SITEMAP_CANDIDATES = ["/sitemap.xml", "/sitemap_index.xml"];
+
+const SOCIAL_DOMAINS: Record<string, string[]> = {
+  LinkedIn: ["linkedin.com"],
+  Instagram: ["instagram.com"],
+  "X / Twitter": ["x.com", "twitter.com"],
+  TikTok: ["tiktok.com"],
+  Reddit: ["reddit.com"],
+  Discord: ["discord.gg", "discord.com"],
+  YouTube: ["youtube.com", "youtu.be"],
+  Facebook: ["facebook.com"],
+};
+
+function socialProfiles(doc: HtmlDoc, sameAs: string[]): FreeReadSocialProfile[] {
+  const found = new Map<string, FreeReadSocialProfile>();
+  const hrefs = doc.all("a").map((anchor) => anchor.attrs.href ?? "");
+  for (const [source, urls] of [["schema", sameAs], ["page", hrefs]] as const) {
+    for (const candidate of urls) {
+      try {
+        const url = new URL(candidate);
+        if (url.protocol !== "https:" && url.protocol !== "http:") continue;
+        const host = url.hostname.toLowerCase();
+        const match = Object.entries(SOCIAL_DOMAINS).find(([, domains]) =>
+          domains.some((domain) => host === domain || host.endsWith(`.${domain}`))
+        );
+        if (match && !found.has(match[0])) found.set(match[0], { platform: match[0], url: url.href, source });
+      } catch { /* Ignore relative/non-HTTP links and malformed schema values. */ }
+    }
+  }
+  return [...found.values()];
+}
 
 const keyOf = (value: string): string => {
   try {
@@ -77,7 +144,7 @@ async function tryFetch(
   if (!fetcher) return null;
   try {
     const result = await fetcher(url, { accept, timeoutMs });
-    return result.status >= 200 && result.status < 300 ? result : null;
+    return result;
   } catch {
     return null;
   }
@@ -93,16 +160,18 @@ export async function runFreeRead(options: FreeReadOptions): Promise<FreeReadRes
   const finalUrl = page.url || options.url;
   const origin = new URL(finalUrl).origin;
 
-  const robots = await tryFetch(fetcher, `${origin}/robots.txt`, "text/plain", timeoutMs);
+  const robotsResponse = await tryFetch(fetcher, `${origin}/robots.txt`, "text/plain", timeoutMs);
+  const robots = robotsResponse && robotsResponse.status >= 200 && robotsResponse.status < 300 ? robotsResponse : null;
+  const candidates = SITEMAP_CANDIDATES.map(path => `${origin}${path}`);
   const sitemapResults = await Promise.all(
-    SITEMAP_CANDIDATES.map((path) => tryFetch(fetcher, `${origin}${path}`, "application/xml,text/xml", timeoutMs))
+    candidates.map(url => tryFetch(fetcher, url, "application/xml,text/xml", timeoutMs))
   );
-  const sitemap = sitemapResults.find(Boolean) ?? null;
+  const sitemap = sitemapResults.find(result => result && result.status >= 200 && result.status < 300 && sitemapEvidence(result.body)) ?? null;
 
   const seeds = new Map<string, FetchResult>();
   seeds.set(keyOf(finalUrl), page);
   seeds.set(keyOf(options.url), page);
-  if (robots) seeds.set(keyOf(robots.url || `${origin}/robots.txt`), robots);
+  if (robotsResponse) seeds.set(keyOf(`${origin}/robots.txt`), robotsResponse);
 
   const audit = await runGeoAudit({
     url: options.url,
@@ -136,7 +205,30 @@ export async function runFreeRead(options: FreeReadOptions): Promise<FreeReadRes
     }
   })();
 
-  return {
+  const byId = new Map(audit.checks.map((check) => [check.id, check]));
+  const opportunities: FreeReadOpportunity[] = audit.recommendations.slice(0, 12).map((rec) => ({
+    checkId: rec.checkId,
+    category: rec.category,
+    priority: rec.priority,
+    status: byId.get(rec.checkId)?.status === "partial" ? "partial" : "fail",
+    points: rec.points,
+    action: rec.action,
+    evidence: byId.get(rec.checkId)?.evidence ?? "No evidence available",
+  }));
+
+  // The v2 collectors reuse the exact fetched page and sitemap; there is no
+  // unverified Playwright crawl, paid model request or private-data access.
+  const geoV2 = await collectAutomaticV2(audit, [], {
+    pageHtml: page.body,
+    sitemap: sitemap ? {
+      url: sitemap.url,
+      valid: sitemap.status >= 200 && sitemap.status < 300 &&
+        new URL(sitemap.url).origin === origin && Boolean(sitemapEvidence(sitemap.body)),
+      xml: sitemap.body,
+    } : undefined,
+  });
+
+  const result = {
     url: options.url,
     finalUrl,
     httpStatus: page.status,
@@ -146,9 +238,9 @@ export async function runFreeRead(options: FreeReadOptions): Promise<FreeReadRes
     projectedScore: audit.projectedScore,
     recoverablePoints: audit.recoverablePoints,
     headline: [
-      { label: "GEO score", value: `${audit.score}/100` },
-      { label: "Projected", value: `${audit.projectedScore}/100` },
-      { label: "Recoverable", value: `${audit.recoverablePoints} pts` },
+      { label: "GEO v1 legacy (deprecated)", value: `${audit.score}/100` },
+      { label: "GEO v1 projected (deprecated)", value: `${audit.projectedScore}/100` },
+      { label: "GEO v1 recoverable (deprecated)", value: `${audit.recoverablePoints} pts` },
       { label: "Host", value: host },
     ],
     topFixes: audit.recommendations.slice(0, 3).map((rec) => ({
@@ -156,12 +248,34 @@ export async function runFreeRead(options: FreeReadOptions): Promise<FreeReadRes
       points: rec.points,
       action: rec.action,
     })),
+    opportunities,
+    checksSummary: {
+      passed: audit.checks.filter((check) => check.status === "pass").length,
+      toImprove: audit.checks.filter((check) => check.status === "fail" || check.status === "partial").length,
+      total: audit.checks.filter((check) => check.status !== "info").length,
+    },
+    socialProfiles: socialProfiles(doc, audit.details.schema.sameAsUrls),
+    evidence: buildFreeReadEvidence({ ...page, url: finalUrl }, doc, robotsResponse, sitemapResults, candidates),
+    journeyContext: extractJourneyContext(doc, finalUrl),
+    pageSignals: {
+      title: (doc.title() ?? "").replace(/\s+/g, " ").trim().slice(0, 130),
+      description: (doc.metaByName("description")?.attrs.content ?? "").replace(/\s+/g, " ").trim().slice(0, 180),
+      htmlLang: (doc.htmlLang() ?? "").slice(0, 20),
+      h1: doc.all("h1").slice(0, 4).map((node) => doc.textOf(node).replace(/\s+/g, " ").trim().slice(0, 130)),
+      h2: doc.all("h2").slice(0, 8).map((node) => doc.textOf(node).replace(/\s+/g, " ").trim().slice(0, 130)),
+    },
     tables,
     sitemapMap: buildSitemapMap(sitemap?.body ?? null, sitemap?.url ?? null, host),
+    geoV2,
     limitations: [
-      "The GEO score covers the audited page only, not the whole site.",
+      "The 42-control GEO v2 score remains unpublished until every applicable control has evidence and the owner consents.",
+      "Legacy GEO v1 values are retained only for compatibility with older clients, not used as GEO v2 points.",
       "GA4 and Search Console traffic rows are sample data unless a property is connected.",
       "No AI engine is queried: readiness is measured, citations are not claimed.",
+      "CRM conversions and inbound social links are not measured by this public read.",
     ],
   };
+  const report360 = buildFreeReport360(result);
+  // Do not ship numeric point ledgers in anonymous JSON or saved email reports.
+  return { ...result, geoV2: report360.geoV2!, report360 };
 }

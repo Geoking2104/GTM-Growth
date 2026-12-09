@@ -17,10 +17,11 @@ import type { TokenClaims } from "./auth.js";
 const definitions = [
   { name: "competition_list_datasets", description: "List datasets accessible to the authenticated tenant.", path: "/ai-visibility/datasets", schema: z.object({}).strict() },
   { name: "competition_report", description: "Read a tenant competition report with evidence and optional filters.", path: "/competition/report", schema: z.object({ datasetId: z.string().min(1).max(100), source: z.string().max(100).optional(), brand: z.string().max(100).optional(), groupId: z.string().max(100).optional(), from: z.string().max(10).optional(), to: z.string().max(10).optional() }).strict() },
+  { name: "competition_comparison", description: "Compare two closed UTC windows by dates or completed action over matched AI visibility cohorts.", path: "/competition/comparison", schema: z.object({ datasetId: z.string().min(1).max(100), source: z.string().max(100).optional(), brand: z.string().max(100).optional(), groupId: z.string().max(100).optional(), from: z.string().length(10).optional(), to: z.string().length(10).optional(), actionId: z.string().min(1).max(100).optional(), prompt: z.string().min(1).max(2000).optional(), includeHistory: z.boolean().optional() }).strict() },
   { name: "competition_discovery", description: "List unverified candidate names with excerpts from a tenant dataset.", path: "/competition/discovery", schema: z.object({ datasetId: z.string().min(1).max(100) }).strict() },
   { name: "competition_alert", description: "Read the tenant's configured visibility alert.", path: "/competition/alert", schema: z.object({}).strict() },
 ];
-export function buildCompetitionMcpRouter(options: ConsoleOptions = {}) {
+export function buildCompetitionMcpRouter(options: ConsoleOptions = {}): express.Router {
   const router = express.Router(), store = options.store ?? new TenantStore();
   const config = withTrust(options.config === undefined ? oidcConfigFromEnv() : options.config, store);
   router.use(requireOidc(config, options.jwksLoader));
@@ -37,7 +38,7 @@ export function buildCompetitionMcpRouter(options: ConsoleOptions = {}) {
       const parsed = definition.schema.safeParse(request.params.arguments ?? {}); if (!parsed.success) return fail("Invalid arguments");
       const route = [...aiVisibilityRoutes, ...competitionRoutes].find((r) => r.path === definition.path);
       if (!route || route.adminOnly) return fail("Tool unavailable");
-      try { return success(await route.handler({ url: "", body: parsed.data, tenancy, user })); } catch { return fail("Unable to access requested data"); }
+      try { options.cloud?.authorize(tenancy.tenant!.id, route.path); return success(await route.handler({ url: "", body: parsed.data, tenancy, user })); } catch { return fail("Unable to access requested data"); }
     });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on("close", () => { void transport.close(); void server.close(); });

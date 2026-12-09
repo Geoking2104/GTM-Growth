@@ -9,8 +9,16 @@ import { runVisibilityCheck, engineStatuses } from "./visibility-runner.js";
 import { runRankCheck, supplierFromEnv } from "./rank-tracking.js";
 import { TenantStore, type Tenant } from "../tenants/store.js";
 import { logger } from "../utils/logger.js";
+import { ReportAccessService } from "../report-access/service.js";
+import { createSmtpFollowUpSender, smtpSettings } from "../report-access/mailer.js";
+import { dispatchDueFollowUps, followUpsEnabled, FOLLOWUP_REPORT_NOTE, type FollowUpReader, type FollowUpSender, type FollowUpStore } from "../report-access/follow-ups.js";
+import { renderReportPdf } from "../report-access/export.js";
+import { followUpSuggestionFor } from "../impact/follow-ups.js";
+import type { FreeReport360 } from "../freeread/report360.js";
+import { runFreeRead } from "../freeread/index.js";
+import { fetchPublicPage } from "../http/public-fetch.js";
 
-export interface SchedulerOptions { intervalMinutes?: number; tenantStore?: TenantStore; transport?: typeof fetch; now?: () => Date }
+export interface SchedulerOptions { cloud?: import("../billing/access.js").CloudAccess; intervalMinutes?: number; tenantStore?: TenantStore; transport?: typeof fetch; now?: () => Date; reportFollowUps?: { store: FollowUpStore; sender: FollowUpSender; reader: FollowUpReader; limit?: number } }
 let timer: NodeJS.Timeout | null = null;
 
 export function startScheduler(options: SchedulerOptions = {}): void {
@@ -44,16 +52,20 @@ export async function runDueJobs(options: SchedulerOptions = {}): Promise<{ tena
   for (const tenant of store.list().filter((t) => t.status === "active")) {
     const config = readAutomationConfig(tenant.id);
     // Prompt checks (T-1): due when enabled, prompts exist, engine key exists.
-    if (config.promptChecks?.enabled) {
+    // When durable scheduled visibility (visibility-jobs) is enabled, the legacy
+    // in-process prompt checks are skipped so each answer is collected only once.
+    if (config.promptChecks?.enabled && process.env.VISIBILITY_JOBS_ENABLED !== "true") {
       const due = !config.lastPromptRun || now().getTime() - Date.parse(config.lastPromptRun) >= config.promptChecks.intervalHours * 3600_000;
       if (due) {
         const prompts = listPrompts(tenant.id);
-        const engines = (config.promptChecks.engines ?? ["openai"]).filter((e) => engineStatuses(tenant.id).find((s) => s.id === e)?.configured);
+        const available = new Set(engineStatuses(tenant.id).filter((engine) => engine.enabled && engine.configured).map((engine) => engine.id));
+        const engines = (config.promptChecks.engines ?? ["openai"]).filter((engine) => available.has(engine as "openai" | "gemini"));
         if (prompts.length && engines.length) {
           jobs++;
           try {
             const brands = await brandsForTenant(tenant.id);
             if (brands.length) {
+              options.cloud?.authorize(tenant.id, "/scheduler/visibility");
               const { run } = await runVisibilityCheck(tenant.id, { engines: engines as Array<"openai" | "gemini">, brands, transport: options.transport });
               writeAutomationConfig(tenant.id, { ...config, lastPromptRun: run.ranAt });
               details.push({ tenant: tenant.id, job: "visibility", status: `ok:${run.succeeded}/${run.prompts}` });
@@ -74,6 +86,7 @@ export async function runDueJobs(options: SchedulerOptions = {}): Promise<{ tena
         if (keywords.length && supplier && host) {
           jobs++;
           try {
+            options.cloud?.authorize(tenant.id, "/scheduler/rank");
             const { checked } = await runRankCheck(tenant.id, host, supplier.supplier);
             writeAutomationConfig(tenant.id, { ...readAutomationConfig(tenant.id), lastRankRun: new Date().toISOString() });
             details.push({ tenant: tenant.id, job: "rank", status: `ok:${checked}` });
@@ -84,7 +97,62 @@ export async function runDueJobs(options: SchedulerOptions = {}): Promise<{ tena
       }
     }
   }
-  return { tenants: store.list().length, jobs, details };
+  // R9 scheduled follow-ups pass (outside the tenant loop: report-access
+  // follow-ups are recipient+page scoped, not tenant scoped).
+  const followUpPass = await drainReportFollowUps(options, now);
+  return { tenants: store.list().length, jobs: jobs + followUpPass.jobs, details: [...details, ...followUpPass.details] };
+}
+
+/** Env-gated, fail-closed runtime for the R9 follow-up pipeline, shared by
+ * the scheduled pass and the pre-approved action catalog (R11). `ownsStore`
+ * tells the caller to close the database handle when it built it. */
+export function reportFollowUpsRuntime(injected?: SchedulerOptions["reportFollowUps"]): { store: FollowUpStore; sender: FollowUpSender; reader: FollowUpReader; ownsStore: boolean } | null {
+  if (injected) return { store: injected.store, sender: injected.sender, reader: injected.reader, ownsStore: false };
+  const settings = process.env.REPORT_ACCESS_ENABLED === "true" ? smtpSettings() : null;
+  return followUpsEnabled() && settings && process.env.REPORT_ACCESS_SECRET && process.env.REPORT_ACCESS_SECRET.length >= 32
+    ? {
+      store: new ReportAccessService({ dbPath: process.env.REPORT_ACCESS_DB_PATH || "data/report-access.sqlite3", secret: process.env.REPORT_ACCESS_SECRET }),
+      sender: createSmtpFollowUpSender(settings),
+      reader: followUpReaderFromEnv(),
+      ownsStore: true,
+    }
+    : null;
+}
+
+/** Scheduled R9 follow-ups pass, drained once per tick after tenant jobs.
+ * The default wiring is env-gated and fail-closed (REPORT_FOLLOW_UPS_ENABLED);
+ * tests inject a store/sender/reader through the same options. */
+export async function drainReportFollowUps(options: SchedulerOptions, now: () => Date): Promise<{ tenants: number; jobs: number; details: Array<{ tenant: string; job: string; status: string }> }> {
+  const details: Array<{ tenant: string; job: string; status: string }> = [];
+  let jobs = 0;
+  const runtime = reportFollowUpsRuntime(options.reportFollowUps);
+  if (!runtime) return { tenants: 0, jobs, details };
+  // When this pass built the store itself, close it again: the next tick
+  // reopens fresh, so no database handle accumulates on a long-lived scheduler.
+  jobs++;
+  try {
+    const result = await dispatchDueFollowUps({
+      store: runtime.store, reader: runtime.reader, send: runtime.sender,
+      renderPdf: (report, language, opts) => renderReportPdf(report as FreeReport360, language, { brand: opts?.brand ?? null }),
+      suggestionFor: (milestone) => followUpSuggestionFor(milestone),
+      reportNote: FOLLOWUP_REPORT_NOTE,
+      limit: options.reportFollowUps?.limit ?? 5, now,
+    });
+    details.push({ tenant: "report-access", job: "report-follow-ups", status: `sent:${result.sent}/failed:${result.failed}` });
+  } finally {
+    if (runtime.ownsStore && runtime.store instanceof ReportAccessService) runtime.store.close();
+  }
+  return { tenants: 0, jobs, details };
+}
+
+/** Same public read method as the report-access invitations (one live HTTP
+ * fetch of the same page, deterministic checks). */
+function followUpReaderFromEnv(): FollowUpReader {
+  return async (url: string) => {
+    const result = await runFreeRead({ url, timeoutMs: 12_000, fetcher: fetchPublicPage });
+    if (result.httpStatus < 200 || result.httpStatus >= 400) throw new Error("unreadable_page");
+    return { observedAt: result.report360.observedAt, sourceUrl: result.report360.sourceUrl, blob: JSON.stringify(result.report360) };
+  };
 }
 
 /** Record a lost-mention alert by comparing the two latest datasets (used by
@@ -92,5 +160,5 @@ export async function runDueJobs(options: SchedulerOptions = {}): Promise<{ tena
 export function alertOnVisibilityLoss(tenantId: string, latest: { count: number }, previous: { count: number } | null): void {
   if (!previous || latest.count >= previous.count) return;
   const lost = previous.count - latest.count;
-  void insertAlert(tenantId, { kind: "visibility-loss", severity: lost >= 3 ? "critical" : "warn", title: `${lost} mention(s) IA perdue(s)`, detail: `Le dernier contrÃ´le de visibilitÃ© montre ${latest.count} mentions contre ${previous.count} prÃ©cÃ©demment.`, payload: { previous: previous.count, current: latest.count } });
+  void insertAlert(tenantId, { kind: "visibility-loss", severity: lost >= 3 ? "critical" : "warn", title: `${lost} mention(s) IA perdue(s)`, detail: `Le dernier contrôle de visibilité montre ${latest.count} mentions contre ${previous.count} précédemment.`, payload: { previous: previous.count, current: latest.count } });
 }

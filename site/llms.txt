@@ -1,24 +1,95 @@
 # GTM Growth
 
-> Open-source MCP server for GA4, Google Tag Manager, Search Console and AI-search readiness — free read with SEO, GA4 and Search Console tables, full GEO audit, GTM measurement plan.
+> Open-source workspace for evidence-led SEO, GEO (generative-engine optimisation) and AI visibility, analytics, local presence, Social, commerce and observed CRM journeys. Apache-2.0; self-hosted software is free. Published by KayrosLab, Paris. Last reviewed 2026-11-30.
+
+GTM Growth turns public-page evidence and authorised customer data into reviewed growth actions. It starts with a free single-page analysis, grows into a connected bilingual (English/French) workspace, and keeps every external change behind explicit human approval. Every figure carries its source and observation date; unknown data stays unknown and is never shown as zero.
+
+## Start here
+
+- [Website](https://gtm.kayroslab.com/): diagnose, understand, act, measure and grow
+- [Site français](https://gtm.kayroslab.com/fr/): the same content and journey in French
+- [Marketing guide](https://gtm.kayroslab.com/guides/marketing/): decisions, useful outputs and measurement limits, with a short FAQ
+- [Technical guide](https://gtm.kayroslab.com/guides/technical/): architecture, scoped access and integration prerequisites, with a short FAQ
+- [Guide marketing FR](https://gtm.kayroslab.com/fr/guides/marketing/)
+- [Guide technique FR](https://gtm.kayroslab.com/fr/guides/technical/)
+- [Guides index](https://gtm.kayroslab.com/guides/): both reading guides and the sample report
+- [Index des guides FR](https://gtm.kayroslab.com/fr/guides/)
+- [Sample report: OpenDPE](https://gtm.kayroslab.com/reports/opendpe.html): a complete GTM Growth report generated from public data
+- [About](https://gtm.kayroslab.com/about.html): publisher (KayrosLab, Paris), team, principles and contact (contact@kayroslab.com)
+- [À propos FR](https://gtm.kayroslab.com/fr/about.html)
+- [Console EN](https://gtm.kayroslab.com/console/?lang=en#c-public-read) · [Console FR](https://gtm.kayroslab.com/console/?lang=fr#c-public-read): free public page read, then the signed-in workspace
+- [RSS feed](https://gtm.kayroslab.com/feed.xml) · [Flux RSS FR](https://gtm.kayroslab.com/fr/feed.xml)
+
+Every public page exists in English and French with matching structure, hreflang alternates and a shared sitemap: https://gtm.kayroslab.com/sitemap.xml
 
 ## Product
 
-- [Landing page](https://geoking2104.github.io/GTM-Growth/): free read — URL hygiene score, then SEO tables plus GA4 and Search Console reports; full audit and assisted GTM engagement after that
-- [Version française](https://geoking2104.github.io/GTM-Growth/fr/): lecture gratuite de l’URL, puis audit complet et accompagnement GTM
-- [Sample report](https://geoking2104.github.io/GTM-Growth/reports/opendpe.html): full audit of opendpe.net, 71/100 with platform readiness and the fix plan
-- [Sample report PDF](https://geoking2104.github.io/GTM-Growth/reports/opendpe.pdf): the same audit as a client-ready 9-page PDF, with the dashboard, radar and entity graph
-- [Repository](https://github.com/Geoking2104/GTM-Growth): Apache-2.0, Node.js 20+
-- [GEO rubric](https://github.com/Geoking2104/GTM-Growth/blob/main/docs/GEO.md): eight categories, 100 points, evidence per check
-- [GTM implementation guide](https://github.com/Geoking2104/GTM-Growth/blob/main/docs/GTM_IMPLEMENTATION.md): snippets, dataLayer, consent, verification
+GTM Growth reads public pages (SEO and GEO readiness, AI crawler access, structured data, llms.txt, IndexNow) without any account, then connects authorised sources (Search Console, GA4, Tag Manager, PageSpeed, CrUX, stores, CRM, Google Business Profile, Social) inside a Keycloak workspace. It prepares bounded corrections, content drafts and campaigns for review, and measures what changed with dated, scoped sources. An MCP server exposes the same tools to compatible AI agents (Grok, Claude, Codex, Mistral).
 
-## Documentation
+At a glance, according to the repository README:
 
-- [CLI reference](https://github.com/Geoking2104/GTM-Growth/blob/main/docs/CLI.md)
-- [IndexNow guide](https://github.com/Geoking2104/GTM-Growth/blob/main/docs/INDEXNOW.md): the push protocol Bing, Yandex, Seznam and Naver share
-- [Tool catalogue](https://github.com/Geoking2104/GTM-Growth/blob/main/skills/gtm-growth/references/tools.md)
-- [Setup](https://github.com/Geoking2104/GTM-Growth/blob/main/skills/gtm-growth/references/setup.md)
+- License: Apache-2.0; self-hosting is free and unlimited.
+- Languages: bilingual FR/EN console, public site, reports and guides.
+- Interfaces: web console, public CLI (`gtm-growth`), MCP server with 100 documented tool contracts.
+- Public audit: free single-page read, the GEO v2 42-control evidence ledger and a five-pillar 360° report (SEO, GEO, AI, CRM, Social).
+- Catalogue: 35 documented functions with outputs, prerequisites and validation status.
+- Data custody: the product is self-hosted on your own infrastructure.
+- Release: package 0.23.0, Node.js 24+, pnpm 11.25.0, validated in CI.
 
-## Optional
+## The journey, stage by stage
 
-- [llms-full.txt](https://geoking2104.github.io/GTM-Growth/llms-full.txt): full reference for retrieval
+1. Diagnose: free public page read (title, canonicals, robots directives, sitemaps, sources), the GEO v2 42-control ledger, the 360° report, technical and performance audits, and optional email-code delivery of the exact public snapshot (HTML, A4 PDF, Markdown).
+2. Understand: keyword volumes, SERP positions and a 7×7 local rank grid through the operator's DataForSEO-compatible bridge; backlink overview, link gap against named competitors and disavow export; per-crawler coverage from your own server logs; buyer questions grounded in confirmed product context.
+3. Act / prepare: corrective drafts and Apply Mode previews (robots/meta policy, llms.txt skeleton), answer-grounded content scoring, local AEO drafts, visual campaign planning in Campaign Studio and Social campaign preparation with product facts.
+4. Measure: GA4, Search Console and Tag Manager views; AI-answer imports (Meteoria, Peec AI, Qwairy, Profound) and optional API collection (OpenAI, Claude, Mistral, Grok); share-of-voice and citation-gap views; matched-cohort period comparisons; Shopify and PrestaShop sync and CRM timelines.
+5. Grow / coordinate: a cross-module inbox for approvals and proposals, intent planning grounded in products, a dated GTM audit record, a member portfolio across workspaces, reports and a source-citing data assistant.
+
+## Interfaces
+
+- Bilingual console (`/console/?lang=fr|en`): five business areas, specialist screens, an on-entry coach that proposes the next action from your actual sources, and contextual explanations for every figure (origin, relationships, consequences, freshness).
+- Public CLI: `gtm-growth geo-audit --url https://example.com` runs a public audit without Google credentials; `gtm-growth doctor` checks configuration health.
+- MCP server: the same engine for MCP clients, with read/write classification, `confirm` gates and environment flags on every write. The tool reference is generated from the tool sources.
+- Personal agents (PAP): an opt-in, read-only agent facade with per-user, per-workspace consent, durable revocation and a consent lifetime of at most 30 days. It is disabled by default.
+
+## Evidence rules
+
+- Public page reads return GEO and SEO evidence. They do not include private GA4 or Search Console reports and do not measure actual AI citations.
+- Readiness (a technical preparation score) is not measured AI visibility; a question hypothesis is not observed demand; referrer attribution is not causal revenue proof.
+- AI visibility uses source-labelled imports or explicitly requested supported API collection. Provider credentials and possible usage costs apply. Gemini collection is disabled.
+- CRM timelines use exact identity associations scoped to workspace and source. Unmatched events stay unlinked. Aggregate GA4 or Social metrics and IP addresses do not prove contact identity.
+- Partner calls carry their cost and observation date on every answer.
+
+## Actions and approvals
+
+External writes (WordPress publication, Google Business Profile changes, robots/meta files, CRM, Social) always keep a confirmation step. Only a small governed catalogue of low-risk actions (IndexNow submission, local draft generation, dispatch of an already-due report follow-up) is eligible for reviewed one-click execution, with an audit trail per gesture. Partner bridges, scheduled collections, agent writes and billing ship off by default and activate only through explicit operator configuration. Social publication requires setup, independent approval and explicit scheduling. No automatic outreach is implied.
+
+## Runtime and deployment
+
+The core uses Node.js, TypeScript and Express, with SQLite stores for module state. The authenticated console uses Keycloak 26.4 (multi-tenant workspaces) with its own PostgreSQL database. Client API contracts check workspace membership, module roles and resource access. The repository ships an OVH VPS deployment kit: Compose services, a matching Keycloak theme, a strict Content-Security-Policy site and console, and an isolated GEO renderer behind a fail-closed egress gateway. Optional services (Node-RED local jobs, ZenML/Postiz Social worker, Eve Slack agent, PostgreSQL/Redis visibility jobs, Mollie billing) are installed only when enabled. The public site is served by Nginx on an OVH VPS in France; releases go through a protected workflow.
+
+## Availability and pricing
+
+The 42 AI visibility checks run live in the public read; the 4 browser-rendering checks need proof of site ownership, and the isolated renderer is not yet a public service. Apply Mode is preview-only on the public product path. Named vendor CRM adapters remain future work. Self-hosted software is free; hosting and optional provider or model usage may cost money. Solo €39/month and Agency €149/month are pilot pricing hypotheses; checkout and subscription entitlements are inactive.
+
+## Publisher
+
+KayrosLab SASU (in formation), 36, rue de l'Abbé Groult, 75015 Paris, France. Founder and publication director: Geoffroy de La Tournelle (GitHub: https://github.com/Geoking2104, LinkedIn: https://www.linkedin.com/in/gdelatournelle/, X: https://x.com/gdelatournelle). Contact: contact@kayroslab.com. Company site: https://www.kayroslab.com/. Community forum: https://forum.gtmgrowth.kayroslab.com/. Hosting: OVH SAS, France. Source code: Apache-2.0 on GitHub.
+
+## Reference documentation
+
+- [Repository](https://github.com/Geoking2104/GTM-Growth)
+- [Documentation hub](https://github.com/Geoking2104/GTM-Growth/blob/main/docs/README.md)
+- [Capability registry](https://github.com/Geoking2104/GTM-Growth/blob/main/docs/journey/CAPABILITIES.md): implemented, setup-dependent and future behavior
+- [Shared customer journey](https://github.com/Geoking2104/GTM-Growth/blob/main/docs/journey/README.md)
+- [Marketing track](https://github.com/Geoking2104/GTM-Growth/blob/main/docs/marketing/README.md)
+- [Measurement limits](https://github.com/Geoking2104/GTM-Growth/blob/main/docs/marketing/MEASUREMENT.md)
+- [Technical track](https://github.com/Geoking2104/GTM-Growth/blob/main/docs/technical/README.md)
+- [Integration map](https://github.com/Geoking2104/GTM-Growth/blob/main/docs/technical/INTEGRATION-MAP.md)
+- [MCP tool reference](https://github.com/Geoking2104/GTM-Growth/blob/main/docs/mcp/TOOLS.md)
+- [Operations](https://github.com/Geoking2104/GTM-Growth/blob/main/docs/technical/OPERATIONS.md)
+- [Trust pack: GDPR data map, DPA template, security](https://github.com/Geoking2104/GTM-Growth/blob/main/docs/trust/README.md)
+- [Full reference](https://gtm.kayroslab.com/llms-full.txt)
+
+## Interpretation
+
+Public page readiness is not measured AI visibility and does not grant private Google data access. Buyer questions are reviewed hypotheses, not measured demand. Aggregate analytics do not establish contact identity. Provider setup, permissions and independent approvals remain necessary. "Implemented" in the capability registry means present in the reviewed source, not deployed or connected for a given customer.

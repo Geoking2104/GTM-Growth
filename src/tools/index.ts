@@ -21,6 +21,9 @@ import { performanceTools } from "./performance.js";
 import { geoTools } from "./geo.js";
 import { indexNowTools } from "./indexnow.js";
 import { geoSuiteTools } from "./geosuite.js";
+import { ecommerceTools } from "./ecommerce.js";
+import { freeSeoTools } from "./free-seo.js";
+import { aiTrackerTools } from "./ai-tracker.js";
 import { success, fail } from "./response.js";
 import {
   accountId,
@@ -205,6 +208,9 @@ export const tools: ToolDefinition[] = [
   ...geoTools,
   ...indexNowTools,
   ...geoSuiteTools,
+  ...ecommerceTools,
+  ...aiTrackerTools,
+  ...freeSeoTools,
 ];
 
 export async function handleToolCall(name: string, args: Record<string, any>) {
@@ -233,3 +239,4 @@ export async function handleToolCall(name: string, args: Record<string, any>) {
     return fail(err);
   }
 }
+

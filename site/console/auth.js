@@ -1,17 +1,25 @@
-/* Connexion Keycloak : OpenID Connect Authorization Code + PKCE (S256), sans
- * bibliothèque. Les jetons restent en sessionStorage (fermeture d'onglet = déconnexion). */
+/* Keycloak sign-in: OpenID Connect Authorization Code + PKCE (S256).
+ * Tokens stay in sessionStorage and are removed when the tab closes. */
 import { OIDC } from "./config.js";
+import { LANG } from "./i18n.js";
+import { featureHandoff } from "./workspace-context.js";
 
 const KEY = "gtm-console-tokens";
 const TENANT_KEY = "gtm-console-tenant";
-/** Tenant découvert (id, issuer, organisation, branding) : détermine l'émetteur utilisé. */
+/** The discovered tenant determines the issuer and organisation branding. */
 export const currentTenant = () => { try { return JSON.parse(sessionStorage.getItem(TENANT_KEY) || "null"); } catch { return null; } };
 export const setTenant = (t) => (t ? sessionStorage.setItem(TENANT_KEY, JSON.stringify(t)) : sessionStorage.removeItem(TENANT_KEY));
 const issuer = () => currentTenant()?.issuer || OIDC.issuer;
 const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const random = (n = 32) => b64url(crypto.getRandomValues(new Uint8Array(n)));
 const endpoint = (path) => `${issuer()}/protocol/openid-connect/${path}`;
-export const accountConsoleUrl = () => `${issuer()}/account/`;
+export const accountConsoleUrl = (base) => {
+  const url = new URL(base || `${issuer()}/account/`);
+  url.searchParams.set('referrer', OIDC.clientId);
+  url.searchParams.set('referrer_uri', `${location.origin}${location.pathname}?lang=${LANG}`);
+  url.searchParams.set('kc_locale', LANG);
+  return url.href;
+};
 const redirectUri = () => `${location.origin}${location.pathname}`;
 
 function save(tokens) {
@@ -22,17 +30,31 @@ function save(tokens) {
 }
 const load = () => { try { return JSON.parse(sessionStorage.getItem(KEY) || "null"); } catch { return null; } };
 
-export async function login(loginHint) {
+/** Shared OIDC authorize redirect (login or account registration).
+ * The endpoint differs: "auth" for sign-in, "registrations" opens the
+ * Keycloak registration form so a first-time visitor can create an account
+ * directly after a public audit, with the same PKCE protection. */
+async function authorize(action, loginHint) {
+  featureHandoff(location, sessionStorage);
   const verifier = random(48);
   const state = random(16);
   const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
   sessionStorage.setItem("gtm-console-pkce", JSON.stringify({ verifier, state }));
   const tenant = currentTenant();
-  // organization:<alias> : Keycloak affiche la connexion de l'organisation (IdP du client, thème).
+  // organization:<alias> selects the tenant's identity provider and theme.
   const scope = tenant?.organization ? `${OIDC.scope} organization:${tenant.organization}` : `${OIDC.scope} organization`;
-  const params = new URLSearchParams({ client_id: OIDC.clientId, response_type: "code", scope, redirect_uri: redirectUri(), state, code_challenge: challenge, code_challenge_method: "S256", ui_locales: "fr" });
+  const params = new URLSearchParams({ client_id: OIDC.clientId, response_type: "code", scope, redirect_uri: redirectUri(), state, code_challenge: challenge, code_challenge_method: "S256", ui_locales: LANG });
   if (loginHint) params.set("login_hint", loginHint);
-  location.assign(`${endpoint("auth")}?${params}`);
+  location.assign(`${endpoint(action)}?${params}`);
+}
+
+export async function login(loginHint) {
+  await authorize("auth", loginHint);
+}
+
+/** Account creation: same OIDC contract, Keycloak's registration endpoint. */
+export async function signup(loginHint) {
+  await authorize("registrations", loginHint);
 }
 
 async function tokenRequest(body) {
@@ -41,7 +63,7 @@ async function tokenRequest(body) {
   return save(await res.json());
 }
 
-/** À appeler au chargement : termine le retour de Keycloak si besoin. */
+/** Complete the Keycloak callback when the console loads. */
 export async function handleRedirect() {
   const params = new URLSearchParams(location.search);
   const code = params.get("code");
@@ -49,7 +71,7 @@ export async function handleRedirect() {
   const pkce = JSON.parse(sessionStorage.getItem("gtm-console-pkce") || "{}");
   sessionStorage.removeItem("gtm-console-pkce");
   history.replaceState(null, "", redirectUri());
-  if (!pkce.state || pkce.state !== params.get("state")) throw new Error("État OIDC invalide, reconnectez-vous.");
+  if (!pkce.state || pkce.state !== params.get("state")) throw new Error(LANG === "en" ? "Invalid OIDC state; please sign in again." : "État OIDC invalide, reconnectez-vous.");
   return tokenRequest({ grant_type: "authorization_code", code, redirect_uri: redirectUri(), code_verifier: pkce.verifier });
 }
 
