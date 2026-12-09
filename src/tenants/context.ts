@@ -24,6 +24,14 @@ export class TenantAccessError extends Error {
   constructor(message: string, readonly status = 403) { super(message); }
 }
 
+export interface ResolveTenantOptions {
+  /** GET /me only: an authenticated shared-realm user whose account has just
+   * been created (no workspace membership yet) receives an empty context
+   * instead of a 403, so the console can welcome and guide them. Every data
+   * route keeps the default deny: scopeRequest still refuses a null tenant. */
+  allowNoTenant?: boolean;
+}
+
 export function organizationsOf(claims: TokenClaims): string[] {
   const org = claims.organization;
   if (!org) return [];
@@ -52,7 +60,7 @@ export function listOrganizationMemberships(claims: TokenClaims, store: TenantSt
   return [...byTenant].map(([id, role]) => ({ id, role }));
 }
 
-export function resolveTenant(claims: TokenClaims, store: TenantStore, primaryIssuer: string, requested?: string): TenantContext {
+export function resolveTenant(claims: TokenClaims, store: TenantStore, primaryIssuer: string, requested?: string, options: ResolveTenantOptions = {}): TenantContext {
   const realmRoles = claims.realm_access?.roles ?? [];
 
   // Dedicated realm tenant: the issuer is the tenant boundary.
@@ -84,7 +92,12 @@ export function resolveTenant(claims: TokenClaims, store: TenantStore, primaryIs
     return { tenant, role: "platform-admin", platformAdmin, memberships };
   }
 
-  if (!memberships.length) throw new TenantAccessError("Ce compte n'est rattaché à aucun tenant actif.");
+  if (!memberships.length) {
+    // Self-registered account without a workspace yet: only the identity
+    // endpoint may describe it; every data route keeps throwing.
+    if (options.allowNoTenant) return { tenant: null, role: "tenant-user", platformAdmin: false, memberships: [] };
+    throw new TenantAccessError("Ce compte n'est rattaché à aucun tenant actif.");
+  }
   const pick = requested ?? (memberships.length === 1 ? memberships[0].id : undefined);
   if (!pick) throw new TenantAccessError("Plusieurs tenants : précisez l'en-tête X-Tenant.", 409);
   const role = byTenant.get(pick);
