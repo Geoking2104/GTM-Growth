@@ -26,7 +26,7 @@ const UI = {
     top: "Les 3 priorités à examiner", seePlan: "Voir le plan complet", next: "Étape de connexion",
 
     planEyebrow: "PLAN D'ACTION 360°", planTitle: "Un plan à transmettre, puis à vérifier",
-    planIntro: "Filtrez par levier. Chaque carte distingue un constat démontré d'une prochaine étape qui nécessite vos données.",
+    planIntro: "Filtrez par levier. Les constats sont regroupés en chantiers ; chaque carte distingue un constat démontré d'une prochaine étape qui nécessite vos données.",
     all: "Tous", priority: "Priorité", effort: "Effort", risk: "Risque", owner: "Responsable", proof: "Preuve", noProof: "Aucune preuve d'échec : étape proposée pour compléter les mesures.",
     why: "Pourquoi agir ?", how: "Comment agir, en 3 étapes", verify: "Comment vérifier ?",
     observed: "Constat observé", conditional: "Étape conditionnelle", readDetails: "Afficher les étapes et la preuve",
@@ -40,6 +40,8 @@ const UI = {
     generalApprove: "Faites relire le changement par le responsable du site avant publication.",
     v2Checks: "contrôles observés / 42", v2Grid: "Visibilité IA de la page · détail des contrôles", v2Eyebrow: "VISIBILITÉ IA (GEO)",
     v2Intro: "Chaque contrôle est soit observé (conforme ou à corriger), soit à vérifier faute de preuve, soit non applicable avec justification. Un contrôle à vérifier ne compte jamais comme un échec.",
+    v2ScopeNote: "Périmètre de cette lecture publique : les 42 contrôles ci-dessous. La citabilité du contenu, les risques de contenu et la préparation par moteur se mesurent avec les données autorisées de votre espace.",
+    v2Compliance: "Conformité des observés",
     v2Measured: "Observé", v2Unknown: "À vérifier", v2Excluded: "Non applicable", v2Status: "Statut", v2Pass: "Conformes", v2Review: "À corriger", v2Category: "Catégorie", v2ObservedCol: "Contrôles observés",
     v2Summary: "Contrôles de visibilité IA", v2Completion: "Contrôles observés", v2Method: "Référentiel de contrôle GEO",
     v2ScoreTitle: "Note de visibilité IA sur 100 : pas encore calculée", v2ScoreDoneTitle: "Les 42 contrôles sont faits", v2ScoreFailedTitle: "Analyse incomplète : aucune note calculée",
@@ -47,14 +49,29 @@ const UI = {
     v2ScoreMissing: "Restent à vérifier :", v2ScoreHow: "Recueillez les preuves manquantes dans votre espace. Certains contrôles demandent un rendu de la page ou des sources indépendantes.",
     v2ScoreDone: "La note sur 100 s’affiche dans votre espace, une fois que vous avez confirmé être propriétaire du site. Elle n’apparaît jamais dans un rapport public sans votre accord.",
     v2ScoreFailed: "La page n’a pas pu être lue entièrement. Relancez l’analyse ; aucune note n’est calculée sur des preuves partielles.", v2ScoreCta: "Compléter l’analyse dans mon espace",
-    visualTitle: "La page, illustrée à partir des éléments lus", visualLabel: "APERÇU RECONSTITUÉ · PAS UNE CAPTURE D’ÉCRAN",
+    visualTitle: "La page, illustrée à partir des éléments lus", visualLabel: "APERÇU RECONSTITUÉ · PAS UNE CAPTURE D'ÉCRAN",
     visualNote: "Titre, description et titres de section proviennent de la réponse HTML. La mise en page d'origine n'a pas été capturée. Pour une capture authentique, vérifiez la propriété du domaine et autorisez un rendu isolé.",
     visualSnippet: "Aperçu du résultat de recherche", visualOutline: "Titres observés sur la page", visualMissing: "Non trouvé dans le HTML",
+    visualCounts: (h2, h3) => `Arborescence observée : ${h2} section${h2 > 1 ? "s" : ""} H2 · ${h3} sous-section${h3 > 1 ? "s" : ""} H3`,
     connectionsTitle: "Compléter les mesures dans votre espace sécurisé", connectionsIntro: "Ces données ne sont pas déductibles d'une lecture publique. Activez uniquement les sources qui vous appartiennent.",
     connectionOpen: "Ouvrir le module", connectionAi: "Réponses réelles des moteurs IA", connectionCrm: "Conversions et parcours CRM", connectionSocial: "Réseaux sociaux et liens entrants",
     connectionAiNote: "Compte API autorisé ou import de réponses horodatées. Une requête moteur peut être facturée ; validation requise.",
     connectionCrmNote: "Événements GA4/CRM et identités explicites, avec accès cloisonné par client et consentement.",
     connectionSocialNote: "Profils déclarés, analytics autorisées et sources de liens entrants indépendantes à fournir ou connecter.",
+    connectionAiUnlocks: "Débloque : réponses réelles des moteurs, citations observées, part de voix.",
+    connectionCrmUnlocks: "Débloque : conversions GA4/CRM, parcours clients, attribution.",
+    connectionSocialUnlocks: "Débloque : liens entrants, engagement, signaux de provenance.",
+    summaryEyebrow: "SYNTHÈSE", summaryTitle: "L'essentiel en une page",
+    summaryProgress: (done, passed, review, todo) => `${done} contrôles sur 42 prouvés · ${passed} conformes · ${review} à corriger · ${todo} en attente de preuve`,
+    summaryScore: "Aucune note sur 100 n'est affichée tant que tous les contrôles ne sont pas faits.",
+    tocTitle: "Sommaire", tocVisual: "La page, illustrée", tocV2: "Visibilité IA · 42 contrôles", tocPlan: "Plan d'action par chantier", tocNext: "Pour compléter la mesure",
+    nextStepsTitle: "Prochaines étapes",
+    nextSteps: [
+      "Prouvez que vous êtes propriétaire du domaine : cela débloque les contrôles en attente de preuve, la note sur 100 et une capture authentique de la page.",
+      "Ouvrez uniquement les sources qui vous appartiennent : Search Console, moteur IA, GA4/CRM, réseaux sociaux.",
+      "Relancez la même lecture sur la même URL : la comparaison conserve la date et la méthode, sans avant/après inventé.",
+    ],
+    printFooter: "GTM Growth · gtm.kayroslab.com",
   },
   en: {
     eyebrow: "FREE 360° DIAGNOSTIC", title: "Your visibility, made understandable",
@@ -71,7 +88,7 @@ const UI = {
     top: "Top 3 priorities to review", seePlan: "View the full action plan", next: "Connection step",
 
     planEyebrow: "360° ACTION PLAN", planTitle: "A plan you can hand off and verify",
-    planIntro: "Filter by channel. Every card distinguishes a proven observation from a next step requiring your own data.",
+    planIntro: "Filter by channel. Findings are grouped into workstreams; every card distinguishes a proven observation from a next step requiring your own data.",
     all: "All", priority: "Priority", effort: "Effort", risk: "Risk", owner: "Owner", proof: "Evidence", noProof: "No failure observed: this step would complete the measurement.",
     why: "Why does this matter?", how: "How to act in 3 steps", verify: "How to verify",
     observed: "Observed finding", conditional: "Conditional next step", readDetails: "View instructions and evidence",
@@ -85,6 +102,8 @@ const UI = {
     generalApprove: "Have the website owner review the change before it is published.",
     v2Checks: "observed / 42 controls", v2Grid: "AI visibility of this page · check details", v2Eyebrow: "AI VISIBILITY (GEO)",
     v2Intro: "Every check is either observed (passed or to fix), still to verify for lack of proof, or not applicable with a reason. A check still to verify never counts as a failure.",
+    v2ScopeNote: "Scope of this public read: the 42 controls below. Content citability, content risks and per-engine readiness are measured with the authorised data of your workspace.",
+    v2Compliance: "Compliance among observed",
     v2Measured: "Observed", v2Unknown: "To verify", v2Excluded: "Not applicable", v2Status: "Status", v2Pass: "Passed", v2Review: "To fix", v2Category: "Category", v2ObservedCol: "Checks observed",
     v2Summary: "AI visibility checks", v2Completion: "Checks observed", v2Method: "GEO check framework",
     v2ScoreTitle: "AI visibility score out of 100: not calculated yet", v2ScoreDoneTitle: "All 42 checks are done", v2ScoreFailedTitle: "Incomplete analysis: no score calculated",
@@ -95,11 +114,26 @@ const UI = {
     visualTitle: "Your page, illustrated using observed HTML", visualLabel: "RECONSTRUCTED PREVIEW · NOT A SCREENSHOT",
     visualNote: "The title, description and headings come from the HTML response. The original visual layout was not captured. Verify domain ownership and authorise isolated rendering for an authentic screenshot.",
     visualSnippet: "Search-result preview", visualOutline: "Headings observed on the page", visualMissing: "Not found in HTML",
+    visualCounts: (h2, h3) => `Observed outline: ${h2} H2 section${h2 === 1 ? "" : "s"} · ${h3} H3 subsection${h3 === 1 ? "" : "s"}`,
     connectionsTitle: "Complete measurement in your secure workspace", connectionsIntro: "These sources cannot be inferred from a public page. Activate only sources you own or are authorised to access.",
     connectionOpen: "Open module", connectionAi: "Real AI-engine answers", connectionCrm: "CRM conversions and journeys", connectionSocial: "Social networks and inbound links",
     connectionAiNote: "Authorised API account or dated answer import. A model request may incur costs and requires confirmation.",
     connectionCrmNote: "GA4/CRM events and explicitly linked identities, with tenant isolation and consent.",
     connectionSocialNote: "Declared profiles, authorised analytics and independent inbound-link sources to supply or connect.",
+    connectionAiUnlocks: "Unlocks: real engine answers, observed citations, share of voice.",
+    connectionCrmUnlocks: "Unlocks: GA4/CRM conversions, customer journeys, attribution.",
+    connectionSocialUnlocks: "Unlocks: inbound links, engagement, referral signals.",
+    summaryEyebrow: "EXECUTIVE SUMMARY", summaryTitle: "The essentials on one page",
+    summaryProgress: (done, passed, review, todo) => `${done} of 42 controls proven · ${passed} passed · ${review} to fix · ${todo} awaiting evidence`,
+    summaryScore: "No score out of 100 is shown until every check is done.",
+    tocTitle: "Contents", tocVisual: "The page, illustrated", tocV2: "AI visibility · 42 checks", tocPlan: "Action plan by workstream", tocNext: "To complete the measurement",
+    nextStepsTitle: "Next steps",
+    nextSteps: [
+      "Prove you own the domain: this unlocks the checks awaiting evidence, the score out of 100 and an authentic page capture.",
+      "Open only the sources you own: Search Console, AI engine, GA4/CRM, social networks.",
+      "Run the same read on the same URL again: the comparison keeps the date and the method, with no invented before/after.",
+    ],
+    printFooter: "GTM Growth · gtm.kayroslab.com",
   },
 };
 
@@ -271,7 +305,6 @@ function renderSourcePreview(report, lang, copy) {
   chrome.append(span("report360-browser-dots", "● ● ●"), span("report360-browser-url", report.sourceUrl));
   browserFrame.append(chrome);
   const snippet = el("div", "report360-search-result");
-  snippet.append(el("small", "", report.sourceUrl));
   snippet.append(el("strong", "report360-search-title", model.title || copy.visualMissing));
   snippet.append(el("p", "", model.description || copy.visualMissing));
   browserFrame.append(snippet); search.append(browserFrame);
@@ -395,22 +428,31 @@ function renderScoreStatus(v2, lang, copy, { measured, excluded, unknown }, work
   return box;
 }
 
-function renderConnections(lang, copy) {
-  const section = el("section", "report360-connections");
+function renderConnections(report, lang, copy) {
+  const section = el("section", "report360-connections"); section.id = "c-report360-connections";
   section.append(el("p", "report360-eyebrow", copy.next), el("h2", "", copy.connectionsTitle), el("p", "report360-subtitle", copy.connectionsIntro));
   const items = [
-    ["ai", copy.connectionAi, copy.connectionAiNote],
-    ["crm", copy.connectionCrm, copy.connectionCrmNote],
-    ["social", copy.connectionSocial, copy.connectionSocialNote],
+    ["ai", copy.connectionAi, copy.connectionAiNote, copy.connectionAiUnlocks],
+    ["crm", copy.connectionCrm, copy.connectionCrmNote, copy.connectionCrmUnlocks],
+    ["social", copy.connectionSocial, copy.connectionSocialNote, copy.connectionSocialUnlocks],
   ];
   const grid = el("div", "report360-connection-grid");
-  for (const [id, label, note] of items) {
+  for (const [id, label, note, unlocks] of items) {
     const card = el("article", `report360-connection report360-connection-${id}`);
     const pillar = PILLARS.find(p => p.id === id);
     card.append(span("report360-glyph", pillar?.symbol || "↗"), el("h3", "", label), el("p", "", note));
+    card.append(el("p", "report360-connection-unlocks", unlocks));
     card.append(pillarLink(pillar, lang, copy)); grid.append(card);
   }
-  section.append(grid); return section;
+  section.append(grid);
+  // Dated next steps: what opening each access actually unlocks, in order.
+  const nextSteps = el("div", "report360-next-steps");
+  nextSteps.append(el("h3", "", copy.nextStepsTitle));
+  const list = el("ol", "report360-next-steps-list");
+  for (const step of copy.nextSteps) list.append(el("li", "", step));
+  nextSteps.append(list);
+  section.append(nextSteps);
+  return section;
 }
 
 // One pair of handlers per page. A second audit replaces the report in the DOM.
@@ -602,11 +644,12 @@ export function renderFreeReport360(report, language = "fr", { invitationId = nu
   meta.append(date, el("span", "", copy.scope));
   meta.append(safeLink(report.sourceUrl, report.sourceUrl, "report360-source")); lead.append(meta); section.append(lead);
 
+  const preview = renderSourcePreview(report, lang, copy);
+
   const pillars = el("div", "report360-pillars");
   for (const p of PILLARS) { const model = report.pillars.find(item => item.id === p.id); if (model) { const card = pillarCard(model, lang, copy); if (card) pillars.append(card); } }
   pillars.id = "report360-channels";
   section.append(pillars);
-  const preview = renderSourcePreview(report, lang, copy);
   if (preview) section.append(preview);
   const workspaceHref = invitationId ? `/console/?lang=${lang}#c-login-form` : "#c-login-form";
   const v2Grid = renderV2Grid(report, lang, copy, workspaceHref);
@@ -615,7 +658,7 @@ export function renderFreeReport360(report, language = "fr", { invitationId = nu
   const decision = renderDecisionSummary(brief, lang);
   lead.after(decision);
   const plan = renderActionPlan(report, lang, null, brief);
-  section.append(plan, renderConnections(lang, copy), renderExecution(brief, lang));
+  section.append(plan, renderConnections(report, lang, copy), renderExecution(brief, lang));
   const footer = el("footer", "report360-footer");
   const download = el("a", "report360-print", lang === "fr" ? "Télécharger le rapport PDF" : "Download the PDF report");
   download.href = invitationId ? `/api/report-access/download?id=${encodeURIComponent(invitationId)}&lang=${lang}&format=pdf` : "#report-invitation";
