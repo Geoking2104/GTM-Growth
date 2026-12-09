@@ -81,6 +81,7 @@ describe("free read", () => {
     expect(result.report360.actions.filter(a => a.pillar === "geo" && a.kind === "observed_fix")
       .every(a => a.checkId && a.proof?.sourceUrl.startsWith("https://"))).toBe(true);
     expect(result.report360.sourcePreview).toMatchObject({ title: "Acme analytics for B2B teams", heading: "Acme", screenshotUrl: null });
+    expect(result.report360.sourcePreview?.headingCounts).toEqual({ h2: 2, h3: 0 });
     expect(requests.filter(url => url === "https://acme.com/")).toHaveLength(1);
     expect(requests.filter(url => url === "https://acme.com/robots.txt")).toHaveLength(1);
     expect(requests.filter(url => url === "https://acme.com/sitemap.xml")).toHaveLength(1);
@@ -138,6 +139,8 @@ describe("free read", () => {
       htmlLang: "en",
       h1: ["Acme"],
       h2: ["What we measure", "How it works"],
+      h3: [],
+      headingCounts: { h2: 2, h3: 0 },
     });
   });
 

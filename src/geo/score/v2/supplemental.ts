@@ -121,7 +121,7 @@ export function collectSupplementalV2(
       unknown("R05", "Specific/fallback rules use patterns requiring a fully qualified matcher");
     } else {
       observe("R05", specific.every(([, allowed]) => allowed === fallback),
-        `Path ${path}; wildcard=${fallback}; specific=${JSON.stringify(specific)}; unspecified bots inherit fallback`,
+        `Path ${path}; wildcard=${fallback}; specific=${JSON.stringify(specific)}; unspecified bots inherit fallback: ${decisions.filter(([bot]) => !Object.keys(robots.groups).some(key => key.toLowerCase() === bot.toLowerCase())).map(([bot]) => bot).join(", ") || "none"}`,
         new URL("/robots.txt", origin).href);
     }
   }
@@ -259,9 +259,14 @@ export function collectSupplementalV2(
 
     const social = analyzeSocialLinks(pageUrl, sources.pageHtml!);
     const mismatched = new Set(social.outboundProfiles.map(profile => profile.platform)).size !== social.outboundProfiles.length;
-    observe("B03", social.outboundProfiles.length > 0 && !mismatched &&
-      social.outboundProfiles.every(profile => profile.sources.includes("anchor") && profile.sources.includes("schema_sameAs")),
-      `Social outbound links: ${JSON.stringify(social.outboundProfiles.map(item => ({ platform: item.platform, url: item.url, sources: item.sources })))}`);
+    const doubleDeclared = social.outboundProfiles.filter(profile => profile.sources.includes("anchor") && profile.sources.includes("schema_sameAs"));
+    // The proof must name the exact criterion that is not met: a "Review"
+    // without a reason reads as a measurement error to the report reader.
+    observe("B03", social.outboundProfiles.length > 0 && !mismatched && doubleDeclared.length === social.outboundProfiles.length,
+      `Social outbound links: ${JSON.stringify(social.outboundProfiles.map(item => ({ platform: item.platform, url: item.url, sources: item.sources })))}` +
+      `; criteria: at least one outbound profile=${social.outboundProfiles.length > 0 ? "met" : "missing"}` +
+      `; one platform per profile (no duplicates)=${!mismatched ? "met" : "missing"}` +
+      `; declared in both a visible anchor and schema sameAs=${doubleDeclared.length}/${social.outboundProfiles.length}`);
 
     const articles = schema.objects.filter(node => ["Article", "BlogPosting", "NewsArticle"].some(type => hasType(node, type)));
     if (!articles.length) unknown("B05", "No editorial article or verified expertise declaration is in the audited page snapshot");
