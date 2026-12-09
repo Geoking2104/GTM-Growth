@@ -63,7 +63,7 @@ export function auditMeta(
       titleOk ? WEIGHTS.meta_title : title ? META_TITLE_PARTIAL_SCORE : 0,
       WEIGHTS.meta_title,
       titleOk ? "pass" : title ? "partial" : "fail",
-      title ? `${data.titleLength} characters: "${title.slice(0, 80)}"` : "No <title>",
+      title ? `${data.titleLength} characters (target ${TITLE_MIN}–${TITLE_MAX}): "${title.slice(0, 80)}"` : "No <title>",
       titleOk ? undefined : `Write a title of ${TITLE_MIN}–${TITLE_MAX} characters that names the entity and the page topic.`
     ),
     check(
