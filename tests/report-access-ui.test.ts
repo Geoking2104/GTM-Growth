@@ -32,6 +32,8 @@ describe("public report delivery experience", () => {
     expect(js).toContain("/verify");
     expect(js).toContain("/download?id=");
     expect(js).not.toContain("localStorage");
+    expect(document.querySelector("#report-resend")?.getAttribute("type")).toBe("button");
+    expect(js).toContain("/resend");
     expect(css).toContain("@media(max-width:660px)");
   });
 });

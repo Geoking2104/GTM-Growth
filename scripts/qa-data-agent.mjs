@@ -14,7 +14,7 @@ try {
 for(const lang of ['fr','en']) for(const width of [390,1440]) {
  const page=await browser.newPage({viewport:{width,height:1000}}); const errors=[]; page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(()=>{localStorage.setItem('gtm-console-wizard-v1:acme:user','done');});
- await page.route('**/console/auth.js',r=>r.fulfill({contentType:'text/javascript',body:'export const handleRedirect=async()=>({}), accessToken=async()=>"qa-fixture", currentTenant=()=>null, setTenant=()=>{}, accountConsoleUrl=()=>"#tracking", login=async()=>{}, logout=()=>{};'}));
+ await page.route('**/console/auth.js',r=>r.fulfill({contentType:'text/javascript',body:'export const handleRedirect=async()=>({}), accessToken=async()=>"qa-fixture", currentTenant=()=>null, setTenant=()=>{}, accountConsoleUrl=()=>"#tracking", login=async()=>{}, logout=()=>{},signup=async()=>{};'}));
  let profile={role:'marketer',goal:'leads',stage:'grow',audience:lang==='fr'?'Dirigeants de PME (exemple de test)':'SME owners (test fixture)',target:{metric:'sessions',value:500}};
  await page.route('**/api/**',async r=>{
  const url=new URL(r.request().url()); const body=r.request().postDataJSON(); let data, status=200;

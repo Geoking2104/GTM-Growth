@@ -130,6 +130,15 @@ describe("isolation stricte entre tenants", () => {
     expect((await (await call("/c/me", acmeUser)).json()).tenant.siteProfiles["acme.fr"]).toMatchObject({ name: "ACME", industry: "Commerce" });
     expect((await (await call("/c/me", superAdmin, undefined, { "X-Tenant": "globex" })).json()).tenant.siteProfiles).toEqual({});
   });
+  it("qualifie le projet de croissance déclaré par l'espace (U01.03)", async () => {
+    const project = { goal: "leads", offer: "Audit GEO", audience: "PME françaises", market: "France, français" };
+    expect((await call("/c/tenant/settings", acmeUser, { growthProfile: project })).status).toBe(403);
+    expect((await call("/c/tenant/settings", acmeAdmin, { growthProfile: { ...project, goal: "viral" } })).status).toBe(400);
+    expect((await call("/c/tenant/settings", acmeAdmin, { growthProfile: { ...project, offer: 12 } })).status).toBe(400);
+    expect((await call("/c/tenant/settings", acmeAdmin, { growthProfile: project })).status).toBe(200);
+    expect((await (await call("/c/me", acmeUser)).json()).tenant.growthProfile).toMatchObject({ goal: "leads", market: "France, français" });
+    expect((await (await call("/c/me", superAdmin, undefined, { "X-Tenant": "globex" })).json()).tenant.growthProfile).toBe(null);
+  });
   it("segmente le client sans modifier ses autorisations", async () => {
     expect((await call("/c/tenant/settings", acmeUser, { usageType: "agency" })).status).toBe(403);
     expect((await call("/c/tenant/settings", acmeAdmin, { usageType: "invalid" })).status).toBe(400);

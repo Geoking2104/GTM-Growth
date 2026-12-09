@@ -54,11 +54,14 @@
       </form>
       <section id="c-public-read" class="c-public-read" hidden aria-live="polite"></section>
       <section class="public-login-card" data-card-art="agents" aria-labelledby="public-login-title">
-        <div><p class="public-eyebrow">ALLER PLUS LOIN</p><h2 id="public-login-title">Continuez dans votre espace</h2><p>Connectez-vous pour retrouver le démarrage guidé et les analyses détaillées de vos domaines autorisés.</p><img id="c-login-logo" class="c-logo" alt="Logo GTM Growth" aria-hidden="true" hidden></div>
+        <div><p class="public-eyebrow">ALLER PLUS LOIN</p><h2 id="public-login-title">Continuez dans votre espace</h2><p>Connectez-vous, ou créez votre compte depuis votre audit gratuit, pour retrouver le démarrage guidé et les analyses détaillées de vos domaines autorisés.</p><img id="c-login-logo" class="c-logo" alt="Logo GTM Growth" aria-hidden="true" hidden></div>
         <div><form id="c-login-form" class="c-form">
           <label class="c-field"><span data-i18n="email">E-mail professionnel</span><input id="c-login-email" type="email" autocomplete="username" placeholder="prenom@entreprise.fr"></label>
           <button id="c-login-btn" class="btn btn-small" type="submit" data-i18n="continue">Continuer</button>
-        </form><p id="c-login-error" class="c-error" role="alert"></p><p class="public-login-help" data-i18n="loginHelp">Votre espace client est détecté à partir de votre e-mail, du sous-domaine ou du lien ?tenant=client.</p></div>
+        </form><p id="c-login-error" class="c-error" role="alert"></p><p class="public-login-help" data-i18n="loginHelp">Votre espace client est détecté à partir de votre e-mail, du sous-domaine ou du lien ?tenant=client.</p>
+        <p class="public-signup-sep" data-i18n="signupSep">Pas encore de compte ?</p>
+        <button id="c-signup-btn" class="btn btn-small" type="button" data-i18n="signupCta">Créer mon compte et garder ce rapport</button>
+        <p class="public-micro" data-i18n="signupNote">La création de compte reprend votre audit gratuit tel quel.</p></div>
       </section>
     </main>
   </div>
@@ -66,6 +69,7 @@
 
 <!-- Console : reprend exactement la structure de la section #console du site -->
 <div id="c-app" class="app c-app" hidden>
+  <a class="skip-link" href="#c-panel" data-i18n="skipToContent">Aller au contenu principal</a>
   <div class="app-body">
     <aside class="app-side">
       <button type="button" class="app-switch" id="c-switch" aria-expanded="false" aria-controls="c-picker">
@@ -90,9 +94,9 @@
       <ul class="app-nav" id="c-nav-act"></ul>
       <a class="app-side-foot" id="c-account" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2 2M16.4 16.4l2 2M18.4 5.6l-2 2M7.6 16.4l-2 2"/></svg><span data-i18n="settings">Mon compte</span></a>
     </aside>
-    <div class="app-main">
+    <main class="app-main">
       <div class="app-head">
-        <p class="app-crumb"><span id="c-crumb-site">—</span> <span aria-hidden="true">▸</span> <strong id="c-crumb">Vue d’ensemble</strong></p>
+        <p class="app-crumb"><span id="c-crumb-site">—</span> <span aria-hidden="true">▸</span> <strong id="c-crumb" aria-live="polite">Vue d’ensemble</strong></p>
         <div class="app-filters">
           <span class="app-pill dashed" id="c-user"></span>
           <span class="app-pill" id="c-live"></span>
@@ -108,10 +112,11 @@
         <ul id="c-background-jobs" aria-live="polite"></ul>
       </details>
       <div id="c-panels"></div>
-    </div>
+    </main>
   </div>
 </div>
 <script type="module" src="app.js"></script>
+<script type="module" src="signup-entry.js"></script>
 <script type="module" src="locale-shell.js"></script>
 </body>
 </html>

@@ -227,8 +227,32 @@ Source: `src/tools/custom-events.ts`. Service-account GA4 read access; optional 
 | `analyze_custom_event` | Analyze a specific event in GA4: volume, users, daily trend, and classification (custom vs standard). |
 | `suggest_custom_event_config` | Propose a ready-to-use GTM configuration for a custom GA4 event: tag type, parameters, trigger, dataLayer example, and implementation steps. Optionally checks if the event is already configured in a GTM workspace. |
 
+## Free SEO research (OAuth member only)
+
+Source: `src/tools/free-seo.ts`. Read-only, no paid provider calls, no write tools. Explicit current member workspace required; static and unscoped credentials refused.
+
+| Tool | Stable contract |
+| --- | --- |
+| `free_seo.project_memory` | Read editable business context (read-only via MCP). |
+| `free_seo.keywords` | Read retained query/page evidence and lexical clusters by source, scope and period. |
+| `free_seo.rank_history` | Read comparable imported rank history. |
+| `free_seo.prompt_hypotheses` | Generate deterministic question hypotheses, no AI demand or collection. |
+| `free_seo.site_audits` | List verified-host static crawl jobs and progress. |
+
+## MCP Apps
+
+See [MCP Apps](APPS.md) for the read-only UI resources attached to seven existing tools, supported result projections and compatibility limits. No tool contract or external write policy is changed.
+
 ## Versioning
 
 This reference is updated in the same pull request as any tool change. The
 tool inventory above is generated from the descriptions in `src/tools/*.ts`;
 the two must never drift. CI runs the full tool tree (`pnpm test`).
+
+## Technical SEO health (member OAuth)
+
+| Tool | Purpose |
+| --- | --- |
+| `free_seo.technical_rules` | Bilingual versioned static rule registry; no network. |
+| `free_seo.technical_findings` | Paged retained observations for a verified-domain audit. |
+| `free_seo.technical_gate` | Required-rule comparison of completed same-scope samples; read only. |
