@@ -155,6 +155,13 @@
 
 ### Fixed
 
+- Restore a green test suite (composite CI job): the member actions panel
+  now reads the unified registry (/actions/unified) alongside the catalog and
+  the ledger, and the read-only gesture test expects that third read; static
+  i18n lookups (skip link, login labels) read the data-i18n attribute instead
+  of dataset so they translate in every DOM environment; the design-system
+  reuse test asserts the v-source badge is reused from visuals.js through
+  sourceBadge instead of a literal class copy.
 - Replace the generic automatic setup modal with the nonblocking coach welcome;
   retain the setup wizard for explicit onboarding requests.
 - Replace the static "Live" date with the time of a successful response, and
