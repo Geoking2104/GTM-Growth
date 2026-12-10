@@ -211,7 +211,8 @@ built. In short:
   (`MARKET_DATA_ENABLED`), agent operation proposals
   (`PAP_OPERATIONS_ENABLED`), durable scheduled collections
   (`VISIBILITY_JOBS_ENABLED`, requires PostgreSQL and Redis), scheduled report
-  follow-ups (`REPORT_FOLLOW_UPS_ENABLED`), external report sharing (`AGENCY_SHARE_ENABLED`), Apply Mode writes, cloud billing
+  follow-ups (`REPORT_FOLLOW_UPS_ENABLED`), external report sharing (`AGENCY_SHARE_ENABLED`; every share is bound
+  to one recipient email and reads require a one-time code verification through the report SMTP sender), Apply Mode writes, cloud billing
   (Solo and Agency plans; no live Mollie merchant connection is claimed).
 - **Not yet implemented / outside the code**: live deployment of the public
   GEO v2 renderer service, production Apply Mode writers deployment, named

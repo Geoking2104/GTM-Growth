@@ -4,6 +4,36 @@
 
 ### Added
 
+- Verified recipient access and client portfolio for agency share links
+  (U04.06): every new share is bound to one recipient email address —
+  validated, normalised, and stored only as a SHA-256 digest, so the raw
+  address never enters the decision store, the audit log or any export. The
+  capability link still identifies the share but no longer grants reads by
+  itself: the recipient verifies the share's email address with a one-time
+  6-digit code (15-minute TTL, max 5 attempts, bounded to 6 challenges per
+  recipient per day, mailed through the strict-TLS report SMTP sender —
+  `createAgencyShareCodeSender`) and receives a 60-minute session kept in
+  memory only, bound to the exact tenant, recipient digest and pinned
+  revision (src/report/agency-share-access.ts). Wrong addresses, revoked,
+  expired and unknown shares are all one generic unavailable, so nothing is
+  enumerable. New standalone routes: /api/agency/share/challenge, /verify
+  and /portfolio under the existing per-IP rate limit; the read route now
+  authenticates either a legacy bearer link (shares created before the
+  recipient binding keep the pilot behaviour until they expire or are
+  revoked) or a verified session by share ID. Once verified, the
+  recipient's portfolio lists every active share addressed to the same
+  email for that tenant and opens any of them without a second link; no
+  cross-tenant access and no shares addressed to anyone else. Every read
+  is re-checked before and after asynchronous rendering (revocation,
+  expiry, tenant suspension, scope change, report deletion, feature
+  disable). External sharing stays off by default: AGENCY_SHARE_ENABLED
+  must still be set explicitly, and recipient verification additionally
+  requires the report SMTP settings — without a configured sender,
+  challenges fail closed and recipient-bound shares stay unreadable. The
+  client portal renders the bilingual verification form (email + one-time
+  code) and the recipient's shared-reports navigation, with the token and
+  session in memory only. No new dependency.
+
 - Consistent GTM Growth branding on every Report Studio surface (U04.05):
   one shared house identity (`defaultBrand`, `resolveBrand` in
   src/report-access/brand.ts — name "GTM Growth", accent #6935dc, and a
