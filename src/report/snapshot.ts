@@ -6,15 +6,19 @@
  * projection of the stored revision: it adds no value, invents no finding
  * and redacts nothing (the redaction policy is declared verbatim); the
  * content digest identifies the exact revision any export was rendered
- * from, and every export carries it. */
+ * from, and every export carries it. U04.02 extends the same contract with
+ * the executive first page (src/report/executive.ts): a pure localized
+ * projection of these same fields, so every surface leads with it. */
 import { createHash } from "node:crypto";
+import { executivePage } from "./executive.js";
+import type { ExecutivePage } from "./executive.js";
 import type { StudioAction, StudioRevision, StudioSection } from "./studio.js";
 import type { WhiteLabelBrand } from "../report-access/brand.js";
 
-export const SNAPSHOT_MODEL_VERSION = 1;
+export const SNAPSHOT_MODEL_VERSION = 2;
 /** Rendering contract version: bump when an export layout changes the way
  * snapshot values are presented, so consumers can compare generations. */
-export const SNAPSHOT_RENDER_VERSION = 1;
+export const SNAPSHOT_RENDER_VERSION = 2;
 
 /** One normalized figure: a counted value derived from the revision, never a
  * computed estimate. Fixtures compare these across exports. */
@@ -43,6 +47,10 @@ export interface ReportSnapshot {
   findings: StudioSection[];
   figures: SnapshotFigure[];
   actionPlan: StudioAction[];
+  /** U04.02 — Executive first page: main action, top three priorities,
+   * grouped corrections, the 42 GEO control statuses and the missing
+   * sources with what access unlocks. Pure projection of the fields above. */
+  executive: ExecutivePage;
   references: SnapshotReference[];
   /** Declared redaction policy: every field is exported verbatim. */
   redaction: { policy: "verbatim" };
@@ -57,7 +65,7 @@ export function snapshotDigest(snapshot: Omit<ReportSnapshot, "contentDigest">):
   return createHash("sha256").update(JSON.stringify([
     snapshot.modelVersion, snapshot.renderVersion, snapshot.id, snapshot.revision, snapshot.createdAt,
     snapshot.locale, snapshot.tenantScope, snapshot.templateVersion, snapshot.branding,
-    snapshot.findings, snapshot.figures, snapshot.actionPlan, snapshot.references, snapshot.redaction,
+    snapshot.findings, snapshot.figures, snapshot.actionPlan, snapshot.executive, snapshot.references, snapshot.redaction,
   ]), "utf8").digest("hex");
 }
 
@@ -84,6 +92,7 @@ export function reportSnapshot(id: string, revision: StudioRevision): ReportSnap
     findings: revision.sections,
     figures,
     actionPlan: revision.actions,
+    executive: executivePage(revision.template.language, revision.sections, revision.actions),
     references: revision.sections.flatMap(section => section.auditRef ? [{ module: section.module, id: section.auditRef.id, start: section.auditRef.start, method: section.auditRef.method }] : []),
     redaction: { policy: "verbatim" },
   };
@@ -91,9 +100,10 @@ export function reportSnapshot(id: string, revision: StudioRevision): ReportSnap
 }
 
 /** Client-portal projection of the snapshot: the same canonical values every
- * export renders — same findings, figures, action plan, locale, revision,
- * references and digest — without the workspace-internal fields (report ID,
- * scope fingerprint, internal template ID). */
+ * export renders — same findings, figures, action plan, executive first
+ * page, locale, revision, references and digest — without the
+ * workspace-internal fields (report ID, scope fingerprint, internal
+ * template ID). */
 export type SnapshotPresentation = Omit<ReportSnapshot, "id" | "tenantScope" | "templateVersion">;
 export function snapshotPresentation(snapshot: ReportSnapshot): SnapshotPresentation {
   return {
@@ -101,7 +111,8 @@ export function snapshotPresentation(snapshot: ReportSnapshot): SnapshotPresenta
     revision: snapshot.revision, createdAt: snapshot.createdAt,
     title: snapshot.title, summary: snapshot.summary, locale: snapshot.locale,
     branding: snapshot.branding, findings: snapshot.findings, figures: snapshot.figures,
-    actionPlan: snapshot.actionPlan, references: snapshot.references,
+    actionPlan: snapshot.actionPlan, executive: snapshot.executive,
+    references: snapshot.references,
     redaction: snapshot.redaction, contentDigest: snapshot.contentDigest,
   };
 }

@@ -15,7 +15,21 @@ function draw(view){
  q("brand").textContent=r.branding?.name||r.brand?.name||"GTM Growth";
  q("title").textContent=r.title;
  q("date").textContent="v"+r.revision+" · "+r.createdAt+(r.contentDigest?" · digest "+String(r.contentDigest).slice(0,12):"");status.textContent=L("Rapport partagé en lecture seule. La date de chaque observation figure dans le rapport.","Shared read-only report. Observation dates are included in the report.");content.replaceChildren();downloads.replaceChildren();
- const summary=el("section");summary.append(el("h2",L("Synthèse déclarée","Declared summary")),el("p",r.summary||"—"));content.append(summary);
+ const summary=el("section");summary.append(el("h2",L("Synthèse déclarée","Declared summary")),el("p",r.summary||"—"));
+ // U04.02 — the executive first page leads, so the reader identifies the
+ // main action without the specialist detail. Values come pre-localized
+ // from the canonical snapshot; only the section labels use the portal L().
+ if(r.executive){
+  const e=r.executive,section=el("section");section.className="exec";
+  section.append(el("h2",e.title));
+  section.append(e.mainAction?el("p",L("Action principale","Main action")+" : "+e.mainAction.channel+" · "+e.mainAction.title+" · "+e.mainAction.owner+" · "+e.mainAction.start+" — "+e.mainAction.end):el("p",e.mainActionNote));
+  if(e.priorities.length){const ol=el("ol");for(const p of e.priorities)ol.append(el("li",p.channel+" · "+p.title+" · "+p.owner+" · "+p.start+" — "+p.end));section.append(el("h3",L("Trois priorités","Top three priorities")),ol);}else section.append(el("p",e.prioritiesNote));
+  if(e.corrections.length){const ul=el("ul");for(const c of e.corrections)ul.append(el("li",c.control+" · "+c.occurrences+" · "+c.failures+" / "+c.unknowns+(c.action?" · "+c.action:"")));section.append(el("h3",L("Correctifs groupés","Grouped corrections")),ul);}else section.append(el("p",e.correctionsNote));
+  const g=e.geoControls,cats=el("ul");for(const c of g.categories)cats.append(el("li",c.id+" · "+c.controls+" · "+c.points));section.append(el("h3",L("Contrôles GEO","GEO controls")),el("p",g.totalControls+" · "+g.totalPoints+" · "+L("mesurés","measured")+" "+g.evidencedControls+" / "+L("inconnus","unknown")+" "+g.unknownControls),cats,el("p",g.note),el("p",g.unlock));
+  if(e.missingSources.length){const ul=el("ul");for(const m of e.missingSources)ul.append(el("li",m.module+" — "+m.missing+" "+m.unlocks));section.append(el("h3",L("Sources manquantes","Missing sources")),ul);}
+  content.append(section);
+ }
+ content.append(summary);
  const names={keywords:L("Requêtes SEO","SEO queries"),ranks:L("Historique des positions","Rank history"),audits:L("Audits techniques","Technical audits"),geo:L("Préparation GEO","GEO readiness"),technical:L("Santé technique SEO","Technical SEO health")};
  for(const s of (r.findings||r.sections||[])){const section=el("section"),wrap=el("div");wrap.className="tablewrap";section.append(el("h2",names[s.module]||s.module),el("p",s.scope+" · "+s.status+" · "+s.rows.length+"/"+s.totalRows),el("p",s.note));const table=el("table"),head=el("thead"),tr=el("tr");for(const col of s.columns){const th=el("th",col);th.scope="col";tr.append(th);}head.append(tr);table.append(head);const body=el("tbody");for(const row of s.rows){const tr=el("tr");for(const cell of row)tr.append(el("td",cell));body.append(tr);}table.append(body);wrap.append(table);section.append(wrap);content.append(section);}
  const plan=el("section");plan.append(el("h2",L("Plan d’action proposé","Proposed action plan")));for(const a of (r.actionPlan||r.actions||[])){const row=el("div");row.className="action";row.append(el("strong",a.channel+" · "+a.title),el("p",a.owner+" · "+a.start+" — "+a.end+" · "+a.criterion));plan.append(row);}content.append(plan);

@@ -22,7 +22,7 @@ function memberRevision(id: string, revision: number) {
 export const reportSnapshotTools: ToolDefinition[] = [
   {
     name: "report_studio.snapshot",
-    description: "Read the canonical immutable snapshot of one Report Studio revision: findings, figures, action plan, locale, revision and references with the content digest — identical across the HTML, PDF, Markdown and client portal exports. Member OAuth only.",
+    description: "Read the canonical immutable snapshot of one Report Studio revision: the executive first page (U04.02 — main action, top three priorities, grouped corrections, GEO control statuses, missing sources), findings, figures, action plan, locale, revision and references with the content digest — identical across the HTML, PDF, Markdown and client portal exports. Member OAuth only.",
     schema: strict({ id: z.string().uuid(), revision: z.number().int().positive() }),
     handler: async (args) => {
       try {

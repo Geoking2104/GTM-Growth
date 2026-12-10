@@ -4,6 +4,28 @@
 
 ### Added
 
+- Executive first page for Report Studio reports (U04.02): the canonical
+  snapshot (SNAPSHOT_MODEL_VERSION 2) now carries an executive page
+  (src/report/executive.ts, EXECUTIVE_MODEL_VERSION 1) — a pure,
+  localized projection of the pinned revision, so every surface leads
+  with the same executive view. It reports the status of the 42
+  approved GEO v2 controls (versioned grid, per-category controls and
+  points, explicit unknowns — a studio snapshot carries no per-control
+  evidence, and unknown is not a failure), the top three priorities
+  (the declared plan in start order, so the main action is the first
+  declared action, never a computed guess), technical corrections
+  grouped by control with failures and unknowns kept distinct, and the
+  missing sources with what access unlocks per module. An empty plan is
+  reported as "no main action" instead of an invented one. The HTML,
+  PDF and Markdown exports render the executive page first — before
+  the declared summary and the specialist tables — and the Markdown
+  executive block adds no table, so the U04.01 fixtures still parse
+  every pipe line back into exactly the findings rows; the client
+  portal renders the same executive section from the snapshot
+  presentation, and the MCP snapshot tool and the console snapshot
+  route return it with the digest. The rendering contract version
+  bumps to 2 (the export layout now leads with the executive page).
+
 - Canonical immutable report snapshot (U04.01): one stored Report Studio
   revision is now the single source every surface derives from. The new
   snapshot contract (src/report/snapshot.ts, SNAPSHOT_MODEL_VERSION 1)
