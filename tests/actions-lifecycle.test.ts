@@ -158,8 +158,13 @@ describe("U03.04 — supervised lifecycle route", () => {
     const step = async (body: Record<string, unknown>) => (await lifecycleRoute().handler(context(body))) as Record<string, any>;
     await step({ step: "review", id: n1, change: CHANGE, target: "robots.txt" });
     await step({ step: "approve", id: n1 });
-    await step({ step: "start", id: n1, change: CHANGE });
-    await expect(step({ step: "start", id: n1, change: CHANGE })).rejects.toThrow(/déjà consommée/);
+    const executing = await step({ step: "start", id: n1, change: CHANGE });
+    expect(executing.record.consumedAt).not.toBeNull();
+    // The cycle is executing now: a replay of the start is refused (the
+    // single-use consumption moved the state on), and a new approval can never
+    // be granted on a consumed cycle — only a new reviewed cycle can.
+    await expect(step({ step: "start", id: n1, change: CHANGE })).rejects.toThrow(/Transition refusée/);
+    await expect(step({ step: "approve", id: n1 })).rejects.toThrow(/Transition refusée/);
   });
 
   it("keeps a non-matching readback uncertain, never verified, with an explicit reason", async () => {
