@@ -6,11 +6,16 @@ import type { ConsoleRoute, HandlerContext } from "./util.js";
 
 type Comparison=ReturnType<typeof compareImportedRanks>;
 export type RankHistorySnapshot={id:string;cohort:string;scope:string;storedAt:string;sample:Comparison};
+/** Stable scope digest over the tenant's domains plus the declared competitor
+ * list, so a saved sample can only ever be read back within the same scope. */
+export function scopeOfTenant(tenant:{domains:string[]},competitors:string[]){
+ return fingerprint([tenant.domains.map(d=>d.toLowerCase()).sort(),[...competitors].sort()]);
+}
 function scopeOf(ctx:HandlerContext){
  const {tenant}=decisionPrincipal(ctx);
- return fingerprint([tenant.domains.map(d=>d.toLowerCase()).sort(),[...(readDecision(tenant.id).growthMemory?.memory.competitors??[])].sort()]);
+ return scopeOfTenant(tenant,readDecision(tenant.id).growthMemory?.memory.competitors??[]);
 }
-function cohortOf(sample:Comparison){return fingerprint([sample.engine,sample.market,sample.language,sample.device,sample.depth]);}
+export function cohortOf(sample:Comparison){return fingerprint([sample.engine,sample.market,sample.language,sample.device,sample.depth]);}
 export function saveRankSnapshot(ctx:HandlerContext){
  const {tenant,actor}=decisionPrincipal(ctx,true);
  const {sample}=z.object({confirmed:z.literal(true),sample:z.record(z.unknown())}).strict().parse(ctx.body);
