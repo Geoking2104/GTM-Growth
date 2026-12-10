@@ -23,7 +23,15 @@
  * state model one honest step at a time — reviewed change digest, drift
  * guard and single-use approval at start, one receipt per consumed
  * approval, readback that keeps completion distinct from verification, and
- * an explicit rollback where the target supports one. */
+ * an explicit rollback where the target supports one.
+ * U03.05 closes the loop with comparable before/after observations: the
+ * registry response carries the current outcome of every mapped action, and
+ * the outcome route (tenant-admin only) records one honest step at a time —
+ * a before snapshot taken while the execution has not started, one after
+ * observation once the receipt is completed, compared only when metric,
+ * scope and unit are comparable (improved, regressed, unchanged or
+ * inconclusive — never "success"), an explicit uncertainty kept when the
+ * comparison cannot conclude, and a follow-up next action. */
 import type { ConsoleRoute, HandlerContext } from './util.js';
 import { str, num } from './util.js';
 import { changeDecision, logDecision, readDecision, type ActionEstimateRecord } from './decision-store.js';
@@ -33,7 +41,8 @@ import { ActionLedger } from '../actions/ledger.js';
 import { ACTION_MODEL_VERSION, dedupeActions, fromApplyDiff, fromAuditFinding, fromCampaignAction, fromCoachProposal, fromPapOperation, type UnifiedAction } from '../actions/model.js';
 import { PRIORITY_MODEL_VERSION, UNKNOWN_ESTIMATES, actionMatches, campaignEstimates, mergeEstimates, openDependencies, priorityScore, rankActions, type ActionEstimates, type ActionFilter, type ActionPriority, type EstimateOverride, type PrioritySort } from '../actions/priority.js';
 import { VIEWS_MODEL_VERSION, backlogView, dependenciesView, ganttView, kanbanView, progressOf, type PrioritizedAction } from '../actions/views.js';
-import { LIFECYCLE_MODEL_VERSION, approvalExpired, changeDigestOf, gestureAllowed, lifecycleSummary, newReceipt, type ActionLifecycle, type LifecycleEvent, type LifecycleGesture, type LifecycleOutcome } from '../actions/lifecycle.js';
+import { LIFECYCLE_MODEL_VERSION, approvalExpired, changeDigestOf, gestureAllowed, lifecycleSummary, newReceipt, TERMINAL_STATUSES, type ActionLifecycle, type LifecycleEvent, type LifecycleGesture, type LifecycleOutcome } from '../actions/lifecycle.js';
+import { OUTCOME_MODEL_VERSION, compareOutcome, type ActionOutcome, type OutcomeObservation } from '../actions/outcome.js';
 
 export interface UnifiedActionDeps { ledger?: ActionLedger; }
 let defaultLedger: ActionLedger | null = null;
@@ -157,15 +166,26 @@ export function unifiedActionRoutes(deps: UnifiedActionDeps = {}): ConsoleRoute[
         : null;
       // U03.04: the current supervised cycle of every mapped action — the
       // latest record per action, never an invented one.
+      const state = readDecision(decisionPrincipal(ctx).tenant.id);
       const currentCycles = new Map<string, ActionLifecycle>();
-      for (const record of readDecision(decisionPrincipal(ctx).tenant.id).actionLifecycle ?? []) currentCycles.set(record.id, record);
+      for (const record of state.actionLifecycle ?? []) currentCycles.set(record.id, record);
       const active: Record<string, ReturnType<typeof lifecycleSummary>> = {};
       for (const action of actions) {
         const record = currentCycles.get(action.id);
         if (record) active[action.id] = lifecycleSummary(record);
       }
       const lifecycle = { modelVersion: LIFECYCLE_MODEL_VERSION, active };
-      return { modelVersion: ACTION_MODEL_VERSION, priorityModelVersion: PRIORITY_MODEL_VERSION, actions, lifecycle, ...(views ? { views } : {}) };
+      // U03.05: the current before/after outcome of every mapped action —
+      // the latest observation record per action, as observed, never recomputed.
+      const currentOutcomes = new Map<string, ActionOutcome>();
+      for (const record of state.actionOutcomes ?? []) currentOutcomes.set(record.id, record);
+      const observed: Record<string, ActionOutcome> = {};
+      for (const action of actions) {
+        const record = currentOutcomes.get(action.id);
+        if (record) observed[action.id] = record;
+      }
+      const outcomes = { modelVersion: OUTCOME_MODEL_VERSION, active: observed };
+      return { modelVersion: ACTION_MODEL_VERSION, priorityModelVersion: PRIORITY_MODEL_VERSION, actions, lifecycle, outcomes, ...(views ? { views } : {}) };
     } },
     /* U03.02 — Record a manual estimate override. Tenant-admin only. The
      * values, the actor, the time and the reason are recorded in the
@@ -330,6 +350,132 @@ export function unifiedActionRoutes(deps: UnifiedActionDeps = {}): ConsoleRoute[
       return {
         modelVersion: ACTION_MODEL_VERSION, lifecycleModelVersion: LIFECYCLE_MODEL_VERSION, record,
         note: `Cycle ${record.cycle} de ${id} : état « ${record.status} » enregistré avec son auteur et son horodatage.`,
+      };
+    } },
+    /* U03.05 — Close the supervised loop with comparable before/after
+     * observations. Tenant-admin only; every step is journaled in the
+     * decision audit log, one explicit step per request. before attaches a
+     * metric snapshot to the current cycle while the execution has not
+     * started (an observed value, its scope, its unit and the direction in
+     * which the metric improves); after records one observation once the
+     * receipt is completed and computes the honest result — improved,
+     * regressed, unchanged when metric, scope and unit are comparable,
+     * inconclusive otherwise, with the uncertainty kept explicit; followup
+     * records the next action the observation calls for. Never "success":
+     * the receipt already says whether the execution completed. */
+    { path: '/actions/unified/outcome', needsUrl: false, adminOnly: true, handler: async (ctx: HandlerContext) => {
+      const who = decisionPrincipal(ctx, true);
+      const step = str(ctx.body.step);
+      const steps = ['before', 'after', 'followup'];
+      if (!step || !steps.includes(step)) throw new Error("Étape d'observation inconnue : before, after ou followup.");
+      const id = str(ctx.body.id);
+      if (!id || !/^act-[0-9a-f]{16}$/.test(id)) throw new Error("Identifiant d'action unifié requis (format act-…).");
+      // The loop closes mapped actions only; an unknown ID is never observed.
+      const known = new Set(prioritizedRegistry(ctx, deps).map(action => action.id));
+      if (!known.has(id)) throw new Error("Action inconnue du registre unifié : les observations ferment la boucle des actions mappées uniquement.");
+      // An actual observation only: a finite measured value, never clamped
+      // into a fake one by a coercion helper.
+      const observedValue = (value: unknown): number => {
+        if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('Valeur observée requise : un nombre fini, mesuré — jamais une valeur inventée.');
+        return value;
+      };
+      const metricOf = (value: unknown): string => {
+        const metric = str(value);
+        if (!metric) throw new Error('Métrique requise : la comparaison porte sur une métrique nommée, observée avant et après.');
+        if (metric.length > 200) throw new Error('Métrique trop longue (200 caractères au plus).');
+        return metric;
+      };
+      const bounded = (value: unknown, label: string, max: number): string | null => {
+        const text = str(value) ?? null;
+        if (text && text.length > max) throw new Error(`${label} (${max} caractères au plus).`);
+        return text;
+      };
+      const now = new Date();
+      const record = changeDecision<ActionOutcome>(who.tenant.id, state => {
+        const all = state.actionOutcomes ?? [];
+        const save = (updated: ActionOutcome, index: number): ActionOutcome => {
+          const next = index >= 0 ? [...all.slice(0, index), updated, ...all.slice(index + 1)] : [...all, updated];
+          state.actionOutcomes = next.slice(-500);
+          logDecision(state, who.actor, 'action.outcome', id);
+          return updated;
+        };
+        // The current supervised cycle drives the guards: the before precedes
+        // its execution, the after follows its completed receipt.
+        const cycles = state.actionLifecycle ?? [];
+        const cycleIndex = cycles.map(entry => entry.id).lastIndexOf(id);
+        const cycle = cycleIndex >= 0 ? cycles[cycleIndex] : null;
+        // One outcome record per (action, cycle): the loop of the current cycle.
+        let index = -1;
+        for (let position = all.length - 1; position >= 0; position--) {
+          if (all[position].id === id && all[position].cycle === (cycle?.cycle ?? -1)) { index = position; break; }
+        }
+        const current = index >= 0 ? all[index] : null;
+        if (step === 'before') {
+          if (!cycle) throw new Error('Aucun cycle supervisé pour cette action : ouvrez un cycle relu (review) avant d\'observer l\'avant.');
+          if (cycle.startedAt !== null || cycle.completedAt !== null || TERMINAL_STATUSES.has(cycle.status)) {
+            throw new Error(`Trop tard pour l'avant : le cycle ${cycle.cycle} est ${cycle.status}${cycle.startedAt ? ' et l\'exécution a démarré' : ''}. Un relevé avant doit précéder le changement observé.`);
+          }
+          if (current?.after !== null && current) throw new Error(`Ce cycle porte déjà son observation après : la boucle ${current.cycle} est refermée, rouvrez un cycle relu pour en fermer une autre.`);
+          const direction = str(ctx.body.direction);
+          if (direction !== 'higher' && direction !== 'lower') throw new Error("Direction requise : higher (une valeur plus haute est meilleure) ou lower (une valeur plus basse est meilleure) — le sens d'amélioration est enregistré avec l'avant, jamais deviné après.");
+          const before: OutcomeObservation = {
+            at: now.toISOString(), by: who.actor,
+            metric: metricOf(ctx.body.metric),
+            scope: bounded(ctx.body.scope, 'Périmètre trop long', 200),
+            value: observedValue(ctx.body.value),
+            unit: bounded(ctx.body.unit, 'Unité trop longue', 50),
+            note: bounded(ctx.body.note, 'Note trop longue', 1000),
+          };
+          const opened: ActionOutcome = {
+            modelVersion: OUTCOME_MODEL_VERSION, id, cycle: cycle.cycle, status: 'before', direction,
+            before, after: null, result: null, uncertainty: null,
+            nextAction: current?.nextAction ?? null, receiptId: cycle.receiptId ?? null,
+          };
+          return save(opened, index);
+        }
+        if (step === 'after') {
+          if (!cycle) throw new Error('Aucun cycle supervisé pour cette action : l\'après s\'observe sur le cycle relu qui porte l\'avant.');
+          if (cycle.startedAt === null || cycle.completedAt === null) {
+            throw new Error(`L'après s'observe une fois l'exécution conclue : le cycle ${cycle.cycle} est ${cycle.status}${cycle.completedAt ? '' : ' et le reçu n\'est pas terminé'}.`);
+          }
+          if (!current) throw new Error(`Aucun relevé avant pour le cycle ${cycle.cycle} : l'après se compare à un avant explicite, jamais à une valeur supposée.`);
+          if (current.after !== null) throw new Error(`Ce cycle porte déjà son observation après : la boucle ${current.cycle} est refermée, rouvrez un cycle relu pour en fermer une autre.`);
+          const after: OutcomeObservation = {
+            at: now.toISOString(), by: who.actor,
+            metric: metricOf(ctx.body.metric),
+            scope: bounded(ctx.body.scope, 'Périmètre trop long', 200),
+            value: observedValue(ctx.body.value),
+            unit: bounded(ctx.body.unit, 'Unité trop longue', 50),
+            note: bounded(ctx.body.note, 'Note trop longue', 1000),
+          };
+          const result = compareOutcome(current.direction, current.before, after);
+          const uncertainty = str(ctx.body.uncertainty) ?? null;
+          if (uncertainty && uncertainty.length > 1000) throw new Error('Incertitude trop longue (1 000 caractères au plus).');
+          if (result === 'inconclusive' && !uncertainty) {
+            throw new Error('Comparaison non concluante (métrique, périmètre ou unité différent) : le motif de l\'incertitude est requis — il est conservé, jamais effacé.');
+          }
+          const nextAction = str(ctx.body.nextAction) ?? null;
+          if (nextAction && nextAction.length > 1000) throw new Error('Prochaine action trop longue (1 000 caractères au plus).');
+          return save({ ...current, status: 'closed', after, result, uncertainty, ...(nextAction ? { nextAction } : {}) , receiptId: current.receiptId ?? cycle.receiptId }, index);
+        }
+        // followup: the next action the observation calls for.
+        let latest = -1;
+        for (let position = all.length - 1; position >= 0; position--) {
+          if (all[position].id === id) { latest = position; break; }
+        }
+        if (latest < 0) throw new Error('Aucune observation pour cette action : le suivi s\'attache à un relevé avant/après existant.');
+        const nextAction = str(ctx.body.nextAction);
+        if (!nextAction) throw new Error('Prochaine action requise : le suivi enregistre l\'action suivante explicitement, jamais une suggestion inventée.');
+        if (nextAction.length > 1000) throw new Error('Prochaine action trop longue (1 000 caractères au plus).');
+        return save({ ...all[latest], nextAction }, latest);
+      });
+      return {
+        modelVersion: ACTION_MODEL_VERSION, outcomeModelVersion: OUTCOME_MODEL_VERSION, record,
+        note: step === 'before'
+          ? `Relevé avant enregistré pour le cycle ${record.cycle} de ${id} : métrique « ${record.before.metric} », valeur ${record.before.value} observée — l'après la comparera à métrique, périmètre et unité comparables.`
+          : step === 'after'
+            ? `Boucle refermée pour le cycle ${record.cycle} de ${id} : résultat « ${record.result} » (métrique « ${record.before.metric} », ${record.before.value} → ${record.after?.value})${record.result === 'inconclusive' ? ` ; incertitude conservée : ${record.uncertainty}` : ''}. La complétion du reçu reste distincte du résultat observé.`
+            : `Suivi enregistré pour le cycle ${record.cycle} de ${id} : prochaine action conservée avec son auteur et son horodatage.`,
       };
     } },
   ];
