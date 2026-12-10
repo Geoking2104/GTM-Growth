@@ -13,6 +13,7 @@ import type { ConsoleRoute, HandlerContext } from "./util.js";
 import { str, num } from "./util.js";
 import { searchQueryPages } from "./analytics.js";
 import { clusterKeywordSet } from "./keyword-clusters.js";
+import { buildTopicGraph, type ObservedQueryPage } from "./topic-graph.js";
 import { HtmlDoc } from "../geo/html.js";
 import { fetchPublicPage } from "../http/public-fetch.js";
 import { normalizeHost, tenantOwnsProperty, tenantOwnsUrl } from "../tenants/store.js";
@@ -20,13 +21,16 @@ import {
   KEYWORD_ADD_BATCH_MAX,
   KEYWORD_SOURCES,
   addKeywordsToSet,
+  clearMappingCorrections,
   createKeywordSet,
   deleteKeywordSet,
   getKeywordSet,
   listKeywordSets,
+  listMappingCorrections,
   normalizeKeyword,
   removeKeywordFromSet,
   renameKeywordSet,
+  setMappingCorrection,
   type KeywordSource,
 } from "./keyword-sets-store.js";
 
@@ -205,6 +209,84 @@ export function keywordSetRoutes(deps: KeywordSetRouteDeps = {}): ConsoleRoute[]
         ...report,
         note: "Clusters et intentions calculés en local à partir de l'ensemble sauvegardé (aucun volume, CPC ou difficulté inventé). Ce sont des hypothèses à valider, pas une mesure de la demande.",
       };
+    } },
+
+    /** Read-only analysis (G01.03): deterministic versioned topic graph,
+     * query-to-page mappings, content gaps and cannibalisation candidates of
+     * one saved set. Every edge and mapping states its basis (observed,
+     * labeled inference or reviewer correction); observations come only from
+     * the tenant's own Search Console property. Candidates, never verdicts. */
+    { path: "/keyword-sets/graph", needsUrl: false, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const id = str(ctx.body.id);
+      if (!id) throw new Error("id requis.");
+      const set = getKeywordSet(tenant.id, id);
+      const corrections = listMappingCorrections(tenant.id, id).map((row) => ({ norm: row.norm, page: row.page, kind: row.kind }));
+      let observed: ObservedQueryPage[] = [];
+      let observedMeta: { property?: string; period?: { start: string; end: string } } = {};
+      const property = str(ctx.body.property);
+      if (property) {
+        if (!tenantOwnsProperty(tenant, property)) throw new Error("Propriété hors périmètre client.");
+        const answer = await gscQuery({ property, days: num(ctx.body.days, 28, 7, 90) });
+        if (answer && typeof answer === "object" && "problem" in answer) return answer;
+        const rows = (answer as { rows?: QuerySeedRow[] }).rows ?? [];
+        observed = rows
+          .filter((row): row is QuerySeedRow & { query: string; page: string } => typeof row?.query === "string" && typeof row?.page === "string")
+          .map((row) => ({
+            query: row.query,
+            page: row.page,
+            clicks: row.clicks ?? 0,
+            impressions: row.impressions ?? 0,
+            position: typeof row.position === "number" && Number.isFinite(row.position) ? row.position : null,
+          }));
+        observedMeta = { property, period: (answer as { period: { start: string; end: string } }).period };
+      }
+      const report = buildTopicGraph(set, { observed, corrections, threshold: num(ctx.body.threshold, 0.5, 0.1, 0.9) });
+      return {
+        set: { id: set.id, name: set.name, keywords: set.items.length },
+        ...report,
+        observed: { ...report.observed, ...observedMeta },
+        note: "Graphe et correspondances calculés en local à partir de l'ensemble sauvegardé et, si une propriété est fournie, des observations propriétaires requête → page. Chaque arête et chaque correspondance indique sa base (observée, inférence libellée ou correction d'un réviseur) ; carence et cannibalisation sont des candidats à instruire : des hypothèses à valider, jamais des verdicts ni une mesure de la demande.",
+      };
+    } },
+
+    /** Reviewer corrections (G01.03): pin one tenant page as the mapping to
+     * keep for one keyword. Administrator-only write; the graph re-runs
+     * deterministically with the correction applied. */
+    { path: "/keyword-sets/map/pin", needsUrl: false, adminOnly: true, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const id = str(ctx.body.id);
+      const keyword = str(ctx.body.keyword);
+      const page = str(ctx.body.page);
+      if (!id || !keyword || !page) throw new Error("id, mot-clé et page requis.");
+      if (!tenantOwnsUrl(tenant, page)) throw new Error("Page hors périmètre client.");
+      setMappingCorrection(tenant.id, id, keyword, page, "pin");
+      return { pinned: true, corrections: listMappingCorrections(tenant.id, id) };
+    } },
+
+    /** Reviewer corrections (G01.03): dismiss one page from the mapping
+     * candidates of one keyword (dismissing a pinned page unpins it). */
+    { path: "/keyword-sets/map/dismiss", needsUrl: false, adminOnly: true, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const id = str(ctx.body.id);
+      const keyword = str(ctx.body.keyword);
+      const page = str(ctx.body.page);
+      if (!id || !keyword || !page) throw new Error("id, mot-clé et page requis.");
+      let url: URL;
+      try { url = new URL(page); } catch { throw new Error("URL de page invalide."); }
+      if (!["http:", "https:"].includes(url.protocol)) throw new Error("URL de page invalide.");
+      setMappingCorrection(tenant.id, id, keyword, page, "dismiss");
+      return { dismissed: true, corrections: listMappingCorrections(tenant.id, id) };
+    } },
+
+    /** Reviewer corrections (G01.03): drop every correction of one keyword. */
+    { path: "/keyword-sets/map/reset", needsUrl: false, adminOnly: true, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const id = str(ctx.body.id);
+      const keyword = str(ctx.body.keyword);
+      if (!id || !keyword) throw new Error("id et mot-clé requis.");
+      const cleared = clearMappingCorrections(tenant.id, id, keyword);
+      return { cleared, corrections: listMappingCorrections(tenant.id, id) };
     } },
 
     { path: "/keyword-sets/add", needsUrl: false, adminOnly: true, handler: async (ctx) => {

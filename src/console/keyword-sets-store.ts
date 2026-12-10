@@ -56,7 +56,8 @@ const validateTenant = (id: string) => { if (!validTenantId(id)) throw new Error
 
 function ensureSchema(): void {
   database().exec(`CREATE TABLE IF NOT EXISTS keyword_sets (tenant_id TEXT NOT NULL, id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, id));
-                   CREATE TABLE IF NOT EXISTS keyword_set_items (tenant_id TEXT NOT NULL, set_id TEXT NOT NULL, norm TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, set_id, norm));`);
+                   CREATE TABLE IF NOT EXISTS keyword_set_items (tenant_id TEXT NOT NULL, set_id TEXT NOT NULL, norm TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, set_id, norm));
+                   CREATE TABLE IF NOT EXISTS keyword_mapping_corrections (tenant_id TEXT NOT NULL, set_id TEXT NOT NULL, norm TEXT NOT NULL, page TEXT NOT NULL, updated_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, set_id, norm, page));`);
 }
 
 const cleanName = (name: string): string => {
@@ -128,6 +129,7 @@ export function deleteKeywordSet(tenantId: string, id: string): boolean {
   const db = database();
   const removed = db.prepare("DELETE FROM keyword_sets WHERE tenant_id = ? AND id = ?").run(tenantId, id).changes;
   db.prepare("DELETE FROM keyword_set_items WHERE tenant_id = ? AND set_id = ?").run(tenantId, id);
+  db.prepare("DELETE FROM keyword_mapping_corrections WHERE tenant_id = ? AND set_id = ?").run(tenantId, id);
   return removed > 0;
 }
 
@@ -188,4 +190,47 @@ export function removeKeywordFromSet(tenantId: string, id: string, keyword: stri
   const removed = database().prepare("DELETE FROM keyword_set_items WHERE tenant_id = ? AND set_id = ? AND norm = ?").run(tenantId, id, normalizeKeyword(keyword)).changes > 0;
   if (removed) writeMeta(tenantId, { ...meta, updatedAt: now() });
   return removed;
+}
+
+/* ---------- reviewer mapping corrections (G01.03) ---------- */
+
+/** One reviewer correction for a (keyword, page) mapping of one set: pin the
+ * page as the mapping to keep, or dismiss it from the candidates. The latest
+ * correction wins; dismissing a pinned page unpins it. */
+export interface MappingCorrectionRow { norm: string; page: string; kind: "pin" | "dismiss"; updatedAt: string }
+
+export const MAPPING_CORRECTIONS_MAX = 100;
+
+export function listMappingCorrections(tenantId: string, id: string): MappingCorrectionRow[] {
+  validateTenant(tenantId);
+  readMeta(tenantId, id);
+  ensureSchema();
+  return (database().prepare("SELECT payload FROM keyword_mapping_corrections WHERE tenant_id = ? AND set_id = ? ORDER BY norm, page").all(tenantId, id) as ItemRow[])
+    .map((row) => JSON.parse(row.payload) as MappingCorrectionRow);
+}
+
+export function setMappingCorrection(tenantId: string, id: string, keyword: string, page: string, kind: "pin" | "dismiss"): MappingCorrectionRow {
+  validateTenant(tenantId);
+  const norm = normalizeKeyword(keyword);
+  const set = getKeywordSet(tenantId, id);
+  if (!set.items.some((item) => item.norm === norm)) throw new Error("Mot-clé introuvable dans l'ensemble.");
+  ensureSchema();
+  const db = database();
+  const existing = db.prepare("SELECT payload FROM keyword_mapping_corrections WHERE tenant_id = ? AND set_id = ? AND norm = ? AND page = ?").get(tenantId, id, norm, page) as ItemRow | undefined;
+  if (!existing) {
+    const counted = db.prepare("SELECT COUNT(*) AS n FROM keyword_mapping_corrections WHERE tenant_id = ? AND set_id = ?").get(tenantId, id) as { n: number };
+    if (counted.n >= MAPPING_CORRECTIONS_MAX) throw new Error(`Limite de ${MAPPING_CORRECTIONS_MAX} corrections de correspondance par ensemble atteinte.`);
+  }
+  const row: MappingCorrectionRow = { norm, page, kind, updatedAt: now() };
+  db.prepare("INSERT INTO keyword_mapping_corrections (tenant_id, set_id, norm, page, updated_at, payload) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (tenant_id, set_id, norm, page) DO UPDATE SET updated_at = excluded.updated_at, payload = excluded.payload")
+    .run(tenantId, id, norm, page, row.updatedAt, JSON.stringify(row));
+  return row;
+}
+
+/** Drop every correction of one keyword (reviewer undo), returning the count removed. */
+export function clearMappingCorrections(tenantId: string, id: string, keyword: string): number {
+  validateTenant(tenantId);
+  readMeta(tenantId, id);
+  ensureSchema();
+  return database().prepare("DELETE FROM keyword_mapping_corrections WHERE tenant_id = ? AND set_id = ? AND norm = ?").run(tenantId, id, normalizeKeyword(keyword)).changes;
 }
