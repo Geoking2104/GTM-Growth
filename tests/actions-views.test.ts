@@ -24,7 +24,7 @@ const action = (id: string, over: Partial<Omit<PrioritizedAction, "priority">> &
     title: over.title ?? `Action ${id}`, target: null,
     channel: over.channel ?? null, owner: over.owner ?? null,
     status: over.status ?? "planned", createdAt: null,
-    startDate: over.startDate ?? null, endDate: over.endDate ?? null, version: 1,
+    startDate: over.startDate ?? null, endDate: over.endDate ?? null, version: over.version ?? 1,
     sources: [{ origin: "campaign", id: null, route: "#studio/campaigns" }],
     priority: { ...UNKNOWN_ESTIMATES, deadline: null, overridden: [], unknown: [], blockedBy, ready: blockedBy.length === 0, score: null, rank: over.rank ?? 1 },
   };

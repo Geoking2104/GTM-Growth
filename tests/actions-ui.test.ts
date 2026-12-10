@@ -227,7 +227,10 @@ it("renders the backlog, kanban, Gantt and dependencies views from one read", as
   /* The registry table renders first; the view switch never refetches. */
   await vi.waitFor(() => expect(root!.textContent).toContain("Robots fix"));
   const callsBefore = api.mock.calls.length;
-  const viewMode = [...root!.querySelectorAll<HTMLSelectElement>("select")].at(-1)!;
+  /* The view selector is the select that carries the view options (the
+   estimate select comes after it in the admin panel). */
+  const viewMode = [...root!.querySelectorAll<HTMLSelectElement>("select")]
+    .find((select) => [...select.querySelectorAll("option")].some((o) => o.value === "kanban"))!;
   const selectView = (value: string) => {
     const option = [...viewMode.querySelectorAll("option")].find((o) => o.value === value)!;
     option.selected = true; // linkedom selects keep a value getter with no setter
@@ -246,11 +249,13 @@ it("renders the backlog, kanban, Gantt and dependencies views from one read", as
   expect(root!.textContent).toContain("Still blocked");
   expect(root!.textContent).toContain("2026-12-03");
   /* Gantt: the bar is placed from its planned window (day 1 of 3, two days
-   long); the undated action is listed, never placed. */
+   long) through CSSOM custom properties — never a style attribute (CSP);
+   the undated action is listed, never placed. */
   selectView("gantt");
-  const bar = root!.querySelector('[style*="left:"]')!;
-  expect(bar.getAttribute("style")).toContain("left:33.3%");
-  expect(bar.getAttribute("style")).toContain("width:66.7%");
+  const bar = root!.querySelector(".ops-gantt-bar")!;
+  expect(bar.className).toContain("ops-gantt-bar");
+  expect((bar as unknown as { style: { getPropertyValue: (name: string) => string } }).style.getPropertyValue("--ops-bar-left")).toBe("33.3%");
+  expect((bar as unknown as { style: { getPropertyValue: (name: string) => string } }).style.getPropertyValue("--ops-bar-width")).toBe("66.7%");
   expect(root!.textContent).toContain("no planned window");
   expect(root!.textContent).toContain("Article review");
   /* Dependencies: one edge with both statuses, and the outside blocker kept

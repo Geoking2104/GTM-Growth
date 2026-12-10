@@ -300,17 +300,15 @@ export function renderOpsActions({ api, me }) {
     if (!registryCache.length) return noActionNote();
     const box = el("div");
     box.append(progressNote(views));
-    /* Inline styles go through setAttribute: linkedom does not expose the
-     * CSS-on-DOM setters the browser has, and setAttribute works everywhere. */
-    const board = el("div");
-    board.setAttribute("style", "display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;");
+    /* Styling goes through console stylesheet classes and CSSOM custom
+     * properties, never a style attribute: the console CSP (style-src
+     * 'self') blocks the latter, and linkedom supports setProperty. */
+    const board = el("div", "ops-kanban");
     for (const column of views?.kanban?.columns ?? []) {
-      const lane = el("div");
-      lane.setAttribute("style", "min-width:170px;flex:1;");
+      const lane = el("div", "ops-kanban-column");
       lane.append(el("h4", "", `${dash(column.status)} (${dash(column.count)})`));
       for (const a of column.actions) {
-        const card = el("div", "c-note");
-        card.setAttribute("style", "border:1px solid #d8d8d8;border-radius:6px;padding:6px 8px;margin:4px 0;");
+        const card = el("div", "ops-kanban-card");
         const p = a.priority ?? {};
         card.textContent = `#${dash(p.rank)} · ${dash(a.title)} · ${dash(a.owner)}` + (p.blockedBy?.length ? ` · ${L("bloquée par", "blocked by")} ${p.blockedBy.join(", ")}` : "");
         lane.append(card);
@@ -329,26 +327,29 @@ export function renderOpsActions({ api, me }) {
     for (const channel of gantt.channels ?? []) {
       const lane = el("div");
       lane.append(el("h4", "", `${dash(channel.channel ?? L("(sans canal)", "(no channel)"))}`));
-      const track = el("div");
-      track.setAttribute("style", "position:relative;");
+      const track = el("div", "ops-gantt-track");
       for (const bar of channel.bars ?? []) {
-        const line = el("div");
-        line.setAttribute("style", "position:relative;height:26px;");
-        const bar = el("div");
+        const line = el("div", "ops-gantt-line");
+        const barNode = el("div", "ops-gantt-bar");
         const days = gantt.days || 1;
         const left = Math.round((bar.startDay / days) * 1000) / 10;
         const width = Math.max(0.5, Math.round(((bar.endDay - bar.startDay + 1) / days) * 1000) / 10);
-        bar.setAttribute("style", `position:absolute;left:${left}%;width:${width}%;top:3px;height:20px;background:#d0e7d8;border:1px solid #4a8a5c;border-radius:4px;overflow:hidden;`);
-        bar.setAttribute("title", `${dash(bar.title)} · ${dash(bar.startDate)} → ${dash(bar.endDate)}`);
-        bar.textContent = `#${dash(bar.id)}`;
-        line.append(bar);
+        // CSSOM custom properties, not a style attribute: the CSP blocks the
+        // latter, and the stylesheet turns the variables into position and width.
+        barNode.style.setProperty("--ops-bar-left", `${left}%`);
+        barNode.style.setProperty("--ops-bar-width", `${width}%`);
+        barNode.setAttribute("title", `${dash(bar.title)} · ${dash(bar.startDate)} → ${dash(bar.endDate)}`);
+        barNode.textContent = `#${dash(bar.id)}`;
+        line.append(barNode);
         track.append(line);
       }
       lane.append(track);
-      for (const a of channel.undated ?? []) {
-        lane.append(el("p", "c-note", `${dash(a.id)} · ${L("sans fenêtre planifiée", "no planned window")} · ${dash(a.title)}`));
-      }
       box.append(lane);
+    }
+    /* Undated actions are listed once at the bottom, never placed: an
+     * action without a real planned window is never given a fake bar. */
+    for (const a of gantt.undated ?? []) {
+      box.append(el("p", "c-note", `${dash(a.id)} · ${L("sans fenêtre planifiée", "no planned window")} · ${dash(a.title)}`));
     }
     return box;
   };
