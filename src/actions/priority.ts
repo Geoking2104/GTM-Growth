@@ -72,17 +72,21 @@ export function openDependencies(planId: string, plan: { nodes?: Array<{ id?: un
 }
 
 /** Merge derived estimates with the recorded override, field by field: an
- * override value wins; an explicit null clears the field back to unknown
- * (a cleared field falls back to its derived value when one exists). */
+ * override value wins; an explicit null clears the field to unknown. The
+ * estimates route clears by removing the field from the stored record, so a
+ * cleared route value falls back to the derived estimate; here null is null. */
 export function mergeEstimates(derived: ActionEstimates, override: Partial<ActionEstimates> | null | undefined): { estimates: ActionEstimates; overridden: EstimateField[]; unknown: EstimateField[] } {
-  const estimates: ActionEstimates = { ...derived };
+  const estimates: ActionEstimates = {
+    impact: override?.impact !== undefined ? override.impact : derived.impact,
+    effortHours: override?.effortHours !== undefined ? override.effortHours : derived.effortHours,
+    confidence: override?.confidence !== undefined ? override.confidence : derived.confidence,
+    deadline: override?.deadline !== undefined ? override.deadline : derived.deadline,
+  };
   const overridden: EstimateField[] = [];
-  for (const field of ESTIMATE_FIELDS) {
-    const value = override?.[field];
-    if (value === undefined) continue;
-    estimates[field] = value;
-    if (value !== null) overridden.push(field);
-  }
+  if (override?.impact !== undefined && estimates.impact !== null) overridden.push('impact');
+  if (override?.effortHours !== undefined && estimates.effortHours !== null) overridden.push('effortHours');
+  if (override?.confidence !== undefined && estimates.confidence !== null) overridden.push('confidence');
+  if (override?.deadline !== undefined && estimates.deadline !== null) overridden.push('deadline');
   return { estimates, overridden, unknown: ESTIMATE_FIELDS.filter(field => estimates[field] === null) };
 }
 
