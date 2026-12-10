@@ -30,7 +30,8 @@ export interface CompetitorHistoryFilters {
 }
 
 const FILTER_KEYS: readonly string[] = ["engine", "market", "locale", "device", "depth"];
-const TEXT_KEYS: readonly string[] = ["engine", "market", "locale", "device"];
+type CompetitorTextFilter = "engine" | "market" | "locale" | "device";
+const TEXT_KEYS: readonly CompetitorTextFilter[] = ["engine", "market", "locale", "device"];
 
 /** Strict, bounded filter parsing; the locale filter addresses the sample's
  * language dimension. Unknown fields are refused instead of ignored. */
@@ -140,7 +141,9 @@ export function buildCompetitorHistory(snapshots: HistorySnapshot[], filters: Co
           const omitted = points.filter((p) => !p.present).length;
           const first = present[0] ?? null;
           const last = present[present.length - 1] ?? null;
-          const delta = first && last && present.length >= 2 ? first.position - last.position : null;
+          const delta = first !== null && last !== null && present.length >= 2 && first.position !== null && last.position !== null
+            ? first.position - last.position
+            : null;
           return { domain, points, observed: present.length, omitted, delta };
         });
         return { query, own, competitors };
