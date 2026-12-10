@@ -4,6 +4,24 @@
 
 ### Added
 
+- Saved keyword sets and authorised seed expansion (G01.01): durable
+  tenant-scoped keyword research sets with per-keyword source lineage. Every
+  keyword remembers the authorised source that produced it — the tenant's own
+  site content (bounded public fetch of tenant-owned pages, deterministic
+  title/headings/meta phrases, no invention), first-party Search Console
+  queries for an authorised property (observed impressions for a declared
+  window, never a volume estimate), a labelled import or manual entry
+  (src/console/keyword-sets-store.ts, src/console/keyword-sets.ts). Duplicate
+  handling is structural: the normalised keyword is the primary key inside a
+  set, the first lineage wins and later duplicates are reported with their
+  existing source, never merged. Sets are user-editable (create, rename,
+  add, remove keyword, delete) and bounded (20 sets, 1000 keywords per set,
+  200 per call, 5 pages per seed fetch); site scope is checked against the
+  tenant's domains and properties before any fetch or query. New console
+  routes /api/console/keyword-sets/{list,create,rename,delete,items,add,
+  remove-keyword,seeds/site,seeds/search-console} (writes administrator-only)
+  and a "Saved keyword sets" tab in the Keywords tool showing the lineage of
+  every keyword (site/console/keyword-sets.js).
 - Timezone-resolved, durable scheduled reports with self-service unsubscribe
   (U04.07): every J+14/J+28 follow-up schedule is now resolved in one
   explicit IANA timezone (`timezone` on the invitation, default UTC keeps the

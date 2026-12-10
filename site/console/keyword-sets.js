@@ -1,0 +1,203 @@
+/* Saved keyword sets (G01.01): durable, tenant-scoped keyword sets with
+ * per-keyword source lineage. Seeds only come from authorized sources — the
+ * tenant's own site content, first-party Search Console queries, labelled
+ * imports, manual entry — and every keyword shows where it came from. The
+ * panel never displays volume, CPC or difficulty: keyword sets are research
+ * hypotheses, not measurements. */
+import { el } from "./render.js";
+import { LANG } from "./i18n.js";
+
+const L = (fr, en) => LANG === "fr" ? fr : en;
+const button = (text, action) => { const b = el("button", "btn btn-small", text); b.type = "button"; b.onclick = action; return b; };
+const status = () => { const note = el("p", "c-note"); note.setAttribute("role", "status"); return note; };
+const field = (span, input) => { const wrap = el("label"); wrap.style.display = "block"; wrap.append(el("span", "c-note", span), input); return wrap; };
+const dateText = (value) => new Intl.DateTimeFormat(L("fr-FR", "en-GB"), { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(value));
+
+const sourceLabel = (source) => ({
+  "manual": L("saisie manuelle", "manual entry"),
+  "site-content": L("contenu du site", "site content"),
+  "search-console": L("Search Console", "Search Console"),
+  "import": L("import", "import"),
+}[source] ?? source);
+
+/** Parse a textarea into bounded keyword lines (one keyword per line, or comma-separated). */
+const parseKeywords = (value, max) => value.split(/[\n,;]/).map((line) => line.trim()).filter(Boolean).slice(0, max);
+
+export function renderKeywordSets({ api, me }) {
+  const box = el("section", "app-strip keyword-sets");
+  const admin = me?.platformAdmin || me?.role === "tenant-admin";
+  const message = status();
+  const setsBox = el("div");
+  const detailBox = el("div");
+  let sets = [];
+
+  const run = async (action, after) => {
+    message.textContent = L("En cours…", "Working…");
+    try { const data = await action(); message.textContent = ""; after(data); }
+    catch (error) { message.textContent = error.message; }
+  };
+
+  /* ---- create ---- */
+  const createBlock = el("details");
+  const createSummary = el("summary", "", L("Créer un ensemble", "Create a set")); createSummary.append(el("span", "c-note", " /keyword-sets/create"));
+  const nameInput = el("input"); nameInput.size = 30; nameInput.disabled = !admin; nameInput.placeholder = L("Nom (ex. Offre CRM, marché FR)", "Name (e.g. CRM offer, FR market)");
+  const siteInput = el("input"); siteInput.size = 30; siteInput.disabled = !admin; siteInput.placeholder = L("Site (optionnel, ex. acme.fr)", "Site (optional, e.g. acme.com)");
+  createBlock.append(createSummary, field(L("Nom", "Name"), nameInput), field(L("Site", "Site"), siteInput));
+  if (admin) createBlock.append(button(L("Créer l’ensemble", "Create the set"), () => run(
+    () => api("/keyword-sets/create", { name: nameInput.value, site: siteInput.value || undefined }),
+    () => { nameInput.value = ""; siteInput.value = ""; load(); },
+  )));
+
+  /* ---- set list ---- */
+  const drawSets = () => {
+    setsBox.replaceChildren();
+    if (!sets.length) { setsBox.append(el("p", "c-note", L("Aucun ensemble sauvegardé pour l’instant.", "No saved set yet."))); return; }
+    const list = el("ul", "c-list");
+    for (const set of sets) {
+      const li = el("li");
+      const sources = Object.entries(set.sources ?? {}).map(([source, count]) => `${count} ${sourceLabel(source)}`).join(" · ");
+      li.append(button(`${set.name}${set.site ? ` (${set.site})` : ""} — ${set.keywords} ${L("mot(s)-clé", "keyword(s)")}${sources ? ` (${sources})` : ""}`, () => openSet(set.id)));
+      if (admin) {
+        const del = button(L("Supprimer", "Delete"), () => run(() => api("/keyword-sets/delete", { id: set.id }), () => { detailBox.replaceChildren(); load(); }));
+        del.setAttribute("aria-label", `${L("Supprimer l’ensemble")} ${set.name}`);
+        li.append(" ", del);
+      }
+      list.append(li);
+    }
+    setsBox.append(list);
+  };
+
+  /* ---- keyword rows of one set ---- */
+  const drawItems = (set) => {
+    const wrap = el("div");
+    const heading = el("h4", "", `${set.name}${set.site ? ` — ${set.site}` : ""}`);
+    const renameInput = el("input"); renameInput.size = 24; renameInput.value = set.name; renameInput.disabled = !admin;
+    wrap.append(
+      heading,
+      el("p", "c-note", L(
+        `Mis à jour le ${dateText(set.updatedAt)} (UTC). Chaque mot-clé garde sa source : ${Object.entries(set.sources ?? {}).map(([source]) => sourceLabel(source)).join(", ") || L("aucune pour l’instant", "none yet")}.`,
+        `Updated ${dateText(set.updatedAt)} (UTC). Every keyword keeps its source: ${Object.entries(set.sources ?? {}).map(([source]) => sourceLabel(source)).join(", ") || "none yet"}.`,
+      )),
+    );
+    if (admin) wrap.append(field(L("Renommer", "Rename"), renameInput), button(L("Renommer l’ensemble", "Rename the set"), () => run(
+      () => api("/keyword-sets/rename", { id: set.id, name: renameInput.value }),
+      load,
+    )));
+    if (!set.items.length) { wrap.append(el("p", "c-note", L("Ensemble vide : ajoutez des mots-clés ou des graines ci-dessous.", "Empty set: add keywords or seeds below."))); return wrap; }
+    const list = el("ul", "c-list");
+    for (const item of set.items) {
+      const li = el("li", "", `${item.keyword} — ${sourceLabel(item.source)}${item.sourceRef ? ` · ${item.sourceRef}` : ""} · ${dateText(item.addedAt)}`);
+      if (admin) li.append(" ", button(L("Retirer", "Remove"), () => run(
+        () => api("/keyword-sets/remove-keyword", { id: set.id, keyword: item.keyword }),
+        () => openSet(set.id),
+      )));
+      list.append(li);
+    }
+    wrap.append(list);
+    return wrap;
+  };
+
+  /* ---- add / import / seeds panels for the open set ---- */
+  const addPanels = (set) => {
+    const wrap = el("div");
+
+    const manual = el("details");
+    const manualSummary = el("summary", "", L("Ajouter des mots-clés (saisie manuelle)", "Add keywords (manual entry)")); manualSummary.append(el("span", "c-note", " /keyword-sets/add"));
+    const manualInput = el("textarea"); manualInput.rows = 3; manualInput.disabled = !admin; manualInput.placeholder = L("Un mot-clé par ligne (200 max)", "One keyword per line (max 200)");
+    manual.append(manualSummary, field(L("Mots-clés", "Keywords"), manualInput));
+    if (admin) manual.append(button(L("Ajouter à l’ensemble", "Add to the set"), () => run(
+      () => api("/keyword-sets/add", { id: set.id, source: "manual", keywords: parseKeywords(manualInput.value, 200) }),
+      async (data) => { manualInput.value = ""; await reloadSet(set.id, data.duplicates); },
+    )));
+
+    const imported = el("details");
+    const importSummary = el("summary", "", L("Importer une liste (libellée)", "Import a list (labelled)")); importSummary.append(el("span", "c-note", " /keyword-sets/add"));
+    const importLabel = el("input"); importLabel.size = 30; importLabel.disabled = !admin; importLabel.placeholder = L("Libellé d’import (requis, ex. Agence 2026-12)", "Import label (required, e.g. Agency 2026-12)");
+    const importInput = el("textarea"); importInput.rows = 3; importInput.disabled = !admin; importInput.placeholder = L("Un mot-clé par ligne (200 max)", "One keyword per line (max 200)");
+    imported.append(importSummary, field(L("Libellé", "Label"), importLabel), field(L("Mots-clés", "Keywords"), importInput));
+    if (admin) imported.append(button(L("Importer dans l’ensemble", "Import into the set"), () => run(
+      () => api("/keyword-sets/add", { id: set.id, source: "import", sourceRef: importLabel.value, keywords: parseKeywords(importInput.value, 200) }),
+      async (data) => { importInput.value = ""; await reloadSet(set.id, data.duplicates); },
+    )));
+
+    const site = el("details");
+    const siteSummary = el("summary", "", L("Graines depuis le contenu du site", "Seeds from site content")); siteSummary.append(el("span", "c-note", " /keyword-sets/seeds/site"));
+    const siteInput = el("input"); siteInput.size = 50; siteInput.disabled = !admin; siteInput.placeholder = L("URLs de pages du site, séparées par des virgules (5 max)", "Comma-separated site page URLs (max 5)");
+    const siteSeedsBox = el("div");
+    site.append(siteSummary, field(L("Pages", "Pages"), siteInput));
+    if (admin) site.append(button(L("Extraire les graines", "Extract seeds"), () => run(
+      () => api("/keyword-sets/seeds/site", { urls: siteInput.value.split(",").map((u) => u.trim()).filter(Boolean).slice(0, 5) }),
+      (data) => drawSeedPick(siteSeedsBox, set, "site-content", data.seeds ?? [], data.note),
+    )), siteSeedsBox);
+
+    const gsc = el("details");
+    const gscSummary = el("summary", "", L("Graines depuis Search Console (requêtes propriétaires)", "Seeds from Search Console (first-party queries)")); gscSummary.append(el("span", "c-note", " /keyword-sets/seeds/search-console"));
+    const propertyInput = el("input"); propertyInput.size = 30; propertyInput.disabled = !admin; propertyInput.placeholder = L("Propriété (ex. sc-domain:acme.fr)", "Property (e.g. sc-domain:acme.com)");
+    const daysSelect = el("select"); daysSelect.disabled = !admin;
+    for (const [value, label] of [[28, "28"], [90, "90"], [7, "7"]]) { const option = el("option", "", label); option.value = value; daysSelect.append(option); }
+    const gscSeedsBox = el("div");
+    gsc.append(gscSummary, field(L("Propriété", "Property"), propertyInput), field(L("Jours", "Days"), daysSelect));
+    if (admin) gsc.append(button(L("Extraire les graines", "Extract seeds"), () => run(
+      () => api("/keyword-sets/seeds/search-console", { property: propertyInput.value, days: Number(daysSelect.value) || 28 }),
+      (data) => data.problem
+        ? drawSeedPick(gscSeedsBox, set, "search-console", [], data.problem.message)
+        : drawSeedPick(gscSeedsBox, set, "search-console", data.seeds ?? [], data.note, data.sourceRef),
+    )), gscSeedsBox);
+
+    wrap.append(manual, imported, site, gsc);
+    return wrap;
+  };
+
+  /** Seed preview with one checkbox per candidate; adding sends the selected
+   * entries with their source reference. */
+  const drawSeedPick = (target, set, source, seeds, note, sourceRef) => {
+    target.replaceChildren();
+    if (note) target.append(el("p", "c-note", note));
+    if (!seeds.length) { target.append(el("p", "c-note", L("Aucune graine candidate.", "No candidate seed."))); return; }
+    const checks = [];
+    const list = el("ul", "c-list");
+    for (const seed of seeds) {
+      const li = el("li");
+      const checkbox = el("input"); checkbox.type = "checkbox"; checkbox.checked = true;
+      const label = el("label"); label.style.display = "block";
+      label.append(checkbox, el("span", "", ` ${seed.keyword}${seed.impressions !== undefined ? ` — ${seed.impressions} ${L("impressions", "impressions")}` : ""}${seed.ref ? ` · ${seed.ref}` : ""}`));
+      checks.push({ checkbox, seed });
+      li.append(label);
+      list.append(li);
+    }
+    target.append(list, button(L("Ajouter la sélection à l’ensemble", "Add the selection to the set"), () => run(
+      () => api("/keyword-sets/add", {
+        id: set.id, source,
+        sourceRef: sourceRef ?? undefined,
+        entries: checks.filter((check) => check.checkbox.checked).map(({ seed }) => ({ keyword: seed.keyword, sourceRef: seed.ref })),
+      }),
+      async (data) => { target.replaceChildren(); await reloadSet(set.id, data.duplicates); },
+    )));
+  };
+
+  const openSet = (id) => run(
+    () => api("/keyword-sets/items", { id }),
+    (data) => detailBox.replaceChildren(drawItems(data.set), addPanels(data.set)),
+  );
+  /** Reload the open set, then surface the duplicate report (openSet clears the status line while loading). */
+  const reloadSet = async (id, duplicates) => {
+    await openSet(id);
+    if (duplicates?.length) message.textContent = L(
+      `${duplicates.length} mot(s)-clé déjà présents (première source conservée).`,
+      `${duplicates.length} keyword(s) already present (first source kept).`,
+    );
+  };
+
+  const load = () => run(() => api("/keyword-sets/list", {}), (data) => { sets = data.sets ?? []; drawSets(); });
+
+  box.append(
+    el("h3", "", L("Ensembles de mots-clés sauvegardés", "Saved keyword sets")),
+    el("p", "c-note", L(
+      "Ensembles durables de recherche par mot-clés, avec la source de chaque mot-clé : contenu du site client, requêtes Search Console observées, import libellé ou saisie manuelle. Les doublons sont refusés (la première source est conservée) ; aucun volume, CPC ou difficulté n’est inventé ni affiché.",
+      "Durable keyword research sets, with the source of every keyword: client site content, observed Search Console queries, labelled import or manual entry. Duplicates are refused (the first source is kept); no volume, CPC or difficulty is invented or displayed.",
+    )),
+    createBlock, setsBox, detailBox, message,
+  );
+  load();
+  return box;
+}

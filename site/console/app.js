@@ -32,6 +32,7 @@ import { runSources, renderSourceProgress } from "./source-progress.js";
 import { renderPlatformDashboard } from "./platform-dashboard.js";
 import { renderPlatformSetup } from "./platform-setup.js";
 import { renderTrackedQueries } from "./tracked-queries.js";
+import { renderKeywordSets } from "./keyword-sets.js";
 import { renderOpsPrompts, renderOpsRank, renderOpsArticles, renderOpsAlerts } from "./ops.js";
 import { renderOpsMarket } from "./market.js";
 import { renderOpsAiCrawlers } from "./ai-crawlers.js";
@@ -334,7 +335,7 @@ const SECTIONS = {
     { id: "apply_mode", icon: "fixes", build: () => custom("apply_mode", [
       { id: "preview", label: LANG === "fr" ? "Correctifs GEO" : "GEO fixes", needsDomain: false, async: async () => renderApplyMode({ api, me: state.me, url: state.url }) }]) },
     { id: "search", icon: "search", build: fromTool("search") },
-    { id: "keywords", icon: "keywords", build: () => { const base = fromTool("keywords")(); base.tabs.push({ id: "tracked", label: LANG === "fr" ? "Requêtes suivies" : "Tracked queries", needsDomain: false, async: async () => renderTrackedQueries({ state, api, scope, saveSettings }) }); return base; } },
+    { id: "keywords", icon: "keywords", build: () => { const base = fromTool("keywords")(); base.tabs.push({ id: "tracked", label: LANG === "fr" ? "Requêtes suivies" : "Tracked queries", needsDomain: false, async: async () => renderTrackedQueries({ state, api, scope, saveSettings }) }, { id: "sets", label: LANG === "fr" ? "Ensembles sauvegardés" : "Saved keyword sets", needsDomain: false, async: async () => renderKeywordSets({ api, me: state.me }) }); return base; } },
     { id: "tracking", icon: "tracking", build: () => custom("tracking", [
       { id: "status", label: t("t_status"), needsDomain: false, async: async () => renderStatus(await api("/tracking/status", scope()), state) },
       { id: "tags", label: t("t_tags"), async: async () => renderTags(await api("/tracking/status", scope())) },

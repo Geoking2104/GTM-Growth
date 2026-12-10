@@ -15,7 +15,7 @@ export const TAB_ICONS = {
   social: { campaigns: 'megaphone', posts: 'pen', calendar: 'calendar', approvals: 'approved', analytics: 'ga4', creators: 'audience', connections: 'plug', runs: 'workflow' },
   studio: { campaigns: 'workflow' },
   apply_mode: { preview: 'fixes' }, search: { queries: 'search', trends: 'overview', losing: 'downtrend', inspect: 'scan' },
-  keywords: { opps: 'keywords', tracked: 'target' },
+  keywords: { opps: 'keywords', tracked: 'target', sets: 'checklist' },
   tracking: { status: 'tracking', tags: 'tag', settings: 'settings', access: 'key' },
   billing: { subscription: 'billing' }, agents: { connections: 'agents' }, gtm: { workspace: 'layers' },
   audit: { tech: 'audit', serp: 'window' }, generators: { titles: 'heading', meta: 'text', outline: 'checklist' },

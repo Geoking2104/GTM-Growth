@@ -40,6 +40,7 @@ The independent [Technical SEO health](docs/technical/TECHNICAL-SEO-HEALTH.md) p
 | --- | --- |
 | Growth Project Memory | Tenant-scoped objectives, audience, positioning, competitor domains and strategic pages; reviewed administrator changes |
 | Keyword Explorer | Retained Search Console/Bing query-page observations; source, scope, period and subject filters; lexical clusters and suggested page mapping |
+| Saved Keyword Sets | Durable tenant-scoped keyword sets with per-keyword source lineage; authorised seed expansion from tenant-owned site pages, first-party Search Console queries and labelled imports; structural duplicate refusal, user-editable sets, no invented volume/CPC/difficulty |
 | Competitor & Rank Intelligence | Authorised dated SERP imports, comparable rank history by engine, market, language, device and depth; no invented market volume or live ranking |
 | Backlink Intelligence | Deduplicated host/page samples, competitive link gaps, local [Common Crawl extractor](docs/technical/COMMON-CRAWL-LINKS.md) and explicitly confirmed CRM prospect creation |
 | AI Prompt Explorer | FR/EN question hypotheses from topics and observed queries; inactive native-tracker drafts, no automatic collection |
