@@ -64,19 +64,29 @@ export interface CampaignPlanLike { id: string; version?: number; }
 export interface CampaignNodeLike { id?: unknown; title?: unknown; channel?: unknown; status?: unknown; owner?: unknown; assigneeId?: unknown; evidenceIds?: unknown; }
 export interface CampaignEvidenceLike { id?: unknown; source?: unknown; sourceId?: unknown; }
 
+/** Deterministic ID of a campaign action, shared by every derivation that
+ * needs the same identity (priority estimates, open dependencies). */
+export function campaignActionId(planId: unknown, node: { id?: unknown; title?: unknown }): string | null {
+  const title = text(node?.title);
+  const key = text(node?.id) || title;
+  if (!key) return null;
+  return actionId('campaign-action', text(planId) || null, key);
+}
+
 /** Campaign Studio action (scenario plan node). The owner is the assignee or
  * the responsible-role label; audit evidence provenance is retained so a
  * campaign action built from an audit finding links back to it. */
 export function fromCampaignAction(plan: CampaignPlanLike, node: CampaignNodeLike, evidence: CampaignEvidenceLike[] = []): UnifiedAction | null {
   const title = text(node?.title);
-  if (!title) return null;
+  const id = campaignActionId(plan?.id, node);
+  if (!title || !id) return null;
   const sources: ActionSourceRef[] = [{ origin: 'campaign', id: text(plan?.id) || null, route: '#studio/campaigns' }];
   const byId = new Map(evidence.map(item => [text(item?.id), item]));
   for (const evidenceId of Array.isArray(node?.evidenceIds) ? node.evidenceIds : []) {
     const item = byId.get(text(evidenceId));
     if (item?.source === 'audit') sources.push({ origin: 'audit', id: text(item?.sourceId) || null, route: '#overview' });
   }
-  return { ...base('campaign'), id: actionId('campaign-action', text(plan?.id) || null, text(node?.id) || title), kind: 'campaign-action', title,
+  return { ...base('campaign'), id, kind: 'campaign-action', title,
     target: text(plan?.id) || null, channel: text(node?.channel) || null,
     owner: text(node?.assigneeId) || text(node?.owner) || null,
     status: text(node?.status) || 'planned', version: Number(plan?.version) || 1,

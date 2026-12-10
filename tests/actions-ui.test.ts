@@ -160,8 +160,13 @@ it("keeps every gesture read-only for a member: catalog, ledger and unified regi
   document.body.append(root!);
   await vi.waitFor(() => expect(root!.textContent).toContain("preapproved-actions-v1"));
   expect(root!.textContent).toContain("Only tenant administrators can propose, approve, execute or resolve an operation.");
+  expect(root!.textContent).toContain("Only tenant administrators can record a manual estimate.");
   expect(root!.querySelector("textarea")).toBeNull();
-  expect(root!.querySelector("select")).toBeNull();
+  /* The member keeps read-only registry controls only: no estimate input, no
+   gesture button; the four unified-registry selects (channel, role, state,
+   sort) filter and order a read, they never mutate anything. */
+  expect(root!.querySelector("input")).toBeNull();
+  expect(root!.querySelectorAll("select").length).toBe(4);
   const buttons = [...root!.querySelectorAll<HTMLButtonElement>("button")];
   expect(buttons.length).toBe(0);
   /* The ledger fetch may still be in flight when the catalog is rendered; the

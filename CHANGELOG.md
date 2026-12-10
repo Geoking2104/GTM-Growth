@@ -4,6 +4,24 @@
 
 ### Added
 
+- Honest prioritization of the unified action registry (U03.02): every
+  unified action now carries estimated impact (1-10), effort in hours,
+  confidence (0-1), deadline, open dependencies and one rank per view.
+  Estimates come from the source records (campaign effort hours and end
+  dates) merged field by field with the tenant's recorded manual
+  overrides; an estimate no source provides stays explicitly
+  "Inconnu"/"Unknown" (a zero effort is the schema default, never a real
+  estimate), dependencies are the campaign scheduling edges whose source
+  is not done yet, and the score (impact × confidence ÷ effort) is only
+  computed when impact, effort and confidence are all known — unknown
+  scores rank last, never hidden. The registry route filters by channel,
+  role (owner) and state and sorts by priority or deadline; the new
+  /actions/unified/estimates route (tenant-admin only) records a manual
+  override with its actor, time and reason in the decision store and its
+  audit log, and a null field clears the estimate back to its derived
+  value. The actions panel shows the priority columns, the filters and
+  the admin estimate form.
+
 - One versioned unified action model (U03.01): audit findings, coach
   proposals, Campaign Studio actions, Apply Mode diffs and pre-approved
   (PAP) operations all map onto the same record with a deterministic ID, so

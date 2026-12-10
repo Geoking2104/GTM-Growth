@@ -187,25 +187,73 @@ export function renderOpsActions({ api, me }) {
       renderOperations(operations.operations ?? []);
     } catch (error) { operationsBox.replaceChildren(el("h4", "", L("Opérations du client", "Tenant operations")), el("p", "c-note", error.message)); }
   };
-  /* U03.01 — Unified action registry: same action ID across screens and exports. */
+  /* U03.01 + U03.02 — Unified action registry: one versioned model, one ID per
+   * logical action, now with honest prioritization (impact, effort,
+   * confidence, deadline, dependencies), explicit unknowns, channel/role/
+   * state filters and recorded manual overrides (admin). Still read-only:
+   * nothing is proposed, approved or executed from the registry. */
   const unifiedBox = el("div");
   unifiedBox.append(el("h4", "", L("Registre unifié des actions", "Unified action registry")), el("p", "c-note", L("Chargement…", "Loading…")));
+  const filterChannel = el("select"), filterOwner = el("select"), filterStatus = el("select"), sortMode = el("select");
+  for (const [value, label] of [["priority", L("Priorité (impact × confiance ÷ effort)", "Priority (impact × confidence ÷ effort)")], ["deadline", L("Échéance", "Deadline")]]) { const o = el("option", "", label); o.value = value; sortMode.append(o); }
+  filterChannel.setAttribute("aria-label", L("Filtrer par canal", "Filter by channel"));
+  filterOwner.setAttribute("aria-label", L("Filtrer par responsable", "Filter by role"));
+  filterStatus.setAttribute("aria-label", L("Filtrer par état", "Filter by state"));
+  sortMode.setAttribute("aria-label", L("Trier le registre", "Sort the registry"));
+  const filterBar = el("p");
+  filterBar.append(filterChannel, document.createTextNode(" "), filterOwner, document.createTextNode(" "), filterStatus, document.createTextNode(" "), sortMode);
+  let registryCache = [];
+  const fillOptions = (select, values, allLabel) => {
+    const current = select.value;
+    select.replaceChildren();
+    const all = el("option", "", allLabel); all.value = ""; select.append(all);
+    for (const value of values) { const o = el("option", "", value); o.value = value; select.append(o); }
+    const options = [...select.querySelectorAll("option")];
+    select.value = options.some((o) => o.value === current) ? current : "";
+  };
   const loadUnified = async () => {
+    const body = {
+      filter: {
+        ...(filterChannel.value ? { channel: filterChannel.value } : {}),
+        ...(filterOwner.value ? { owner: filterOwner.value } : {}),
+        ...(filterStatus.value ? { status: filterStatus.value } : {}),
+      },
+      sort: sortMode.value === "deadline" ? "deadline" : "priority",
+    };
     try {
-      const result = await api("/actions/unified", {});
+      const result = await api("/actions/unified", body);
       const actions = result.actions ?? [];
+      registryCache = actions;
+      fillOptions(filterChannel, [...new Set(actions.map((a) => a.channel).filter(Boolean))].sort(), L("Tous les canaux", "All channels"));
+      fillOptions(filterOwner, [...new Set(actions.map((a) => a.owner).filter(Boolean))].sort(), L("Tous les responsables", "All roles"));
+      fillOptions(filterStatus, [...new Set(actions.map((a) => a.status).filter(Boolean))].sort(), L("Tous les états", "All states"));
+      if (admin) fillEstimateSelect();
+      const unknown = L("Inconnu", "Unknown");
       unifiedBox.replaceChildren(
         el("h4", "", L("Registre unifié des actions", "Unified action registry")),
-        el("p", "c-note", L("Constats d'audit, propositions du coach, actions de campagne, correctifs prévisualisés et opérations pré-approuvées partagent un modèle d'action unique et versionné : le même identifiant sur chaque écran et dans chaque export, avec les origines et le responsable conservés. Lecture seule : rien n'est proposé, approuvé ni exécuté ici.", "Audit findings, coach proposals, campaign actions, previewed fixes and pre-approved operations share one versioned action model: the same ID on every screen and in every export, with origins and owner retained. Read-only: nothing is proposed, approved or executed here.")),
+        el("p", "c-note", L("Constats d'audit, propositions du coach, actions de campagne, correctifs prévisualisés et opérations pré-approuvées partagent un modèle d'action unique et versionné : le même identifiant sur chaque écran et dans chaque export, avec les origines et le responsable conservés. Chaque action porte maintenant ses estimations (impact, effort, confiance, échéance), ses dépendances ouvertes et son rang dans la vue ; une estimation qu'aucune source ne fournit reste explicitement inconnue, jamais inventée. Lecture seule : rien n'est proposé, approuvé ni exécuté ici.", "Audit findings, coach proposals, campaign actions, previewed fixes and pre-approved operations share one versioned action model: the same ID on every screen and in every export, with origins and owner retained. Every action now carries its estimates (impact, effort, confidence, deadline), its open dependencies and its rank in the view; an estimate no source provides stays explicitly unknown, never invented. Read-only: nothing is proposed, approved or executed here.")),
+        filterBar,
         actions.length ? (() => {
           const table = el("table", "c-table");
           const head = el("tr");
-          for (const h of [L("Identifiant", "ID"), L("Origines", "Origins"), L("Action", "Action"), L("État", "State"), L("Responsable", "Owner")]) head.append(el("th", "", h));
+          for (const h of [L("Rang", "Rank"), L("Identifiant", "ID"), L("Origines", "Origins"), L("Action", "Action"), L("Impact", "Impact"), L("Effort (h)", "Effort (h)"), L("Confiance", "Confidence"), L("Échéance", "Deadline"), L("État", "State"), L("Responsable", "Owner")]) head.append(el("th", "", h));
           table.append(head);
           for (const a of actions) {
+            const p = a.priority ?? {};
             const tr = el("tr");
-            const origins = [...new Set((a.sources ?? []).map((s) => s.origin))].join(", ");
-            tr.append(el("td", "", dash(a.id)), el("td", "", origins), el("td", "", dash(a.title)), el("td", "", dash(a.status)), el("td", "", dash(a.owner)));
+            const rankCell = `#${dash(p.rank)}` + (p.score === null || p.score === undefined ? ` · ${L("non estimée", "not estimated")}` : "") + (p.blockedBy?.length ? ` · ${L("bloquée", "blocked")}` : "");
+            tr.append(
+              el("td", "", rankCell),
+              el("td", "", dash(a.id)),
+              el("td", "", [...new Set((a.sources ?? []).map((s) => s.origin))].join(", ")),
+              el("td", "", dash(a.title)),
+              el("td", "", p.impact === null || p.impact === undefined ? unknown : String(p.impact)),
+              el("td", "", p.effortHours === null || p.effortHours === undefined ? unknown : String(p.effortHours)),
+              el("td", "", p.confidence === null || p.confidence === undefined ? unknown : String(p.confidence)),
+              el("td", "", p.deadline === null || p.deadline === undefined ? unknown : String(p.deadline)),
+              el("td", "", dash(a.status)),
+              el("td", "", dash(a.owner)),
+            );
             table.append(tr);
           }
           return table;
@@ -213,8 +261,60 @@ export function renderOpsActions({ api, me }) {
       );
     } catch (error) { unifiedBox.replaceChildren(el("h4", "", L("Registre unifié des actions", "Unified action registry")), el("p", "c-note", error.message)); }
   };
+  filterChannel.onchange = filterOwner.onchange = filterStatus.onchange = sortMode.onchange = () => void loadUnified();
 
-  content.append(catalogBox, proposeBox, operationsBox, unifiedBox, auditBox);
+  /* U03.02 — Manual estimate override: admin only, every entry recorded with
+   * its actor, time and reason; an empty field keeps the derived value or
+   * stays explicitly unknown. */
+  const estimateBox = el("div");
+  const estimateSelect = el("select");
+  estimateSelect.setAttribute("aria-label", L("Action à estimer", "Action to estimate"));
+  const impactInput = el("input"); impactInput.type = "number"; impactInput.min = "1"; impactInput.max = "10"; impactInput.placeholder = "1–10";
+  const effortInput = el("input"); effortInput.type = "number"; effortInput.min = "0"; effortInput.placeholder = L("heures", "hours");
+  const confidenceInput = el("input"); confidenceInput.type = "number"; confidenceInput.min = "0"; confidenceInput.max = "1"; confidenceInput.step = "0.05"; confidenceInput.placeholder = "0–1";
+  const deadlineInput = el("input"); deadlineInput.type = "date";
+  const reasonInput = el("input"); reasonInput.size = 24; reasonInput.placeholder = L("motif enregistré", "recorded reason");
+  impactInput.setAttribute("aria-label", L("Impact estimé (1–10)", "Estimated impact (1–10)"));
+  effortInput.setAttribute("aria-label", L("Effort estimé en heures", "Estimated effort in hours"));
+  confidenceInput.setAttribute("aria-label", L("Confiance estimée (0–1)", "Estimated confidence (0–1)"));
+  deadlineInput.setAttribute("aria-label", L("Échéance (AAAA-MM-JJ)", "Deadline (YYYY-MM-DD)"));
+  reasonInput.setAttribute("aria-label", L("Motif de l'estimation manuelle", "Reason for the manual estimate"));
+  const fillEstimateSelect = () => {
+    const current = estimateSelect.value;
+    estimateSelect.replaceChildren();
+    for (const a of registryCache) { const o = el("option", "", `${dash(a.id)} · ${dash(a.title)}`); o.value = a.id; estimateSelect.append(o); }
+    const options = [...estimateSelect.querySelectorAll("option")];
+    estimateSelect.value = options.some((o) => o.value === current) ? current : (options[0]?.value ?? "");
+  };
+  const estimateButton = button(L("Enregistrer l'estimation", "Record the estimate"), async () => {
+    const id = estimateSelect.value;
+    if (!id) { message.textContent = L("Choisissez une action du registre.", "Pick an action from the registry."); return; }
+    if (!reasonInput.value.trim()) { message.textContent = L("Un motif est requis : l'estimation manuelle est enregistrée avec son auteur, son horodatage et son motif.", "A reason is required: the manual estimate is recorded with its actor, time and reason."); return; }
+    const body = { id, reason: reasonInput.value.trim() };
+    if (impactInput.value !== "") body.impact = Number(impactInput.value);
+    if (effortInput.value !== "") body.effortHours = Number(effortInput.value);
+    if (confidenceInput.value !== "") body.confidence = Number(confidenceInput.value);
+    if (deadlineInput.value !== "") body.deadline = deadlineInput.value;
+    try {
+      const result = await api("/actions/unified/estimates", body);
+      message.textContent = result?.note ?? L("Estimation enregistrée.", "Estimate recorded.");
+      impactInput.value = ""; effortInput.value = ""; confidenceInput.value = ""; deadlineInput.value = ""; reasonInput.value = "";
+      await loadUnified();
+    } catch (error) { message.textContent = error.message; }
+  });
+  estimateBox.append(
+    el("h4", "", L("Estimer et prioriser", "Estimate and prioritize")),
+    el("p", "c-note", L("L'impact (1–10), l'effort en heures, la confiance (0–1) et l'échéance sont des estimations : chaque saisie manuelle est enregistrée avec son auteur, son horodatage et son motif, et l'emporte champ par champ sur la valeur dérivée (effort et échéance de campagne). Un champ vide reste explicitement inconnu, jamais inventé ; les dépendances non terminées bloquent le démarrage et s'affichent dans la colonne Rang.", "Impact (1–10), effort in hours, confidence (0–1) and deadline are estimates: every manual entry is recorded with its actor, time and reason, and wins field by field over the derived value (campaign effort and end date). An empty field stays explicitly unknown, never invented; unfinished dependencies block the start and show in the Rank column.")),
+  );
+  if (admin) {
+    const row = el("p");
+    row.append(estimateSelect, document.createTextNode(" "), impactInput, document.createTextNode(" "), effortInput, document.createTextNode(" "), confidenceInput, document.createTextNode(" "), deadlineInput, document.createTextNode(" "), reasonInput, document.createTextNode(" "), estimateButton);
+    estimateBox.append(row);
+  } else {
+    estimateBox.append(el("p", "c-note", L("Seuls les administrateurs du client peuvent enregistrer une estimation manuelle.", "Only tenant administrators can record a manual estimate.")));
+  }
+
+  content.append(catalogBox, proposeBox, operationsBox, unifiedBox, estimateBox, auditBox);
   void load();
   void loadUnified();
   return box;

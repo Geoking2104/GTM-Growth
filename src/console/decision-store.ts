@@ -28,6 +28,15 @@ export interface EditorialBrief {
 export interface EditorialIntervention {
   reviewId: string; pinId: string; revision: number; effectiveAt: string; verifiedAt: string; postId: number;
 }
+/** U03.02 — A recorded manual estimate override on one unified action. The
+ * actor, the time and the reason travel with the values; an absent field
+ * falls back to the derived estimate, never to an invented one. */
+export interface ActionEstimateRecord {
+  /** Unified action ID (act-…) the estimate attaches to. */
+  id: string;
+  impact?: number; effortHours?: number; confidence?: number; deadline?: string;
+  actor: string; at: string; reason: string;
+}
 export interface DecisionState {
   agencyShares?: import("../report/agency-shares.js").AgencyShare[];
   studioTemplates?: import("../report/studio.js").StudioTemplate[];
@@ -40,6 +49,7 @@ export interface DecisionState {
   overviews?: Array<{ url: string; at: string; score: number | null }>;
   editorialBriefs?: EditorialBrief[];
   editorialInterventions?: EditorialIntervention[];
+  actionEstimates?: ActionEstimateRecord[];
 }
 const connections = new Map<string, Database.Database>();
 function db() {
