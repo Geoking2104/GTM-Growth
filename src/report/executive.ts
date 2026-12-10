@@ -1,0 +1,146 @@
+/** U04.02 — Executive first page. A pure, localized projection of the
+ * canonical snapshot (U04.01): the status of the 42 approved GEO v2
+ * controls, the top three declared priorities, technical corrections
+ * grouped by control, and the missing sources with what access unlocks —
+ * so an executive reader can identify the main action without specialist
+ * detail. Nothing is invented: per-control GEO status stays unknown until
+ * an instrument measures it (unknown is not a failure), an empty plan is
+ * reported as "no main action" instead of a derived one, and every count
+ * comes from the pinned revision's own rows. */
+import { GEO_V2_CONTROLS } from "../geo/score/v2/approved-grid.js";
+import { GRID_VERSION } from "../geo/score/v2/rubric.js";
+import type { V2Category } from "../geo/score/v2/rubric.js";
+import type { StudioAction, StudioSection } from "./studio.js";
+
+export const EXECUTIVE_MODEL_VERSION = 1;
+
+/** One declared action of the report plan, ranked for the executive reader. */
+export interface ExecutivePriority { rank: number; title: string; channel: string; owner: string; start: string; end: string; criterion: string }
+
+/** Technical corrections grouped by control: occurrences are evidence rows,
+ * never a compliance claim; unknown counts stay separate from failures. */
+export interface ExecutiveCorrectionGroup { control: string; occurrences: number; failures: number; unknowns: number; sampleUrls: string[]; action: string }
+
+/** One findings module this revision could not observe, with what access unlocks. */
+export interface ExecutiveMissingSource { module: StudioSection["module"]; missing: string; unlocks: string }
+
+/** Status of the 42 approved GEO v2 controls for this revision. */
+export interface ExecutiveGeoControls {
+ gridVersion: string;
+ totalControls: number;
+ totalPoints: number;
+ /** Controls with per-control evidence in this snapshot. Studio findings
+  * carry none today, so this stays 0 — never a fabricated status. */
+ evidencedControls: number;
+ unknownControls: number;
+ categories: Array<{ id: V2Category; controls: number; points: number; evidenced: number; unknown: number }>;
+ /** Historical diagnosis scores observed in the geo section — explicitly
+  * not per-control GEO v2 evidence. */
+ observedReadiness: Array<{ url: string; at: string; score: number | null }>;
+ note: string;
+ unlock: string;
+}
+
+/** The executive first page of one revision (spec §6 U04.02). */
+export interface ExecutivePage {
+ modelVersion: number;
+ locale: "fr" | "en";
+ title: string;
+ mainAction: ExecutivePriority | null;
+ mainActionNote: string;
+ priorities: ExecutivePriority[];
+ prioritiesNote: string;
+ corrections: ExecutiveCorrectionGroup[];
+ correctionsNote: string;
+ geoControls: ExecutiveGeoControls;
+ missingSources: ExecutiveMissingSource[];
+ note: string;
+}
+
+/** Localized missing/unlock copy per module; index 0 is fr, 1 is en. */
+const MISSING: Record<StudioSection["module"], { missing: [string, string]; unlocks: [string, string] }> = {
+ keywords: { missing: ["Requêtes SEO non observées dans cette révision.", "No SEO query observations in this revision."], unlocks: ["Connecter une propriété Search Console ou Bing et sélectionner une période débloque des observations requête-page réelles.", "Connecting a Search Console or Bing property and selecting a period unlocks actual query-page observations."] },
+ ranks: { missing: ["Historique des positions non observé dans cette révision.", "No rank history observed in this revision."], unlocks: ["Sélectionner une cohorte de positions importée débloque l'historique comparable.", "Selecting an imported rank cohort unlocks the comparable history."] },
+ audits: { missing: ["Aucun audit technique terminé à présenter.", "No completed technical audit to present."], unlocks: ["Vérifier un domaine et exécuter une tâche Site Audit Pro débloque la progression du crawl.", "Verifying a domain and running a Site Audit Pro job unlocks crawl progress."] },
+ geo: { missing: ["Aucun instantané de diagnostic GEO autorisé dans cette révision.", "No authorized GEO diagnosis snapshot in this revision."], unlocks: ["Exécuter le diagnostic GEO autorisé débloque les scores de préparation observés.", "Running the authorized GEO diagnosis unlocks observed readiness scores."] },
+ technical: { missing: ["Aucun audit technique vérifié sélectionné pour cette révision.", "No verified technical audit selected for this revision."], unlocks: ["Sélectionner un audit technique vérifié débloque les constats par contrôle et par URL.", "Selecting a verified technical audit unlocks per-control, per-URL findings."] },
+};
+
+/** Pure projection: same revision in, same executive page out. The main
+ * action is the first declared action of the plan (start order), never a
+ * computed guess; grouped corrections and unknowns come from the revision's
+ * own evidence rows only. */
+export function executivePage(locale: "fr" | "en", findings: StudioSection[], actionPlan: StudioAction[]): ExecutivePage {
+ const fr = locale === "fr", L = (a: string, b: string) => fr ? a : b;
+ const ranked = [...actionPlan].sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : a.end < b.end ? -1 : a.end > b.end ? 1 : a.title.localeCompare(b.title))
+  .map((action, index) => ({ rank: index + 1, title: action.title, channel: action.channel, owner: action.owner, start: action.start, end: action.end, criterion: action.criterion }));
+ const priorities = ranked.slice(0, 3);
+ // Grouped corrections: technical rows are [url, control, status, date,
+ // action]; the section's own summary row is excluded so counts stay evidence.
+ const summaryLabels = new Set(["Synthèse technique", "Technical summary"]);
+ const failureLabels = new Set(["Échec", "fail"]);
+ const unknownLabels = new Set(["Inconnu", "unknown"]);
+ const groups = new Map<string, ExecutiveCorrectionGroup>();
+ for (const section of findings) {
+  if (section.module !== "technical") continue;
+  for (const row of section.rows) {
+   const control = String(row[1] ?? "");
+   if (summaryLabels.has(control)) continue;
+   const status = String(row[2] ?? "");
+   const group = groups.get(control) ?? { control, occurrences: 0, failures: 0, unknowns: 0, sampleUrls: [], action: String(row[4] ?? "").trim() };
+   group.occurrences += 1;
+   if (failureLabels.has(status)) group.failures += 1;
+   else if (unknownLabels.has(status)) group.unknowns += 1;
+   const url = String(row[0] ?? "");
+   if (url && group.sampleUrls.length < 3 && !group.sampleUrls.includes(url)) group.sampleUrls.push(url);
+   groups.set(control, group);
+  }
+ }
+ const corrections = [...groups.values()].sort((a, b) => b.occurrences - a.occurrences || a.control.localeCompare(b.control));
+ // GEO v2 registry status: the approved grid is versioned; per-control
+ // evidence is not part of a studio snapshot, so every control keeps an
+ // explicit unknown status — never a pass, never a failure.
+ const categories = new Map<V2Category, { id: V2Category; controls: number; points: number; evidenced: number; unknown: number }>();
+ for (const control of GEO_V2_CONTROLS) {
+  const category = categories.get(control.category) ?? { id: control.category, controls: 0, points: 0, evidenced: 0, unknown: 0 };
+  category.controls += 1;
+  category.points += control.maxPoints;
+  category.unknown += 1;
+  categories.set(control.category, category);
+ }
+ const observedReadiness: ExecutiveGeoControls["observedReadiness"] = [];
+ for (const section of findings) {
+  if (section.module !== "geo") continue;
+  for (const row of section.rows) {
+   const raw = String(row[2] ?? "").trim();
+   const parsed = raw === "—" || raw === "" ? null : Number(raw);
+   observedReadiness.push({ url: String(row[0] ?? ""), at: String(row[1] ?? ""), score: parsed !== null && Number.isFinite(parsed) ? parsed : null });
+  }
+ }
+ const list = [...categories.values()];
+ const totalControls = list.reduce((sum, category) => sum + category.controls, 0);
+ const totalPoints = list.reduce((sum, category) => sum + category.points, 0);
+ const evidencedControls = list.reduce((sum, category) => sum + category.evidenced, 0);
+ const unknownControls = list.reduce((sum, category) => sum + category.unknown, 0);
+ const geoControls: ExecutiveGeoControls = {
+  gridVersion: GRID_VERSION, totalControls, totalPoints, evidencedControls, unknownControls,
+  categories: list, observedReadiness,
+  note: L("Aucun contrôle de la grille GEO v2 approuvée n'est mesuré contrôle par contrôle dans ce rapport : un inconnu n'est pas un échec. Les scores listés sont des diagnostics historiques, pas des preuves par contrôle.", "No control of the approved GEO v2 grid is measured control by control in this report: unknown is not a failure. The listed scores are historical diagnoses, not per-control evidence."),
+  unlock: L("Un diagnostic GEO v2 autorisé débloque le statut par contrôle ; la catégorie rendering exige en plus un rendu Playwright vérifié.", "An authorized GEO v2 diagnosis unlocks the per-control status; the rendering category additionally requires verified Playwright rendering."),
+ };
+ const missingSources: ExecutiveMissingSource[] = findings
+  .filter(section => section.status === "unavailable")
+  .map(section => ({ module: section.module, missing: MISSING[section.module].missing[fr ? 0 : 1], unlocks: MISSING[section.module].unlocks[fr ? 0 : 1] }));
+ return {
+  modelVersion: EXECUTIVE_MODEL_VERSION, locale,
+  title: L("Synthèse exécutive", "Executive summary"),
+  mainAction: ranked.length > 0 ? ranked[0] : null,
+  mainActionNote: ranked.length ? "" : L("Aucune action planifiée dans cette révision : l'action principale ne peut pas être déduite des preuves seules.", "No planned action in this revision: the main action cannot be derived from evidence alone."),
+  priorities,
+  prioritiesNote: ranked.length ? L("Trois premières actions du plan déclaré, par date de début.", "First three declared actions of the plan, by start date.") : L("Aucune priorité déclarée dans cette révision.", "No declared priority in this revision."),
+  corrections,
+  correctionsNote: corrections.length ? L("Constats techniques groupés par contrôle (échecs et inconnus ; un inconnu n'est pas un échec).", "Technical findings grouped by control (failures and unknowns; unknown is not a failure).") : L("Aucun constat technique groupé dans cette révision (module non inclus ou sans preuve).", "No grouped technical finding in this revision (module not included or without evidence)."),
+  geoControls, missingSources,
+  note: L("Page dérivée uniquement du snapshot canonique de cette révision : aucun indicateur inventé, les inconnus restent explicites.", "Page derived solely from the canonical snapshot of this revision: no invented indicator, unknowns stay explicit."),
+ };
+}

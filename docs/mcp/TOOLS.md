@@ -242,7 +242,7 @@ Source: `src/tools/free-seo.ts`. Read-only, no paid provider calls, no write too
 
 | Tool | Stable contract |
 | --- | --- |
-| `report_studio.snapshot` | Read the canonical immutable snapshot of one Report Studio revision: findings, figures, action plan, locale, revision, references and the content digest — identical across the HTML, PDF, Markdown and client portal exports (U04.01). Read-only; member OAuth required, no cross-tenant reads. |
+| `report_studio.snapshot` | Read the canonical immutable snapshot of one Report Studio revision: the executive first page (U04.02 — main action, top three priorities, grouped corrections, the 42 GEO control statuses, missing sources and what access unlocks), findings, figures, action plan, locale, revision, references and the content digest — identical across the HTML, PDF, Markdown and client portal exports (U04.01). Read-only; member OAuth required, no cross-tenant reads. |
 
 ## MCP Apps
 
