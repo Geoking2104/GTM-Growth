@@ -14,9 +14,14 @@
  * action plan grouped into workstreams, the retained evidence with its
  * screenshot policy, the competitive context status, the channel Gantt
  * and the measurement plan with owners; the PDF numbers its pages and
- * starts each block on its own page, and no table row is ever clipped. */
+ * starts each block on its own page, and no table row is ever clipped.
+ * U04.05 — every export resolves the same brand contract (the house GTM
+ * Growth identity or the declared agency brand, per-field fallback), carries
+ * the growth mark as an inline vector (no external or embedded image), and
+ * renders accessible markup: labelled navigation, scoped column headers,
+ * captioned tables and AA-readable accent links. */
 import PDFDocument from "pdfkit";
-import { readableOn } from "../report-access/brand.js";
+import { accentInk, readableOn, resolveBrand } from "../report-access/brand.js";
 import { MODULE_LABELS } from "./contents.js";
 import type { ContentEntry } from "./contents.js";
 import type { EvidenceEntry } from "./contents.js";
@@ -33,6 +38,11 @@ const planLine=(a:PlanLine)=>a.channel+" · "+a.title+" · "+a.owner+" · "+a.st
 /** The identity line every export carries: revision, creation time and the
  * snapshot digest — the cross-surface comparison anchor (U04.01). */
 const identity=(s:ReportSnapshot)=>({revision:s.revision,createdAt:s.createdAt,digest:s.contentDigest.slice(0,12)});
+/** U04.05 — the growth mark: one inline SVG illustration drawn with the
+ * band ink. Never an external image and never a data URI, so the export
+ * stays a single self-contained file that is safe to open. Decorative:
+ * aria-hidden and not focusable. */
+const growthMark=(ink:string)=>"<svg class='mark' viewBox='0 0 40 40' width='40' height='40' aria-hidden='true' focusable='false'><rect x='1.5' y='1.5' width='37' height='37' rx='8' fill='none' stroke='"+ink+"' stroke-opacity='0.5' stroke-width='1.5'/><rect x='9' y='21' width='5' height='10' rx='1.5' fill='"+ink+"'/><rect x='17' y='15' width='5' height='16' rx='1.5' fill='"+ink+"'/><rect x='25' y='8' width='5' height='23' rx='1.5' fill='"+ink+"'/></svg>";
 /** U04.04 — the heading label of one contents entry, so the table of
  * contents and the section headings can never drift apart. */
 const entryLabel=(entries:ContentEntry[],id:string)=>entries.find(entry=>entry.id===id)?.label??"";
@@ -72,7 +82,7 @@ const evidenceEntryLine=(entry:EvidenceEntry,fr:boolean)=>{
  return entry.status==="audit-referenced"&&entry.audit?MODULE_LABELS[entry.module][fr?0:1]+" — "+L("audit statique retenu","retained static audit")+": "+entry.audit.method+" · "+entry.audit.start+" · "+entry.audit.id:MODULE_LABELS[entry.module][fr?0:1]+" — "+entry.note;
 };
 export function studioHtml(s:ReportSnapshot){
- const {fr,L}=labels(s),brand=s.branding?.name??"GTM Growth",accent=s.branding?.accentColor??"#6935DC",v=identity(s),e=s.executive,geo=e.geoControls,c=s.contents;
+ const {fr,L}=labels(s),brand=resolveBrand(s.branding,s.locale),accent=brand.accentColor,ink=readableOn(accent),v=identity(s),e=s.executive,geo=e.geoControls,c=s.contents;
  const label=(id:string)=>entryLabel(c.entries,id);
  const exec="<section class='exec doc' id='executive'><h2>"+escape(e.title)+"</h2>"
   +(e.mainAction?"<p><strong>"+escape(L("Action principale","Main action"))+"</strong> : "+escape(planLine(e.mainAction))+"</p>":"<p>"+escape(e.mainActionNote)+"</p>")
@@ -87,29 +97,29 @@ export function studioHtml(s:ReportSnapshot){
   +"<p>"+escape(e.note)+"</p></section>";
  // U04.04 — the paginated table of contents: one anchor per contents entry,
  // before the executive first page so the reader can navigate the document.
- const toc="<nav class='toc' id='toc'><h2>"+escape(L("Sommaire","Contents"))+"</h2><ol>"+c.entries.map(entry=>"<li><a href='#"+escape(entry.id)+"'>"+escape(entry.label)+"</a></li>").join("")+"</ol></nav>";
+ const toc="<nav class='toc' id='toc' aria-label='"+escape(L("Sommaire","Contents"))+"'><h2>"+escape(L("Sommaire","Contents"))+"</h2><ol>"+c.entries.map(entry=>"<li><a href='#"+escape(entry.id)+"'>"+escape(entry.label)+"</a></li>").join("")+"</ol></nav>";
  const summary="<section class='doc' id='summary'><h2>"+escape(label("summary"))+"</h2><p>"+escape(s.summary||"—")+"</p></section>";
- const sections=s.findings.map(section=>"<section class='doc' id='findings."+section.module+"'><h2>"+escape(MODULE_LABELS[section.module][fr?0:1])+"</h2><p>"+escape(section.scope)+" · "+escape(section.status)+" · "+section.rows.length+"/"+section.totalRows+"</p><p>"+escape(section.note)+"</p><table><thead><tr>"+section.columns.map(col=>"<th>"+escape(col)+"</th>").join("")+"</tr></thead><tbody>"+section.rows.map(row=>"<tr>"+row.map(cell=>"<td>"+escape(cell)+"</td>").join("")+"</tr>").join("")+"</tbody></table></section>").join("");
+ const sections=s.findings.map(section=>"<section class='doc' id='findings."+section.module+"'><h2>"+escape(MODULE_LABELS[section.module][fr?0:1])+"</h2><p>"+escape(section.scope)+" · "+escape(section.status)+" · "+section.rows.length+"/"+section.totalRows+"</p><p>"+escape(section.note)+"</p><table><caption class='sr'>"+escape(MODULE_LABELS[section.module][fr?0:1]+" · "+section.rows.length+"/"+section.totalRows)+"</caption><thead><tr>"+section.columns.map(col=>"<th scope='col'>"+escape(col)+"</th>").join("")+"</tr></thead><tbody>"+section.rows.map(row=>"<tr>"+row.map(cell=>"<td>"+escape(cell)+"</td>").join("")+"</tr>").join("")+"</tbody></table></section>").join("");
  const workstreams="<section class='doc' id='workstreams'><h2>"+escape(label("workstreams"))+"</h2>"
   +(c.workstreams.length?c.workstreams.map(g=>"<h3>"+escape(g.channel)+"</h3><p>"+escape(L("Propriétaires","Owners")+" : "+g.owners.join(", ")+" · "+g.actions.length+" action(s) · "+g.firstStart+" — "+g.lastEnd)+"</p><ul>"+g.actions.map(a=>"<li>"+escape(planLine(a))+"</li>").join("")+"</ul>").join(""):"<p>"+escape(L("Aucun chantier déclaré dans cette révision.","No declared workstream in this revision."))+"</p>")
   +"</section>";
  const timeline=timelineOf(s,fr);
  const ganttSection="<section class='doc' id='gantt'><h2>"+escape(label("gantt"))+"</h2>"
-  +(timeline?"<p>"+escape(timeline.axis)+"</p>"+timeline.bars.map(({a,left,width})=>"<div class='task'><strong>"+escape(a.channel+" · "+a.title)+"</strong><p>"+escape(a.owner+" · "+a.start+" — "+a.end+" · "+a.criterion)+"</p><div class='track'><span style='margin-left:"+left.toFixed(3)+"%;width:"+width.toFixed(3)+"%'></span></div></div>").join(""):"<p>"+escape(L("Aucune action planifiée : aucun Gantt n'est dessiné.","No planned action: no Gantt is drawn."))+"</p>")
+  +(timeline?"<p>"+escape(timeline.axis)+"</p>"+timeline.bars.map(({a,left,width})=>"<div class='task'><strong>"+escape(a.channel+" · "+a.title)+"</strong><p>"+escape(a.owner+" · "+a.start+" — "+a.end+" · "+a.criterion)+"</p><div class='track' aria-hidden='true'><span style='margin-left:"+left.toFixed(3)+"%;width:"+width.toFixed(3)+"%'></span></div></div>").join(""):"<p>"+escape(L("Aucune action planifiée : aucun Gantt n'est dessiné.","No planned action: no Gantt is drawn."))+"</p>")
   +"</section>";
  const measurement="<section class='doc' id='measurement'><h2>"+escape(label("measurement"))+"</h2>"
   +(c.measurement.entries.length?"<ul>"+c.measurement.entries.map(m=>"<li><strong>"+escape(m.title)+"</strong> · "+escape(L("Propriétaire","Owner")+" : "+m.owner+" · "+m.start+" — "+m.end+" · "+L("Critère de mesure","Measurement criterion")+" : "+m.criterion)+"</li>").join("")+"</ul>":"<p>"+escape(L("Aucune mesure déclarée dans cette révision.","No declared measurement in this revision."))+"</p>")
   +"<p>"+escape(c.measurement.note)+"</p></section>";
  const evidence="<section class='doc' id='evidence'><h2>"+escape(label("evidence"))+"</h2><ul>"+c.evidence.entries.map(entry=>"<li>"+escape(evidenceEntryLine(entry,fr))+"</li>").join("")+"</ul><p>"+escape(c.evidence.screenshotNote)+"</p><p>"+escape(c.evidence.note)+"</p></section>";
  const competitive="<section class='doc' id='competitive'><h2>"+escape(label("competitive"))+"</h2><p>"+escape(L("Statut","Status")+" : "+(fr?"non mesuré":"not measured"))+"</p><p>"+escape(c.competitive.note)+"</p><p>"+escape(c.competitive.unlock)+"</p></section>";
- return '<!doctype html><html lang="'+s.locale+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>'+escape(s.title)+'</title><style>body{font:14px system-ui;color:#262144;max-width:1000px;margin:auto;padding:24px}header{background:'+accent+';color:'+readableOn(accent)+';padding:22px;border-radius:12px}section{margin:24px 0;overflow:auto}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:7px;border-bottom:1px solid #dedbe7;overflow-wrap:anywhere}th{background:#f4f1fa}.track{background:#eee;height:14px;border-radius:6px}.track span{display:block;background:'+accent+';height:14px;border-radius:6px}.task{break-inside:avoid;margin:12px 0}.exec{background:#f4f1fa;border:1px solid #dedbe7;border-radius:12px;padding:4px 18px 10px}.exec h3{margin:14px 0 4px}p{white-space:pre-wrap;overflow-wrap:anywhere}.toc{background:#f4f1fa;border:1px solid #dedbe7;border-radius:12px;padding:4px 18px 10px;margin:24px 0}.toc ol{margin:8px 0}.toc a{color:'+accent+'}@media print{body{padding:0}section{overflow:visible}thead{display:table-header-group}tr{break-inside:avoid}section.doc{break-before:page}nav.toc{break-after:avoid}h2,h3{break-after:avoid}}</style></head><body><header><strong>'+escape(brand)+'</strong><p>'+escape(s.branding?.tagline??"")+'</p><h1>'+escape(s.title)+'</h1><p>v'+v.revision+' · '+escape(v.createdAt)+' · digest '+escape(v.digest)+'</p></header>'+toc+exec+summary+sections+workstreams+ganttSection+measurement+evidence+competitive+'</body></html>';
+ return '<!doctype html><html lang="'+s.locale+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>'+escape(brand.name+" · "+s.title)+'</title><style>body{font:14px system-ui;color:#262144;max-width:1000px;margin:auto;padding:24px}header{background:'+accent+';color:'+ink+';padding:22px;border-radius:12px}.mark{float:right;margin-left:12px}section{margin:24px 0;overflow:auto}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:7px;border-bottom:1px solid #dedbe7;overflow-wrap:anywhere}th{background:#f4f1fa}.track{background:#eee;height:14px;border-radius:6px}.track span{display:block;background:'+accent+';height:14px;border-radius:6px}.task{break-inside:avoid;margin:12px 0}.exec{background:#f4f1fa;border:1px solid #dedbe7;border-radius:12px;padding:4px 18px 10px}.exec h3{margin:14px 0 4px}p{white-space:pre-wrap;overflow-wrap:anywhere}.toc{background:#f4f1fa;border:1px solid #dedbe7;border-radius:12px;padding:4px 18px 10px;margin:24px 0}.toc ol{margin:8px 0}.toc a{color:'+accentInk(accent)+'}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}@media print{body{padding:0}section{overflow:visible}thead{display:table-header-group}tr{break-inside:avoid}section.doc{break-before:page}nav.toc{break-after:avoid}h2,h3{break-after:avoid}}</style></head><body><header>'+growthMark(ink)+"<strong>"+escape(brand.name)+"</strong><p>"+escape(brand.tagline)+"</p><h1>"+escape(s.title)+"</h1><p>v"+v.revision+" · "+escape(v.createdAt)+" · digest "+escape(v.digest)+"</p></header>"+toc+exec+summary+sections+workstreams+ganttSection+measurement+evidence+competitive+"</body></html>";
 }
 export function studioMarkdown(s:ReportSnapshot){
- const {fr,L}=labels(s),v=identity(s),e=s.executive,geo=e.geoControls,c=s.contents,label=(id:string)=>entryLabel(c.entries,id);
+ const {fr,L}=labels(s),brand=resolveBrand(s.branding,s.locale),v=identity(s),e=s.executive,geo=e.geoControls,c=s.contents,label=(id:string)=>entryLabel(c.entries,id);
  // U04.02 — the executive first page leads, as plain lines: never a pipe
  // line, so the findings tables stay the only Markdown tables (U04.01
  // fixtures parse every pipe line back into the snapshot rows).
- const out=["# "+md(s.title),md(s.branding?.name??"GTM Growth")+" · v"+v.revision+" · "+v.createdAt+" · digest "+v.digest,
+ const out=["# "+md(s.title),md(brand.name)+" — "+md(brand.tagline)+" · v"+v.revision+" · "+v.createdAt+" · digest "+v.digest,
   // U04.04 — the paginated contents: one anchor link per entry, before the
   // executive first page. Plain list lines only — never a pipe line.
   "## "+md(L("Sommaire","Contents")),
@@ -147,7 +157,7 @@ export function studioMarkdown(s:ReportSnapshot){
  return out.join("\n\n")+"\n";
 }
 export async function studioPdf(s:ReportSnapshot):Promise<Buffer>{
- const {fr,L}=labels(s),accent=s.branding?.accentColor??"#6935DC",v=identity(s),e=s.executive,c=s.contents,doc=new PDFDocument({size:"A4",margin:42,bufferPages:true}),chunks:Buffer[]=[];
+ const {fr,L}=labels(s),brand=resolveBrand(s.branding,s.locale),accent=brand.accentColor,ink=readableOn(accent),v=identity(s),e=s.executive,c=s.contents,doc=new PDFDocument({size:"A4",margin:42,bufferPages:true}),chunks:Buffer[]=[];
  const done=new Promise<Buffer>((resolve,reject)=>{doc.on("data",chunk=>chunks.push(Buffer.from(chunk)));doc.on("end",()=>resolve(Buffer.concat(chunks)));doc.on("error",reject);});
  const safe=(value:unknown)=>String(value??"").replace(/[→–—]/g,"-");
  const heading=(t:string)=>{if(doc.y>700)doc.addPage();doc.moveDown(.6).fillColor("#262144").font("Helvetica-Bold").fontSize(15).text(safe(t));};
@@ -157,7 +167,13 @@ export async function studioPdf(s:ReportSnapshot):Promise<Buffer>{
  // are filled once every block start is known.
  const pages=new Map<string,number>();
  const startBlock=(id:string)=>{doc.addPage();pages.set(id,doc.bufferedPageRange().count-1);};
- doc.rect(0,0,doc.page.width,115).fill(accent);doc.fillColor(readableOn(accent)).font("Helvetica-Bold").fontSize(18).text(safe(s.branding?.name??"GTM Growth"),42,35);doc.fontSize(10).text(safe(s.branding?.tagline??""),42,68);doc.y=135;
+ doc.rect(0,0,doc.page.width,115).fill(accent);doc.fillColor(ink).font("Helvetica-Bold").fontSize(18).text(safe(brand.name),42,35,{width:doc.page.width-42-42-56});doc.fontSize(10).text(safe(brand.tagline),42,68,{width:doc.page.width-42-42-56});
+ // U04.05 — the same growth mark, drawn as vectors inside the cover band;
+ // the brand text is width-constrained so it never slides under the mark.
+ const markX=doc.page.width-42-40,markY=32;
+ doc.lineWidth(1.5).strokeColor(ink).roundedRect(markX+1.5,markY+1.5,37,37,8).stroke();
+ doc.fillColor(ink);doc.roundedRect(markX+9,markY+21,5,10,1.5).fill();doc.roundedRect(markX+17,markY+15,5,16,1.5).fill();doc.roundedRect(markX+25,markY+8,5,23,1.5).fill();
+ doc.y=135;
  heading(s.title);line("v"+v.revision+" · "+v.createdAt+" · digest "+v.digest);
  heading(L("Sommaire","Contents"));const tocTop=doc.y;
  // U04.02 — the executive first page leads the PDF before the specialist detail.

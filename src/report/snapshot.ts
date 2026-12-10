@@ -26,8 +26,10 @@ import type { WhiteLabelBrand } from "../report-access/brand.js";
  * measurement plan with owners). */
 export const SNAPSHOT_MODEL_VERSION = 4;
 /** Rendering contract version: bump when an export layout changes the way
- * snapshot values are presented, so consumers can compare generations. */
-export const SNAPSHOT_RENDER_VERSION = 4;
+ * snapshot values are presented, so consumers can compare generations.
+ * U04.05 — consistent branding (resolved house/agency identity, growth
+ * mark, accessible markup) changes the presentation, not the model. */
+export const SNAPSHOT_RENDER_VERSION = 5;
 
 /** One normalized figure: a counted value derived from the revision, never a
  * computed estimate. Fixtures compare these across exports. */

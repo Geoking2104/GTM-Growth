@@ -4,7 +4,7 @@ const L=(a,b)=>fr?a:b;
 function el(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);return n;}
 const match=/^#([a-z0-9-]{1,40})\.([A-Za-z0-9_-]{43})$/.exec(location.hash);
 if(match){secret={tenantId:match[1],token:match[2]};history.replaceState(null,"",location.pathname+location.search);}
-function unavailable(){secret=null;content.replaceChildren();downloads.replaceChildren();q("title").textContent=L("Rapport indisponible","Report unavailable");q("brand").textContent="GTM Growth";q("date").textContent="";status.textContent=L("Lien absent, expiré ou révoqué. Demandez un nouveau lien à votre agence.","Link missing, expired or revoked. Ask your agency for a new link.");}
+function unavailable(){secret=null;content.replaceChildren();downloads.replaceChildren();q("title").textContent=L("Rapport indisponible","Report unavailable");q("brand").textContent="GTM Growth";q("tagline").textContent=fr?"Le système d'exploitation de la croissance open-source.":"The open-source Growth Operating System.";q("date").textContent="";status.textContent=L("Lien absent, expiré ou révoqué. Demandez un nouveau lien à votre agence.","Link missing, expired or revoked. Ask your agency for a new link.");}
 async function request(format){if(!secret)throw Error("unavailable");const response=await fetch("/api/agency/share/read",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+secret.token},body:JSON.stringify({tenantId:secret.tenantId,format}),cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer"});if(!response.ok){if(response.status===404)unavailable();throw Error("unavailable");}return format==="pdf"?response.blob():response.json();}
 function draw(view){
  // U04.01 — the portal renders the canonical snapshot presentation; the
@@ -13,6 +13,9 @@ function draw(view){
  fr=(r.locale||(r.language==="fr"?"fr":"en"))==="fr";
  document.documentElement.lang=fr?"fr":"en";
  q("brand").textContent=r.branding?.name||r.brand?.name||"GTM Growth";
+ // U04.05 — the house tagline mirrors defaultBrand() in
+ // src/report-access/brand.ts; an agency brand shows only its own fields.
+ q("tagline").textContent=r.branding?.tagline||(fr?"Le système d'exploitation de la croissance open-source.":"The open-source Growth Operating System.");
  q("title").textContent=r.title;
  q("date").textContent="v"+r.revision+" · "+r.createdAt+(r.contentDigest?" · digest "+String(r.contentDigest).slice(0,12):"");status.textContent=L("Rapport partagé en lecture seule. La date de chaque observation figure dans le rapport.","Shared read-only report. Observation dates are included in the report.");content.replaceChildren();downloads.replaceChildren();
  // U04.04 — paginated contents: the snapshot's own table of contents
