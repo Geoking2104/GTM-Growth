@@ -3,6 +3,7 @@ import nodemailer from "nodemailer";
 import { isIP } from "node:net";
 import type { ReportInvitation, MailSender } from "./service.js";
 import { followUpMailText, type FollowUpSender } from "./follow-ups.js";
+import type { AgencyShareCodeSender } from "../report/agency-share-access.js";
 
 export interface SmtpSettings { host: string; port: number; user: string; password: string; from: string; publicOrigin: string }
 
@@ -53,5 +54,26 @@ export function createSmtpFollowUpSender(settings: SmtpSettings): FollowUpSender
     await transport.sendMail({ from: house.from, to: mail.to, subject: fields.subject, text: fields.text,
       headers: { "X-Auto-Response-Suppress": "All" },
       attachments: [{ filename: mail.filename, content: mail.pdf, contentType: "application/pdf" }] });
+  };
+}
+
+/** U04.06 — Agency share recipient verification: one strict-TLS code mail
+ * per challenge, reusing the report transport; the raw recipient address
+ * only ever appears here, never at rest. */
+export function createAgencyShareCodeSender(settings: SmtpSettings): AgencyShareCodeSender {
+  const transport = nodemailer.createTransport({
+    host: settings.host, port: settings.port, secure: settings.port === 465,
+    requireTLS: settings.port !== 465, auth: { user: settings.user, pass: settings.password },
+    connectionTimeout: 10_000, greetingTimeout: 8_000, socketTimeout: 15_000,
+    tls: { minVersion: "TLSv1.2", rejectUnauthorized: true },
+  });
+  return async (mail) => {
+    const fr = mail.locale === "fr";
+    const subject = fr ? "GTM Growth - code d'accès au rapport partagé" : "GTM Growth - your shared report access code";
+    const message = fr
+      ? `Votre agence a partagé un rapport GTM Growth (${mail.label}).\n\nCode : ${mail.code}\nCe code expire dans ${mail.minutes} minutes et ne peut être utilisé qu'une seule fois.\n\n1. Retournez sur la page du rapport partagée par votre agence.\n2. Saisissez votre adresse e-mail destinataire et ce code.\n3. Consultez le rapport et téléchargez HTML, PDF ou Markdown.\n\nSi vous n'attendez aucun rapport, ignorez cet e-mail. Aucun compte n'a été créé.`
+      : `Your agency shared a GTM Growth report (${mail.label}).\n\nCode: ${mail.code}\nThis code expires in ${mail.minutes} minutes and works only once.\n\n1. Return to the report page your agency sent you.\n2. Enter the recipient email address and this code.\n3. View the report and download HTML, PDF or Markdown.\n\nIf you are not expecting a report, ignore this email. No account was created.`;
+    await transport.sendMail({ from: settings.from, to: mail.email, subject, text: message,
+      headers: { "X-Auto-Response-Suppress": "All" } });
   };
 }
