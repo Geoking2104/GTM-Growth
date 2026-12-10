@@ -8,25 +8,47 @@
  * sources), before the specialist detail. U04.03 — that page also shows
  * evidence coverage and compliance as separate figures with explicit
  * denominators and unknown/N/A counts; a null percentage renders as
- * unknown, never as 0 or 100. */
+ * unknown, never as 0 or 100. U04.04 — every export is a paginated
+ * document built from the snapshot's contents structure: a table of
+ * contents (anchors in HTML and Markdown, page numbers in the PDF), the
+ * action plan grouped into workstreams, the retained evidence with its
+ * screenshot policy, the competitive context status, the channel Gantt
+ * and the measurement plan with owners; the PDF numbers its pages and
+ * starts each block on its own page, and no table row is ever clipped. */
 import PDFDocument from "pdfkit";
 import { readableOn } from "../report-access/brand.js";
+import { MODULE_LABELS } from "./contents.js";
+import type { ContentEntry } from "./contents.js";
+import type { EvidenceEntry } from "./contents.js";
 import type { ExecutivePage } from "./executive.js";
-import type { ExecutivePriority } from "./executive.js";
 import type { ReportSnapshot } from "./snapshot.js";
 
 const escape=(s:unknown)=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
 const md=(s:unknown)=>String(s??"").replace(/[\r\n]/g," ").replace(/[\\|<>&*_#\[\]~]/g,"\\$&");
-const names={keywords:["Requêtes SEO","SEO queries"],ranks:["Positions","Rank history"],audits:["Audits techniques","Technical audits"],geo:["Préparation GEO","GEO readiness"],technical:["Santé technique SEO","Technical SEO health"]};
 const labels=(s:ReportSnapshot)=>{const fr=s.locale==="fr";return {fr,L:(a:string,b:string)=>fr?a:b};};
-const gantt=(s:ReportSnapshot)=>{if(!s.actionPlan.length)return[];const dates=s.actionPlan.flatMap(a=>[Date.parse(a.start),Date.parse(a.end)]),min=Math.min(...dates),max=Math.max(...dates)+86400000;return s.actionPlan.map(a=>({a,left:100*(Date.parse(a.start)-min)/(max-min),width:100*(Date.parse(a.end)+86400000-Date.parse(a.start))/(max-min)}));};
+/** One declared plan line, shared by the executive priorities and the
+ * workstream actions: channel · title · owner · window · criterion. */
+interface PlanLine { channel: string; title: string; owner: string; start: string; end: string; criterion: string }
+const planLine=(a:PlanLine)=>a.channel+" · "+a.title+" · "+a.owner+" · "+a.start+" — "+a.end+" · "+a.criterion;
 /** The identity line every export carries: revision, creation time and the
  * snapshot digest — the cross-surface comparison anchor (U04.01). */
 const identity=(s:ReportSnapshot)=>({revision:s.revision,createdAt:s.createdAt,digest:s.contentDigest.slice(0,12)});
+/** U04.04 — the heading label of one contents entry, so the table of
+ * contents and the section headings can never drift apart. */
+const entryLabel=(entries:ContentEntry[],id:string)=>entries.find(entry=>entry.id===id)?.label??"";
+/** Channel Gantt scale: one bar per declared action, positioned on the
+ * plan's own declared date range — never an invented axis. */
+const timelineOf=(s:ReportSnapshot,fr:boolean)=>{
+ if(!s.actionPlan.length)return null;
+ const starts=s.actionPlan.map(a=>Date.parse(a.start)),ends=s.actionPlan.map(a=>Date.parse(a.end));
+ const min=Math.min(...starts),maxEnd=Math.max(...ends),max=maxEnd+86400000;
+ const day=(t:number)=>new Date(t).toISOString().slice(0,10);
+ return {axis:fr?"Axe : du "+day(min)+" au "+day(maxEnd)+" · une barre = une action déclarée, à l'échelle des dates du plan.":"Axis: from "+day(min)+" to "+day(maxEnd)+" · one bar = one declared action, on the plan's own date scale.",
+  bars:s.actionPlan.map(a=>({a,left:100*(Date.parse(a.start)-min)/(max-min),width:100*(Date.parse(a.end)+86400000-Date.parse(a.start))/(max-min)}))};
+};
 /** U04.02 — executive first page lines, shared by every export. Plain text
  * only: the Markdown export must never add a pipe line outside the findings
  * tables, because fixtures parse those back into the snapshot rows. */
-const priorityLine=(p:ExecutivePriority)=>p.channel+" · "+p.title+" · "+p.owner+" · "+p.start+" — "+p.end+" · "+p.criterion;
 const correctionLine=(c:ExecutivePage["corrections"][number],fr:boolean)=>{const L=(a:string,b:string)=>fr?a:b;return c.control+" · "+L(c.occurrences+" occurrence(s) : "+c.failures+" échec(s), "+c.unknowns+" inconnu(s)",c.occurrences+" occurrence(s): "+c.failures+" failure(s), "+c.unknowns+" unknown(s)")+(c.action?" — "+c.action:"");};
 const geoHeadLine=(g:ExecutivePage["geoControls"],fr:boolean)=>{const L=(a:string,b:string)=>fr?a:b;return L("Contrôles GEO (grille "+g.gridVersion+") : "+g.evidencedControls+" mesurés / "+g.unknownControls+" inconnus · "+g.totalControls+" contrôles · "+g.totalPoints+" points","GEO controls (grid "+g.gridVersion+"): "+g.evidencedControls+" measured / "+g.unknownControls+" unknown · "+g.totalControls+" controls · "+g.totalPoints+" points");};
 const geoCategoryLine=(c:ExecutivePage["geoControls"]["categories"][number],fr:boolean)=>{const L=(a:string,b:string)=>fr?a:b;return c.id+" · "+c.controls+" "+L("contrôles","controls")+" · "+c.points+" "+L("points","points")+" · "+L("inconnus","unknown");};
@@ -42,66 +64,136 @@ const evidenceSourceLine=(source:ExecutivePage["evidence"]["sources"][number],fr
  const compliance=source.compliancePercent===null?L("inconnue (aucun contrôle avec preuve)","unknown (no evidenced control)"):source.compliancePercent+" % ("+source.pass+"/"+source.measured+" "+L("réussis","passing")+")";
  return source.label+" — "+L("Couverture des preuves","Evidence coverage")+": "+coverage+" · "+L("Conformité (contrôles avec preuve)","Compliance (evidenced controls)")+": "+compliance+" · "+L("Inconnus","Unknown")+": "+source.unknown+" · "+L("N/A","N/A")+": "+source.notApplicable+" — "+source.note;
 };
+/** U04.04 — one retained-evidence entry as a single line, shared by every
+ * export: the pinned audit reference when there is one, the explicit
+ * absence otherwise; never a fabricated screenshot. */
+const evidenceEntryLine=(entry:EvidenceEntry,fr:boolean)=>{
+ const L=(a:string,b:string)=>fr?a:b;
+ return entry.status==="audit-referenced"&&entry.audit?MODULE_LABELS[entry.module][fr?0:1]+" — "+L("audit statique retenu","retained static audit")+": "+entry.audit.method+" · "+entry.audit.start+" · "+entry.audit.id:MODULE_LABELS[entry.module][fr?0:1]+" — "+entry.note;
+};
 export function studioHtml(s:ReportSnapshot){
- const {fr,L}=labels(s),brand=s.branding?.name??"GTM Growth",accent=s.branding?.accentColor??"#6935DC",v=identity(s),e=s.executive,geo=e.geoControls;
- const exec="<section class='exec'><h2>"+escape(e.title)+"</h2>"
-  +(e.mainAction?"<p><strong>"+escape(L("Action principale","Main action"))+"</strong> : "+escape(priorityLine(e.mainAction))+"</p>":"<p>"+escape(e.mainActionNote)+"</p>")
+ const {fr,L}=labels(s),brand=s.branding?.name??"GTM Growth",accent=s.branding?.accentColor??"#6935DC",v=identity(s),e=s.executive,geo=e.geoControls,c=s.contents;
+ const label=(id:string)=>entryLabel(c.entries,id);
+ const exec="<section class='exec doc' id='executive'><h2>"+escape(e.title)+"</h2>"
+  +(e.mainAction?"<p><strong>"+escape(L("Action principale","Main action"))+"</strong> : "+escape(planLine(e.mainAction))+"</p>":"<p>"+escape(e.mainActionNote)+"</p>")
   +"<h3>"+escape(L("Trois priorités","Top three priorities"))+"</h3>"
-  +(e.priorities.length?"<ol>"+e.priorities.map(p=>"<li>"+escape(priorityLine(p))+"</li>").join("")+"</ol>":"<p>"+escape(e.prioritiesNote)+"</p>")
+  +(e.priorities.length?"<ol>"+e.priorities.map(p=>"<li>"+escape(planLine(p))+"</li>").join("")+"</ol>":"<p>"+escape(e.prioritiesNote)+"</p>")
   +"<h3>"+escape(L("Correctifs groupés","Grouped corrections"))+"</h3>"
-  +(e.corrections.length?"<ul>"+e.corrections.map(c=>"<li>"+escape(correctionLine(c,fr))+"</li>").join("")+"</ul>":"<p>"+escape(e.correctionsNote)+"</p>")
-  +"<h3>"+escape(L("Contrôles GEO","GEO controls"))+"</h3><p>"+escape(geoHeadLine(geo,fr))+"</p><ul>"+geo.categories.map(c=>"<li>"+escape(geoCategoryLine(c,fr))+"</li>").join("")+"</ul><p>"+escape(geo.note)+"</p><p>"+escape(geo.unlock)+"</p>"
+  +(e.corrections.length?"<ul>"+e.corrections.map(correction=>"<li>"+escape(correctionLine(correction,fr))+"</li>").join("")+"</ul>":"<p>"+escape(e.correctionsNote)+"</p>")
+  +"<h3>"+escape(L("Contrôles GEO","GEO controls"))+"</h3><p>"+escape(geoHeadLine(geo,fr))+"</p><ul>"+geo.categories.map(cat=>"<li>"+escape(geoCategoryLine(cat,fr))+"</li>").join("")+"</ul><p>"+escape(geo.note)+"</p><p>"+escape(geo.unlock)+"</p>"
   +"<h3>"+escape(L("Couverture des preuves et conformité","Evidence coverage and compliance"))+"</h3><ul>"+e.evidence.sources.map(source=>"<li>"+escape(evidenceSourceLine(source,fr))+"</li>").join("")+"</ul><p>"+escape(e.evidence.note)+"</p>"
   +"<h3>"+escape(L("Sources manquantes","Missing sources"))+"</h3>"
   +(e.missingSources.length?"<ul>"+e.missingSources.map(m=>"<li>"+escape(missingLine(m))+"</li>").join("")+"</ul>":"<p>"+escape(L("Aucune source manquante parmi les modules de cette révision.","No missing source among this revision's modules."))+"</p>")
   +"<p>"+escape(e.note)+"</p></section>";
- const sections=s.findings.map(section=>"<section><h2>"+escape(names[section.module][fr?0:1])+"</h2><p>"+escape(section.scope)+" · "+escape(section.status)+" · "+section.rows.length+"/"+section.totalRows+"</p><p>"+escape(section.note)+"</p><table><thead><tr>"+section.columns.map(c=>"<th>"+escape(c)+"</th>").join("")+"</tr></thead><tbody>"+section.rows.map(row=>"<tr>"+row.map(c=>"<td>"+escape(c)+"</td>").join("")+"</tr>").join("")+"</tbody></table></section>").join("");
- const plan=gantt(s).map(({a,left,width})=>"<div class='task'><strong>"+escape(a.channel+" · "+a.title)+"</strong><p>"+escape(a.owner+" · "+a.start+" — "+a.end+" · "+a.criterion)+"</p><div class='track'><span style='margin-left:"+left.toFixed(3)+"%;width:"+width.toFixed(3)+"%'></span></div></div>").join("");
- return '<!doctype html><html lang="'+s.locale+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>'+escape(s.title)+'</title><style>body{font:14px system-ui;color:#262144;max-width:1000px;margin:auto;padding:24px}header{background:'+accent+';color:'+readableOn(accent)+';padding:22px;border-radius:12px}section{margin:24px 0;overflow:auto}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:7px;border-bottom:1px solid #dedbe7;overflow-wrap:anywhere}th{background:#f4f1fa}.track{background:#eee;height:14px;border-radius:6px}.track span{display:block;background:'+accent+';height:14px;border-radius:6px}.task{break-inside:avoid;margin:12px 0}.exec{background:#f4f1fa;border:1px solid #dedbe7;border-radius:12px;padding:4px 18px 10px}.exec h3{margin:14px 0 4px}p{white-space:pre-wrap;overflow-wrap:anywhere}@media print{body{padding:0}thead{display:table-header-group}tr{break-inside:avoid}}</style></head><body><header><strong>'+escape(brand)+'</strong><p>'+escape(s.branding?.tagline??"")+'</p><h1>'+escape(s.title)+'</h1><p>v'+v.revision+' · '+escape(v.createdAt)+' · digest '+escape(v.digest)+'</p></header>'+exec+'<h2>'+L("Synthèse déclarée","Declared summary")+'</h2><p>'+escape(s.summary||"—")+'</p>'+sections+'<section><h2>'+L("Plan d’action proposé","Proposed action plan")+'</h2>'+plan+'</section></body></html>';
+ // U04.04 — the paginated table of contents: one anchor per contents entry,
+ // before the executive first page so the reader can navigate the document.
+ const toc="<nav class='toc' id='toc'><h2>"+escape(L("Sommaire","Contents"))+"</h2><ol>"+c.entries.map(entry=>"<li><a href='#"+escape(entry.id)+"'>"+escape(entry.label)+"</a></li>").join("")+"</ol></nav>";
+ const summary="<section class='doc' id='summary'><h2>"+escape(label("summary"))+"</h2><p>"+escape(s.summary||"—")+"</p></section>";
+ const sections=s.findings.map(section=>"<section class='doc' id='findings."+section.module+"'><h2>"+escape(MODULE_LABELS[section.module][fr?0:1])+"</h2><p>"+escape(section.scope)+" · "+escape(section.status)+" · "+section.rows.length+"/"+section.totalRows+"</p><p>"+escape(section.note)+"</p><table><thead><tr>"+section.columns.map(col=>"<th>"+escape(col)+"</th>").join("")+"</tr></thead><tbody>"+section.rows.map(row=>"<tr>"+row.map(cell=>"<td>"+escape(cell)+"</td>").join("")+"</tr>").join("")+"</tbody></table></section>").join("");
+ const workstreams="<section class='doc' id='workstreams'><h2>"+escape(label("workstreams"))+"</h2>"
+  +(c.workstreams.length?c.workstreams.map(g=>"<h3>"+escape(g.channel)+"</h3><p>"+escape(L("Propriétaires","Owners")+" : "+g.owners.join(", ")+" · "+g.actions.length+" action(s) · "+g.firstStart+" — "+g.lastEnd)+"</p><ul>"+g.actions.map(a=>"<li>"+escape(planLine(a))+"</li>").join("")+"</ul>").join(""):"<p>"+escape(L("Aucun chantier déclaré dans cette révision.","No declared workstream in this revision."))+"</p>")
+  +"</section>";
+ const timeline=timelineOf(s,fr);
+ const ganttSection="<section class='doc' id='gantt'><h2>"+escape(label("gantt"))+"</h2>"
+  +(timeline?"<p>"+escape(timeline.axis)+"</p>"+timeline.bars.map(({a,left,width})=>"<div class='task'><strong>"+escape(a.channel+" · "+a.title)+"</strong><p>"+escape(a.owner+" · "+a.start+" — "+a.end+" · "+a.criterion)+"</p><div class='track'><span style='margin-left:"+left.toFixed(3)+"%;width:"+width.toFixed(3)+"%'></span></div></div>").join(""):"<p>"+escape(L("Aucune action planifiée : aucun Gantt n'est dessiné.","No planned action: no Gantt is drawn."))+"</p>")
+  +"</section>";
+ const measurement="<section class='doc' id='measurement'><h2>"+escape(label("measurement"))+"</h2>"
+  +(c.measurement.entries.length?"<ul>"+c.measurement.entries.map(m=>"<li><strong>"+escape(m.title)+"</strong> · "+escape(L("Propriétaire","Owner")+" : "+m.owner+" · "+m.start+" — "+m.end+" · "+L("Critère de mesure","Measurement criterion")+" : "+m.criterion)+"</li>").join("")+"</ul>":"<p>"+escape(L("Aucune mesure déclarée dans cette révision.","No declared measurement in this revision."))+"</p>")
+  +"<p>"+escape(c.measurement.note)+"</p></section>";
+ const evidence="<section class='doc' id='evidence'><h2>"+escape(label("evidence"))+"</h2><ul>"+c.evidence.entries.map(entry=>"<li>"+escape(evidenceEntryLine(entry,fr))+"</li>").join("")+"</ul><p>"+escape(c.evidence.screenshotNote)+"</p><p>"+escape(c.evidence.note)+"</p></section>";
+ const competitive="<section class='doc' id='competitive'><h2>"+escape(label("competitive"))+"</h2><p>"+escape(L("Statut","Status")+" : "+(fr?"non mesuré":"not measured"))+"</p><p>"+escape(c.competitive.note)+"</p><p>"+escape(c.competitive.unlock)+"</p></section>";
+ return '<!doctype html><html lang="'+s.locale+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>'+escape(s.title)+'</title><style>body{font:14px system-ui;color:#262144;max-width:1000px;margin:auto;padding:24px}header{background:'+accent+';color:'+readableOn(accent)+';padding:22px;border-radius:12px}section{margin:24px 0;overflow:auto}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:7px;border-bottom:1px solid #dedbe7;overflow-wrap:anywhere}th{background:#f4f1fa}.track{background:#eee;height:14px;border-radius:6px}.track span{display:block;background:'+accent+';height:14px;border-radius:6px}.task{break-inside:avoid;margin:12px 0}.exec{background:#f4f1fa;border:1px solid #dedbe7;border-radius:12px;padding:4px 18px 10px}.exec h3{margin:14px 0 4px}p{white-space:pre-wrap;overflow-wrap:anywhere}.toc{background:#f4f1fa;border:1px solid #dedbe7;border-radius:12px;padding:4px 18px 10px;margin:24px 0}.toc ol{margin:8px 0}.toc a{color:'+accent+'}@media print{body{padding:0}section{overflow:visible}thead{display:table-header-group}tr{break-inside:avoid}section.doc{break-before:page}nav.toc{break-after:avoid}h2,h3{break-after:avoid}}</style></head><body><header><strong>'+escape(brand)+'</strong><p>'+escape(s.branding?.tagline??"")+'</p><h1>'+escape(s.title)+'</h1><p>v'+v.revision+' · '+escape(v.createdAt)+' · digest '+escape(v.digest)+'</p></header>'+toc+exec+summary+sections+workstreams+ganttSection+measurement+evidence+competitive+'</body></html>';
 }
 export function studioMarkdown(s:ReportSnapshot){
- const {fr,L}=labels(s),v=identity(s),e=s.executive,geo=e.geoControls;
+ const {fr,L}=labels(s),v=identity(s),e=s.executive,geo=e.geoControls,c=s.contents,label=(id:string)=>entryLabel(c.entries,id);
  // U04.02 — the executive first page leads, as plain lines: never a pipe
  // line, so the findings tables stay the only Markdown tables (U04.01
  // fixtures parse every pipe line back into the snapshot rows).
  const out=["# "+md(s.title),md(s.branding?.name??"GTM Growth")+" · v"+v.revision+" · "+v.createdAt+" · digest "+v.digest,
+  // U04.04 — the paginated contents: one anchor link per entry, before the
+  // executive first page. Plain list lines only — never a pipe line.
+  "## "+md(L("Sommaire","Contents")),
+  ...c.entries.map(entry=>"- ["+md(entry.label)+"](#"+entry.id+")"),
   "## "+md(e.title),
-  e.mainAction?md(L("Action principale","Main action"))+" : "+md(priorityLine(e.mainAction)):md(e.mainActionNote),
+  e.mainAction?md(L("Action principale","Main action"))+" : "+md(planLine(e.mainAction)):md(e.mainActionNote),
   "### "+md(L("Trois priorités","Top three priorities")),
-  ...(e.priorities.length?e.priorities.map(p=>p.rank+". "+md(priorityLine(p))):[md(e.prioritiesNote)]),
+  ...(e.priorities.length?e.priorities.map(p=>p.rank+". "+md(planLine(p))):[md(e.prioritiesNote)]),
   "### "+md(L("Correctifs groupés","Grouped corrections")),
-  ...(e.corrections.length?e.corrections.map(c=>"- "+md(correctionLine(c,fr))):[md(e.correctionsNote)]),
+  ...(e.corrections.length?e.corrections.map(correction=>"- "+md(correctionLine(correction,fr))):[md(e.correctionsNote)]),
   "### "+md(L("Contrôles GEO","GEO controls")),md(geoHeadLine(geo,fr)),
-  ...geo.categories.map(c=>"- "+md(geoCategoryLine(c,fr))),md(geo.note),md(geo.unlock),
+  ...geo.categories.map(cat=>"- "+md(geoCategoryLine(cat,fr))),md(geo.note),md(geo.unlock),
   "### "+md(L("Couverture des preuves et conformité","Evidence coverage and compliance")),
   ...e.evidence.sources.map(source=>"- "+md(evidenceSourceLine(source,fr))),md(e.evidence.note),
   "### "+md(L("Sources manquantes","Missing sources")),
   ...(e.missingSources.length?e.missingSources.map(m=>"- "+md(missingLine(m))):[md(L("Aucune source manquante parmi les modules de cette révision.","No missing source among this revision's modules."))]),
   md(e.note),
-  "## "+L("Synthèse déclarée","Declared summary"),md(s.summary||"—")];
- for(const section of s.findings){out.push("## "+names[section.module][fr?0:1],md(section.scope)+" · "+section.status+" · "+section.rows.length+"/"+section.totalRows,md(section.note),["| "+section.columns.map(md).join(" | ")+" |","| "+section.columns.map(()=>"---").join(" | ")+" |",...section.rows.map(row=>"| "+row.map(md).join(" | ")+" |")].join("\n"));}
- out.push("## "+L("Plan d’action proposé","Proposed action plan"),...s.actionPlan.map(a=>"- "+md(a.channel+" · "+a.title+" · "+a.owner+" · "+a.start+" — "+a.end+" · "+a.criterion)));
+  "## "+md(label("summary")),md(s.summary||"—")];
+ for(const section of s.findings){out.push("## "+MODULE_LABELS[section.module][fr?0:1],md(section.scope)+" · "+section.status+" · "+section.rows.length+"/"+section.totalRows,md(section.note),["| "+section.columns.map(md).join(" | ")+" |","| "+section.columns.map(()=>"---").join(" | ")+" |",...section.rows.map(row=>"| "+row.map(md).join(" | ")+" |")].join("\n"));}
+ // U04.04 — the plan blocks every export paginates: grouped workstreams,
+ // channel Gantt, measurement plan, retained evidence, competitive context.
+ const timeline=timelineOf(s,fr);
+ out.push("## "+md(label("workstreams")),
+  ...(c.workstreams.length?c.workstreams.flatMap(g=>["### "+md(g.channel),"- "+md(L("Propriétaires","Owners")+" : "+g.owners.join(", ")+" · "+g.actions.length+" action(s) · "+g.firstStart+" — "+g.lastEnd),...g.actions.map(a=>"- "+md(planLine(a)))]):[md(L("Aucun chantier déclaré dans cette révision.","No declared workstream in this revision."))]),  "## "+md(label("gantt")),
+  ...(timeline?[md(timeline.axis),...timeline.bars.map(({a})=>"- "+md(planLine(a)))]:[md(L("Aucune action planifiée : aucun Gantt n'est dessiné.","No planned action: no Gantt is drawn."))]),
+  "## "+md(label("measurement")),
+  ...(c.measurement.entries.length?c.measurement.entries.map(m=>"- "+md(m.title+" · "+L("Propriétaire","Owner")+" : "+m.owner+" · "+m.start+" — "+m.end+" · "+L("Critère de mesure","Measurement criterion")+" : "+m.criterion)):[md(L("Aucune mesure déclarée dans cette révision.","No declared measurement in this revision."))]),
+  md(c.measurement.note),
+  "## "+md(label("evidence")),
+  ...c.evidence.entries.map(entry=>"- "+md(evidenceEntryLine(entry,fr))),
+  md(c.evidence.screenshotNote),md(c.evidence.note),
+  "## "+md(label("competitive")),
+  "- "+md(L("Statut","Status")+" : "+(fr?"non mesuré":"not measured")),
+  md(c.competitive.note),md(c.competitive.unlock),md(c.note));
  return out.join("\n\n")+"\n";
 }
 export async function studioPdf(s:ReportSnapshot):Promise<Buffer>{
- const {fr,L}=labels(s),accent=s.branding?.accentColor??"#6935DC",v=identity(s),e=s.executive,doc=new PDFDocument({size:"A4",margin:42,bufferPages:true}),chunks:Buffer[]=[];
- const done=new Promise<Buffer>((resolve,reject)=>{doc.on("data",c=>chunks.push(Buffer.from(c)));doc.on("end",()=>resolve(Buffer.concat(chunks)));doc.on("error",reject);});
+ const {fr,L}=labels(s),accent=s.branding?.accentColor??"#6935DC",v=identity(s),e=s.executive,c=s.contents,doc=new PDFDocument({size:"A4",margin:42,bufferPages:true}),chunks:Buffer[]=[];
+ const done=new Promise<Buffer>((resolve,reject)=>{doc.on("data",chunk=>chunks.push(Buffer.from(chunk)));doc.on("end",()=>resolve(Buffer.concat(chunks)));doc.on("error",reject);});
  const safe=(value:unknown)=>String(value??"").replace(/[→–—]/g,"-");
  const heading=(t:string)=>{if(doc.y>700)doc.addPage();doc.moveDown(.6).fillColor("#262144").font("Helvetica-Bold").fontSize(15).text(safe(t));};
- const line=(t:string)=>{doc.fillColor("#262144").font("Helvetica").fontSize(9).text(safe(t),{lineGap:2});};
+ const line=(t:string)=>{if(doc.y>735)doc.addPage();doc.fillColor("#262144").font("Helvetica").fontSize(9).text(safe(t),{lineGap:2});};
+ // U04.04 — each contents block starts on its own page; the cover page
+ // carries the identity line and the table of contents, whose page numbers
+ // are filled once every block start is known.
+ const pages=new Map<string,number>();
+ const startBlock=(id:string)=>{doc.addPage();pages.set(id,doc.bufferedPageRange().count-1);};
  doc.rect(0,0,doc.page.width,115).fill(accent);doc.fillColor(readableOn(accent)).font("Helvetica-Bold").fontSize(18).text(safe(s.branding?.name??"GTM Growth"),42,35);doc.fontSize(10).text(safe(s.branding?.tagline??""),42,68);doc.y=135;
  heading(s.title);line("v"+v.revision+" · "+v.createdAt+" · digest "+v.digest);
+ heading(L("Sommaire","Contents"));const tocTop=doc.y;
  // U04.02 — the executive first page leads the PDF before the specialist detail.
- heading(e.title);line(e.mainAction?L("Action principale","Main action")+": "+priorityLine(e.mainAction):e.mainActionNote);
- line(L("Trois priorités","Top three priorities"));for(const p of e.priorities)line(p.rank+". "+priorityLine(p));if(!e.priorities.length)line(e.prioritiesNote);
- line(L("Correctifs groupés","Grouped corrections"));for(const c of e.corrections)line("- "+correctionLine(c,fr));if(!e.corrections.length)line(e.correctionsNote);
- line(L("Contrôles GEO","GEO controls"));const geo=e.geoControls;line(geoHeadLine(geo,fr));for(const c of geo.categories)line("- "+geoCategoryLine(c,fr));line(geo.note);line(geo.unlock);
+ startBlock("executive");
+ heading(e.title);line(e.mainAction?L("Action principale","Main action")+": "+planLine(e.mainAction):e.mainActionNote);
+ line(L("Trois priorités","Top three priorities"));for(const p of e.priorities)line(p.rank+". "+planLine(p));if(!e.priorities.length)line(e.prioritiesNote);
+ line(L("Correctifs groupés","Grouped corrections"));for(const correction of e.corrections)line("- "+correctionLine(correction,fr));if(!e.corrections.length)line(e.correctionsNote);
+ line(L("Contrôles GEO","GEO controls"));const geo=e.geoControls;line(geoHeadLine(geo,fr));for(const cat of geo.categories)line("- "+geoCategoryLine(cat,fr));line(geo.note);line(geo.unlock);
  line(L("Couverture des preuves et conformité","Evidence coverage and compliance"));for(const source of e.evidence.sources)line("- "+evidenceSourceLine(source,fr));line(e.evidence.note);
  line(L("Sources manquantes","Missing sources"));for(const m of e.missingSources)line("- "+missingLine(m));if(!e.missingSources.length)line(L("Aucune source manquante parmi les modules de cette révision.","No missing source among this revision's modules."));line(e.note);
- heading(L("Synthèse déclarée","Declared summary"));line(s.summary||"-");
- for(const section of s.findings){heading(names[section.module][fr?0:1]);line(section.scope+" · "+section.status+" · "+section.rows.length+"/"+section.totalRows);line(section.note);for(const row of section.rows){doc.moveDown(.3);line(row.map((cell,i)=>section.columns[i]+": "+cell).join(" | "));}}
- heading(L("Plan d’action proposé","Proposed action plan"));
- for(const {a,left,width} of gantt(s)){if(doc.y>690)doc.addPage();line(a.channel+" · "+a.title);line(a.owner+" · "+a.start+" - "+a.end+" · "+a.criterion);if(doc.y>735)doc.addPage();const y=doc.y,w=doc.page.width-84;doc.rect(42,y,w,8).fill("#E3DCF5");doc.rect(42+w*left/100,y,w*width/100,8).fill(accent);doc.y=y+18;}
+ startBlock("summary");heading(entryLabel(c.entries,"summary"));line(s.summary||"-");
+ for(const section of s.findings){startBlock("findings."+section.module);heading(MODULE_LABELS[section.module][fr?0:1]);line(section.scope+" · "+section.status+" · "+section.rows.length+"/"+section.totalRows);line(section.note);for(const row of section.rows){if(doc.y>720)doc.addPage();doc.moveDown(.3);line(row.map((cell,i)=>section.columns[i]+": "+cell).join(" | "));}}
+ startBlock("workstreams");heading(entryLabel(c.entries,"workstreams"));
+ if(c.workstreams.length)for(const g of c.workstreams){heading(g.channel);line(L("Propriétaires","Owners")+": "+g.owners.join(", ")+" · "+g.actions.length+" action(s) · "+g.firstStart+" - "+g.lastEnd);for(const a of g.actions)line("- "+planLine(a));}
+ else line(L("Aucun chantier déclaré dans cette révision.","No declared workstream in this revision."));
+ const timeline=timelineOf(s,fr);
+ startBlock("gantt");heading(entryLabel(c.entries,"gantt"));
+ if(timeline){line(timeline.axis);for(const {a,left,width} of timeline.bars){if(doc.y>690)doc.addPage();line(a.channel+" · "+a.title);line(a.owner+" · "+a.start+" - "+a.end+" · "+a.criterion);if(doc.y>735)doc.addPage();const y=doc.y,w=doc.page.width-84;doc.rect(42,y,w,8).fill("#E3DCF5");doc.rect(42+w*left/100,y,w*width/100,8).fill(accent);doc.y=y+18;}}
+ else line(L("Aucune action planifiée : aucun Gantt n'est dessiné.","No planned action: no Gantt is drawn."));
+ startBlock("measurement");heading(entryLabel(c.entries,"measurement"));
+ if(c.measurement.entries.length)for(const m of c.measurement.entries)line("- "+m.title+" · "+L("Propriétaire","Owner")+": "+m.owner+" · "+m.start+" - "+m.end+" · "+L("Critère de mesure","Measurement criterion")+": "+m.criterion);
+ else line(L("Aucune mesure déclarée dans cette révision.","No declared measurement in this revision."));
+ line(c.measurement.note);
+ startBlock("evidence");heading(entryLabel(c.entries,"evidence"));
+ for(const entry of c.evidence.entries)line("- "+evidenceEntryLine(entry,fr));
+ line(c.evidence.screenshotNote);line(c.evidence.note);
+ startBlock("competitive");heading(entryLabel(c.entries,"competitive"));
+ line(L("Statut","Status")+": "+(fr?"non mesuré":"not measured"));line(c.competitive.note);line(c.competitive.unlock);line(c.note);
+ // U04.04 — fill the table of contents with the page each block starts on,
+ // then stamp every page with its number. Explicit coordinates only: the
+ // cursor guards must never fire while paginating the cover.
+ doc.switchToPage(0);
+ let y=tocTop;doc.fillColor("#262144").font("Helvetica").fontSize(9);
+ for(const entry of c.entries){const page=pages.get(entry.id);doc.text(safe(entry.label),42,y,{width:doc.page.width-140});doc.text(page===undefined?"":String(page+1),42,y,{width:doc.page.width-84,align:"right"});y+=13;}
+ const range=doc.bufferedPageRange();
+ for(let i=range.start;i<range.start+range.count;i++){doc.switchToPage(i);doc.font("Helvetica").fontSize(8).fillColor("#675e85").text((i+1)+" / "+range.count,42,doc.page.height-28,{width:doc.page.width-84,align:"center"});}
  doc.end();return done;
 }
 export function renderStudio(s:ReportSnapshot,format:"html"|"md"|"pdf"){

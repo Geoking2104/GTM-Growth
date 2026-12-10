@@ -8,20 +8,26 @@
  * content digest identifies the exact revision any export was rendered
  * from, and every export carries it. U04.02 extends the same contract with
  * the executive first page (src/report/executive.ts): a pure localized
- * projection of these same fields, so every surface leads with it. */
+ * projection of these same fields, so every surface leads with it.
+ * U04.04 adds the paginated contents structure (src/report/contents.ts):
+ * the ordered table of contents, grouped workstreams, retained evidence,
+ * competitive context and measurement plan every export paginates from. */
 import { createHash } from "node:crypto";
 import { executivePage } from "./executive.js";
+import { reportContents } from "./contents.js";
 import type { ExecutivePage } from "./executive.js";
+import type { ReportContents } from "./contents.js";
 import type { StudioAction, StudioRevision, StudioSection } from "./studio.js";
 import type { WhiteLabelBrand } from "../report-access/brand.js";
 
-/** U04.03 bumps the model: the executive page gained the evidence
- * coverage/compliance block (separate percentages, explicit denominators,
- * unknown/N/A counts, zero-denominator guards). */
-export const SNAPSHOT_MODEL_VERSION = 3;
+/** U04.04 bumps the model: the snapshot gained the paginated contents
+ * structure (ordered table of contents, grouped workstreams, retained
+ * evidence with its screenshot policy, competitive context status,
+ * measurement plan with owners). */
+export const SNAPSHOT_MODEL_VERSION = 4;
 /** Rendering contract version: bump when an export layout changes the way
  * snapshot values are presented, so consumers can compare generations. */
-export const SNAPSHOT_RENDER_VERSION = 3;
+export const SNAPSHOT_RENDER_VERSION = 4;
 
 /** One normalized figure: a counted value derived from the revision, never a
  * computed estimate. Fixtures compare these across exports. */
@@ -54,6 +60,10 @@ export interface ReportSnapshot {
    * grouped corrections, the 42 GEO control statuses and the missing
    * sources with what access unlocks. Pure projection of the fields above. */
   executive: ExecutivePage;
+  /** U04.04 — Paginated contents structure: ordered table of contents,
+   * grouped workstreams, retained evidence, competitive context and
+   * measurement plan. Pure projection of the fields above. */
+  contents: ReportContents;
   references: SnapshotReference[];
   /** Declared redaction policy: every field is exported verbatim. */
   redaction: { policy: "verbatim" };
@@ -68,7 +78,7 @@ export function snapshotDigest(snapshot: Omit<ReportSnapshot, "contentDigest">):
   return createHash("sha256").update(JSON.stringify([
     snapshot.modelVersion, snapshot.renderVersion, snapshot.id, snapshot.revision, snapshot.createdAt,
     snapshot.locale, snapshot.tenantScope, snapshot.templateVersion, snapshot.branding,
-    snapshot.findings, snapshot.figures, snapshot.actionPlan, snapshot.executive, snapshot.references, snapshot.redaction,
+    snapshot.findings, snapshot.figures, snapshot.actionPlan, snapshot.executive, snapshot.contents, snapshot.references, snapshot.redaction,
   ]), "utf8").digest("hex");
 }
 
@@ -96,6 +106,7 @@ export function reportSnapshot(id: string, revision: StudioRevision): ReportSnap
     figures,
     actionPlan: revision.actions,
     executive: executivePage(revision.template.language, revision.sections, revision.actions),
+    contents: reportContents(revision.template.language, revision.sections, revision.actions),
     references: revision.sections.flatMap(section => section.auditRef ? [{ module: section.module, id: section.auditRef.id, start: section.auditRef.start, method: section.auditRef.method }] : []),
     redaction: { policy: "verbatim" },
   };
@@ -104,9 +115,9 @@ export function reportSnapshot(id: string, revision: StudioRevision): ReportSnap
 
 /** Client-portal projection of the snapshot: the same canonical values every
  * export renders — same findings, figures, action plan, executive first
- * page, locale, revision, references and digest — without the
- * workspace-internal fields (report ID, scope fingerprint, internal
- * template ID). */
+ * page, contents structure, locale, revision, references and digest —
+ * without the workspace-internal fields (report ID, scope fingerprint,
+ * internal template ID). */
 export type SnapshotPresentation = Omit<ReportSnapshot, "id" | "tenantScope" | "templateVersion">;
 export function snapshotPresentation(snapshot: ReportSnapshot): SnapshotPresentation {
   return {
@@ -114,7 +125,7 @@ export function snapshotPresentation(snapshot: ReportSnapshot): SnapshotPresenta
     revision: snapshot.revision, createdAt: snapshot.createdAt,
     title: snapshot.title, summary: snapshot.summary, locale: snapshot.locale,
     branding: snapshot.branding, findings: snapshot.findings, figures: snapshot.figures,
-    actionPlan: snapshot.actionPlan, executive: snapshot.executive,
+    actionPlan: snapshot.actionPlan, executive: snapshot.executive, contents: snapshot.contents,
     references: snapshot.references,
     redaction: snapshot.redaction, contentDigest: snapshot.contentDigest,
   };

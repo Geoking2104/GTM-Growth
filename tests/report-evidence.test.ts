@@ -145,6 +145,8 @@ it("carries the real audit's structured counts through every surface (integratio
  expect(rows).toEqual(snapshot.findings.flatMap(s=>s.rows));
  const html=studioHtml(snapshot);
  expect(html).toContain("Evidence coverage and compliance");
- expect(html.indexOf("Evidence coverage and compliance")).toBeLessThan(html.indexOf("Declared summary"));
+ // U04.04 — the paginated table of contents precedes the sections, so the
+ // order is asserted on the section anchors, not on heading text.
+ expect(html.indexOf("Evidence coverage and compliance")).toBeLessThan(html.indexOf("id='summary'"));
  expect((await studioPdf(snapshot)).subarray(0,4).toString()).toBe("%PDF");
 });
