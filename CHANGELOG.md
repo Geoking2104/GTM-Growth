@@ -4,6 +4,24 @@
 
 ### Added
 
+- Read-only action views over the unified registry (U03.03): backlog, kanban,
+  multichannel Gantt and dependencies, requested on /actions/unified with
+  includeViews and projected from the same ranked array the registry table
+  shows, so an action keeps one identity, one owner, one status and one
+  planned window across every view by construction. Campaign nodes carry
+  their planned window (startDate/endDate, null stays an explicit unknown
+  and survives dedupe); the backlog partitions ready actions from
+  still-blocked ones in rank order, the kanban builds one column per native
+  status in the documented workflow order (never an invented label), the
+  Gantt places bars only from a real planned window day-indexed on the
+  observed one (undated or inverted windows are listed, never placed) and
+  the dependency view resolves one edge per open dependency whose blocker
+  is in the view (outside blockers are listed with their unified ID).
+  Progress counts native finished states only — never a fabricated
+  completion. The actions panel gains a view selector (registry table,
+  backlog, kanban, Gantt, dependencies, FR/EN) that re-renders from the
+  cached read without refetching.
+
 - Honest prioritization of the unified action registry (U03.02): every
   unified action now carries estimated impact (1-10), effort in hours,
   confidence (0-1), deadline, open dependencies and one rank per view.

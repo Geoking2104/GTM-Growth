@@ -11,7 +11,12 @@
  * kept explicit, open dependencies surfaced, and one rank per requested
  * view with channel/role/state filters. The estimates route records a
  * manual override (tenant-admin only, with actor, time and reason in the
- * decision audit log). */
+ * decision audit log).
+ * U03.03 extends the registry route with the read-only action views
+ * (backlog, kanban, multichannel Gantt, dependencies): requested with
+ * includeViews, they project the same ranked array the table shows, so
+ * dates, keyholders, blockers and status are consistent across views by
+ * construction. The default response is unchanged. */
 import type { ConsoleRoute, HandlerContext } from './util.js';
 import { str } from './util.js';
 import { changeDecision, logDecision, readDecision, type ActionEstimateRecord } from './decision-store.js';
@@ -20,6 +25,7 @@ import * as plans from '../scenarios/service.js';
 import { ActionLedger } from '../actions/ledger.js';
 import { ACTION_MODEL_VERSION, dedupeActions, fromApplyDiff, fromAuditFinding, fromCampaignAction, fromCoachProposal, fromPapOperation, type UnifiedAction } from '../actions/model.js';
 import { PRIORITY_MODEL_VERSION, UNKNOWN_ESTIMATES, actionMatches, campaignEstimates, mergeEstimates, openDependencies, priorityScore, rankActions, type ActionEstimates, type ActionFilter, type ActionPriority, type EstimateOverride, type PrioritySort } from '../actions/priority.js';
+import { VIEWS_MODEL_VERSION, backlogView, dependenciesView, ganttView, kanbanView, progressOf, type PrioritizedAction } from '../actions/views.js';
 
 export interface UnifiedActionDeps { ledger?: ActionLedger; }
 let defaultLedger: ActionLedger | null = null;
@@ -84,46 +90,64 @@ function estimateInput(body: Record<string, unknown>): EstimateInput {
   return input;
 }
 
+/** The prioritized registry for the caller's tenant, computed once: the
+ * versioned mapping of every stored record (decision reviews of kind
+ * 'diff', campaign plan nodes with their audit evidence provenance, the
+ * pre-approved operations ledger, plus the audit findings and coach
+ * proposals observed on this read), deduplicated under one ID scheme,
+ * filtered by channel, role and state, merged with the recorded manual
+ * overrides and ranked for the requested sort. Both the registry table and
+ * the U03.03 views render this same array, so no view can disagree with
+ * the table it is derived from. */
+function prioritizedRegistry(ctx: HandlerContext, deps: UnifiedActionDeps): PrioritizedAction[] {
+  const who = decisionPrincipal(ctx);
+  const state = readDecision(who.tenant.id);
+  const overrides = latestOverrides(state.actionEstimates ?? []);
+  const collected: Array<UnifiedAction | null> = [];
+  const derived = new Map<string, ActionEstimates>();
+  const blockedBy = new Map<string, string[]>();
+  for (const review of state.reviews ?? []) collected.push(fromApplyDiff(review));
+  for (const plan of plans.listPlans(who.tenant.id)) {
+    for (const node of plan.nodes) {
+      const action = fromCampaignAction(plan, node, plan.evidence);
+      collected.push(action);
+      if (action) derived.set(action.id, campaignEstimates(node));
+    }
+    for (const [id, blockers] of openDependencies(plan.id, plan)) blockedBy.set(id, blockers);
+  }
+  for (const operation of ledgerOf(deps).list(who.tenant.id, 100)) collected.push(fromPapOperation(operation));
+  // Findings and coach proposals are mapped under the same ID scheme so
+  // they join the registry with the same identity; nothing is stored here.
+  const url = typeof ctx.body.url === 'string' ? ctx.body.url : null;
+  const findings = Array.isArray(ctx.body.findings) ? ctx.body.findings.slice(0, 200) : [];
+  for (const finding of findings) collected.push(fromAuditFinding(url, finding as Record<string, unknown>));
+  const coach = Array.isArray(ctx.body.coach) ? ctx.body.coach.slice(0, 50) : [];
+  for (const proposal of coach) collected.push(fromCoachProposal(proposal as Record<string, unknown>));
+  // One prioritized view: filter by channel, role and state, then rank.
+  const filter = filterOf(ctx.body);
+  const sort: PrioritySort = ctx.body.sort === 'deadline' ? 'deadline' : 'priority';
+  const view = dedupeActions(collected).filter(action => actionMatches(action, filter));
+  const priorities = view.map(action => {
+    const merged = mergeEstimates(derived.get(action.id) ?? UNKNOWN_ESTIMATES, overrides.get(action.id));
+    const open = blockedBy.get(action.id) ?? [];
+    return { estimates: merged.estimates, overridden: merged.overridden, unknown: merged.unknown, blockedBy: open, ready: open.length === 0, score: priorityScore(merged.estimates) };
+  });
+  const ranks = rankActions(priorities.map(({ score, estimates, ready }) => ({ score, deadline: estimates.deadline, ready })), sort);
+  return view
+    .map((action, index) => ({ ...action, priority: { ...priorities[index].estimates, overridden: priorities[index].overridden, unknown: priorities[index].unknown, blockedBy: priorities[index].blockedBy, ready: priorities[index].ready, score: priorities[index].score, rank: ranks[index] } satisfies ActionPriority }))
+    .sort((left, right) => left.priority.rank - right.priority.rank);
+}
+
 export function unifiedActionRoutes(deps: UnifiedActionDeps = {}): ConsoleRoute[] {
   return [
     { path: '/actions/unified', needsUrl: false, handler: async (ctx: HandlerContext) => {
-      const who = decisionPrincipal(ctx);
-      const state = readDecision(who.tenant.id);
-      const overrides = latestOverrides(state.actionEstimates ?? []);
-      const collected: Array<UnifiedAction | null> = [];
-      const derived = new Map<string, ActionEstimates>();
-      const blockedBy = new Map<string, string[]>();
-      for (const review of state.reviews ?? []) collected.push(fromApplyDiff(review));
-      for (const plan of plans.listPlans(who.tenant.id)) {
-        for (const node of plan.nodes) {
-          const action = fromCampaignAction(plan, node, plan.evidence);
-          collected.push(action);
-          if (action) derived.set(action.id, campaignEstimates(node));
-        }
-        for (const [id, blockers] of openDependencies(plan.id, plan)) blockedBy.set(id, blockers);
-      }
-      for (const operation of ledgerOf(deps).list(who.tenant.id, 100)) collected.push(fromPapOperation(operation));
-      // Findings and coach proposals are mapped under the same ID scheme so
-      // they join the registry with the same identity; nothing is stored here.
-      const url = typeof ctx.body.url === 'string' ? ctx.body.url : null;
-      const findings = Array.isArray(ctx.body.findings) ? ctx.body.findings.slice(0, 200) : [];
-      for (const finding of findings) collected.push(fromAuditFinding(url, finding as Record<string, unknown>));
-      const coach = Array.isArray(ctx.body.coach) ? ctx.body.coach.slice(0, 50) : [];
-      for (const proposal of coach) collected.push(fromCoachProposal(proposal as Record<string, unknown>));
-      // One prioritized view: filter by channel, role and state, then rank.
-      const filter = filterOf(ctx.body);
-      const sort: PrioritySort = ctx.body.sort === 'deadline' ? 'deadline' : 'priority';
-      const view = dedupeActions(collected).filter(action => actionMatches(action, filter));
-      const priorities = view.map(action => {
-        const merged = mergeEstimates(derived.get(action.id) ?? UNKNOWN_ESTIMATES, overrides.get(action.id));
-        const open = blockedBy.get(action.id) ?? [];
-        return { estimates: merged.estimates, overridden: merged.overridden, unknown: merged.unknown, blockedBy: open, ready: open.length === 0, score: priorityScore(merged.estimates) };
-      });
-      const ranks = rankActions(priorities.map(({ score, estimates, ready }) => ({ score, deadline: estimates.deadline, ready })), sort);
-      const actions = view
-        .map((action, index) => ({ ...action, priority: { ...priorities[index].estimates, overridden: priorities[index].overridden, unknown: priorities[index].unknown, blockedBy: priorities[index].blockedBy, ready: priorities[index].ready, score: priorities[index].score, rank: ranks[index] } satisfies ActionPriority }))
-        .sort((left, right) => left.priority.rank - right.priority.rank);
-      return { modelVersion: ACTION_MODEL_VERSION, priorityModelVersion: PRIORITY_MODEL_VERSION, actions };
+      const actions = prioritizedRegistry(ctx, deps);
+      // U03.03 views: requested with includeViews, projected from the same
+      // ranked array above — the table and every view share one truth.
+      const views = ctx.body.includeViews === true
+        ? { modelVersion: VIEWS_MODEL_VERSION, backlog: backlogView(actions), kanban: kanbanView(actions), gantt: ganttView(actions), dependencies: dependenciesView(actions), progress: progressOf(actions) }
+        : null;
+      return { modelVersion: ACTION_MODEL_VERSION, priorityModelVersion: PRIORITY_MODEL_VERSION, actions, ...(views ? { views } : {}) };
     } },
     /* U03.02 — Record a manual estimate override. Tenant-admin only. The
      * values, the actor, the time and the reason are recorded in the

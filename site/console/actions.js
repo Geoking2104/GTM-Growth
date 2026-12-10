@@ -192,17 +192,19 @@ export function renderOpsActions({ api, me }) {
    * confidence, deadline, dependencies), explicit unknowns, channel/role/
    * state filters and recorded manual overrides (admin). Still read-only:
    * nothing is proposed, approved or executed from the registry. */
-  const filterChannel = el("select"), filterOwner = el("select"), filterStatus = el("select"), sortMode = el("select");
+  const filterChannel = el("select"), filterOwner = el("select"), filterStatus = el("select"), sortMode = el("select"), viewMode = el("select");
   /* Selects are filled through the option `selected` flag (the pattern the
    * propose form uses): linkedom exposes a value getter with no setter, so
    * assigning select.value would throw in strict-mode modules. */
   for (const [value, label] of [["priority", L("Priorité (impact × confiance ÷ effort)", "Priority (impact × confidence ÷ effort)")], ["deadline", L("Échéance", "Deadline")]]) { const o = el("option", "", label); o.value = value; o.selected = value === "priority"; sortMode.append(o); }
+  for (const [value, label] of [["registry", L("Registre (tableau)", "Registry (table)")], ["backlog", L("Backlog", "Backlog")], ["kanban", L("Kanban", "Kanban")], ["gantt", L("Gantt multicanal", "Multichannel Gantt")], ["dependencies", L("Dépendances", "Dependencies")]]) { const o = el("option", "", label); o.value = value; o.selected = value === "registry"; viewMode.append(o); }
   filterChannel.setAttribute("aria-label", L("Filtrer par canal", "Filter by channel"));
   filterOwner.setAttribute("aria-label", L("Filtrer par responsable", "Filter by role"));
   filterStatus.setAttribute("aria-label", L("Filtrer par état", "Filter by state"));
   sortMode.setAttribute("aria-label", L("Trier le registre", "Sort the registry"));
+  viewMode.setAttribute("aria-label", L("Choisir la vue", "Choose the view"));
   const filterBar = el("p");
-  filterBar.append(filterChannel, document.createTextNode(" "), filterOwner, document.createTextNode(" "), filterStatus, document.createTextNode(" "), sortMode);
+  filterBar.append(filterChannel, document.createTextNode(" "), filterOwner, document.createTextNode(" "), filterStatus, document.createTextNode(" "), sortMode, document.createTextNode(" "), viewMode);
   const unifiedHeading = el("h4", "", L("Registre unifié des actions", "Unified action registry"));
   const unifiedIntro = el("p", "c-note", L("Constats d'audit, propositions du coach, actions de campagne, correctifs prévisualisés et opérations pré-approuvées partagent un modèle d'action unique et versionné : le même identifiant sur chaque écran et dans chaque export, avec les origines et le responsable conservés. Chaque action porte maintenant ses estimations (impact, effort, confiance, échéance), ses dépendances ouvertes et son rang dans la vue ; une estimation qu'aucune source ne fournit reste explicitement inconnue, jamais inventée. Lecture seule : rien n'est proposé, approuvé ni exécuté ici.", "Audit findings, coach proposals, campaign actions, previewed fixes and pre-approved operations share one versioned action model: the same ID on every screen and in every export, with origins and owner retained. Every action now carries its estimates (impact, effort, confidence, deadline), its open dependencies and its rank in the view; an estimate no source provides stays explicitly unknown, never invented. Read-only: nothing is proposed, approved or executed here."));
   const unifiedBox = el("div");
@@ -210,6 +212,7 @@ export function renderOpsActions({ api, me }) {
    * operable (and testable) while the registry is still loading. */
   unifiedBox.append(unifiedHeading, unifiedIntro, filterBar, el("p", "c-note", L("Chargement…", "Loading…")));
   let registryCache = [];
+  let viewsCache = null;
   const fillOptions = (select, values, allLabel) => {
     const current = select.value;
     select.replaceChildren();
@@ -219,6 +222,174 @@ export function renderOpsActions({ api, me }) {
     const match = options.find((o) => o.value === current);
     if (match && match !== all) match.selected = true;
   };
+  /* U03.03 — Every view derives from the same ranked array the registry
+   * table shows, so an action keeps one identity, one owner, one status and
+   * one window across the table, the backlog, the kanban, the Gantt and the
+   * dependency edges. Unknown estimates stay "Unknown", undated actions are
+   * never placed on the Gantt, and progress counts native finished states
+   * only — nothing is fabricated here. */
+  const unknownLabel = () => L("Inconnu", "Unknown");
+  const noActionNote = () => el("p", "c-note", L("Aucune action mappée pour le moment : le registre se remplit avec les propositions, scénarios, prévisualisations et opérations de cet espace.", "No mapped action yet: the registry fills with this workspace's proposals, scenarios, previews and operations."));
+  const progressNote = (views) => {
+    const p = views?.progress ?? { total: registryCache.length, finished: 0 };
+    return el("p", "c-note", `${L("Progression selon l'état natif (jamais une complétion inventée)", "Progress from the native state (never a fabricated completion)")} : ${dash(p.finished)}/${dash(p.total)} ${L("terminées", "finished")}.`);
+  };
+  const registryTable = (actions) => {
+    if (!actions.length) return noActionNote();
+    const unknown = unknownLabel();
+    const table = el("table", "c-table");
+    const head = el("tr");
+    for (const h of [L("Rang", "Rank"), L("Identifiant", "ID"), L("Origines", "Origins"), L("Action", "Action"), L("Impact", "Impact"), L("Effort (h)", "Effort (h)"), L("Confiance", "Confidence"), L("Échéance", "Deadline"), L("État", "State"), L("Responsable", "Owner")]) head.append(el("th", "", h));
+    table.append(head);
+    for (const a of actions) {
+      const p = a.priority ?? {};
+      const tr = el("tr");
+      const rankCell = `#${dash(p.rank)}` + (p.score === null || p.score === undefined ? ` · ${L("non estimée", "not estimated")}` : "") + (p.blockedBy?.length ? ` · ${L("bloquée", "blocked")}` : "");
+      tr.append(
+        el("td", "", rankCell),
+        el("td", "", dash(a.id)),
+        el("td", "", [...new Set((a.sources ?? []).map((s) => s.origin))].join(", ")),
+        el("td", "", dash(a.title)),
+        el("td", "", p.impact === null || p.impact === undefined ? unknown : String(p.impact)),
+        el("td", "", p.effortHours === null || p.effortHours === undefined ? unknown : String(p.effortHours)),
+        el("td", "", p.confidence === null || p.confidence === undefined ? unknown : String(p.confidence)),
+        el("td", "", p.deadline === null || p.deadline === undefined ? unknown : String(p.deadline)),
+        el("td", "", dash(a.status)),
+        el("td", "", dash(a.owner)),
+      );
+      table.append(tr);
+    }
+    return table;
+  };
+  const backlogRows = (list, table) => {
+    for (const a of list) {
+      const p = a.priority ?? {};
+      const tr = el("tr");
+      tr.append(
+        el("td", "", `#${dash(p.rank)}`),
+        el("td", "", dash(a.id)),
+        el("td", "", dash(a.title)),
+        el("td", "", (p.blockedBy ?? []).join(", ") || "—"),
+        el("td", "", p.deadline === null || p.deadline === undefined ? unknownLabel() : String(p.deadline)),
+        el("td", "", dash(a.status)),
+        el("td", "", dash(a.owner)),
+      );
+      table.append(tr);
+    }
+  };
+  const backlogHead = (first) => {
+    const head = el("tr");
+    for (const h of [first, L("Identifiant", "ID"), L("Action", "Action"), L("Dépendances", "Dependencies"), L("Échéance", "Deadline"), L("État", "State"), L("Responsable", "Owner")]) head.append(el("th", "", h));
+    return head;
+  };
+  const renderBacklog = (views) => {
+    if (!registryCache.length) return noActionNote();
+    const box = el("div");
+    box.append(progressNote(views));
+    const queue = el("table", "c-table");
+    queue.append(backlogHead(L("À démarrer (rang)", "Ready to start (rank)")));
+    backlogRows(views?.backlog?.queue ?? [], queue);
+    box.append(el("h4", "", L("À démarrer", "Ready to start")), queue);
+    const blocked = el("table", "c-table");
+    blocked.append(backlogHead(L("Bloquée (rang)", "Blocked (rank)")));
+    backlogRows(views?.backlog?.blocked ?? [], blocked);
+    box.append(el("h4", "", L("Encore bloquée", "Still blocked")), blocked);
+    return box;
+  };
+  const renderKanban = (views) => {
+    if (!registryCache.length) return noActionNote();
+    const box = el("div");
+    box.append(progressNote(views));
+    /* Styling goes through console stylesheet classes and CSSOM custom
+     * properties, never a style attribute: the console CSP (style-src
+     * 'self') blocks the latter, and linkedom supports setProperty. */
+    const board = el("div", "ops-kanban");
+    for (const column of views?.kanban?.columns ?? []) {
+      const lane = el("div", "ops-kanban-column");
+      lane.append(el("h4", "", `${dash(column.status)} (${dash(column.count)})`));
+      for (const a of column.actions) {
+        const card = el("div", "ops-kanban-card");
+        const p = a.priority ?? {};
+        card.textContent = `#${dash(p.rank)} · ${dash(a.title)} · ${dash(a.owner)}` + (p.blockedBy?.length ? ` · ${L("bloquée par", "blocked by")} ${p.blockedBy.join(", ")}` : "");
+        lane.append(card);
+      }
+      board.append(lane);
+    }
+    box.append(board);
+    return box;
+  };
+  const renderGantt = (views) => {
+    if (!registryCache.length) return noActionNote();
+    const gantt = views?.gantt ?? {};
+    const box = el("div");
+    box.append(progressNote(views));
+    box.append(el("p", "c-note", `${L("Fenêtre observée", "Observed window")} : ${dash(gantt.start)} → ${dash(gantt.end)} · ${dash(gantt.days)} ${L("jours", "days")} · ${L("une action sans fenêtre planifiée n'est jamais placée", "an action without a planned window is never placed")}.`));
+    for (const channel of gantt.channels ?? []) {
+      const lane = el("div");
+      lane.append(el("h4", "", `${dash(channel.channel ?? L("(sans canal)", "(no channel)"))}`));
+      const track = el("div", "ops-gantt-track");
+      for (const bar of channel.bars ?? []) {
+        const line = el("div", "ops-gantt-line");
+        const barNode = el("div", "ops-gantt-bar");
+        const days = gantt.days || 1;
+        const left = Math.round((bar.startDay / days) * 1000) / 10;
+        const width = Math.max(0.5, Math.round(((bar.endDay - bar.startDay + 1) / days) * 1000) / 10);
+        // CSSOM custom properties, not a style attribute: the CSP blocks the
+        // latter, and the stylesheet turns the variables into position and width.
+        barNode.style.setProperty("--ops-bar-left", `${left}%`);
+        barNode.style.setProperty("--ops-bar-width", `${width}%`);
+        barNode.setAttribute("title", `${dash(bar.title)} · ${dash(bar.startDate)} → ${dash(bar.endDate)}`);
+        barNode.textContent = `#${dash(bar.id)}`;
+        line.append(barNode);
+        track.append(line);
+      }
+      lane.append(track);
+      box.append(lane);
+    }
+    /* Undated actions are listed once at the bottom, never placed: an
+     * action without a real planned window is never given a fake bar. */
+    for (const a of gantt.undated ?? []) {
+      box.append(el("p", "c-note", `${dash(a.id)} · ${L("sans fenêtre planifiée", "no planned window")} · ${dash(a.title)}`));
+    }
+    return box;
+  };
+  const renderDependencies = (views) => {
+    if (!registryCache.length) return noActionNote();
+    const deps = views?.dependencies ?? {};
+    const box = el("div");
+    box.append(progressNote(views));
+    const edges = el("table", "c-table");
+    const edgesHead = el("tr");
+    for (const h of [L("Bloqueur", "Blocker"), L("État du bloqueur", "Blocker state"), L("Action bloquée", "Blocked action"), L("État", "State")]) edgesHead.append(el("th", "", h));
+    edges.append(edgesHead);
+    for (const edge of deps.edges ?? []) {
+      const tr = el("tr");
+      tr.append(
+        el("td", "", `${dash(edge.from)} · ${dash(edge.fromTitle)}`),
+        el("td", "", dash(edge.fromStatus)),
+        el("td", "", `${dash(edge.to)} · ${dash(edge.toTitle)}`),
+        el("td", "", dash(edge.toStatus)),
+      );
+      edges.append(tr);
+    }
+    box.append(el("h4", "", L("Dépendances ouvertes", "Open dependencies")), edges);
+    for (const u of deps.unresolved ?? []) {
+      box.append(el("p", "c-note", `${dash(u.id)} · ${dash(u.title)} · ${L("bloqueur hors de la vue", "blocker outside the view")} : ${(u.missing ?? []).join(", ")}`));
+    }
+    return box;
+  };
+  /* Re-renders the chosen view from the cached read: switching views never
+   * refetches, so the table and the views can never disagree. */
+  const renderUnifiedView = () => {
+    const mode = viewMode.value;
+    const views = viewsCache;
+    const body = !views || mode === "registry" ? registryTable(registryCache)
+      : mode === "backlog" ? renderBacklog(views)
+      : mode === "kanban" ? renderKanban(views)
+      : mode === "gantt" ? renderGantt(views)
+      : renderDependencies(views);
+    unifiedBox.replaceChildren(unifiedHeading, unifiedIntro, filterBar, body);
+  };
   const loadUnified = async () => {
     const body = {
       filter: {
@@ -227,49 +398,22 @@ export function renderOpsActions({ api, me }) {
         ...(filterStatus.value ? { status: filterStatus.value } : {}),
       },
       sort: sortMode.value === "deadline" ? "deadline" : "priority",
+      includeViews: true,
     };
     try {
       const result = await api("/actions/unified", body);
       const actions = result.actions ?? [];
       registryCache = actions;
+      viewsCache = result.views ?? null;
       fillOptions(filterChannel, [...new Set(actions.map((a) => a.channel).filter(Boolean))].sort(), L("Tous les canaux", "All channels"));
       fillOptions(filterOwner, [...new Set(actions.map((a) => a.owner).filter(Boolean))].sort(), L("Tous les responsables", "All roles"));
       fillOptions(filterStatus, [...new Set(actions.map((a) => a.status).filter(Boolean))].sort(), L("Tous les états", "All states"));
       if (admin) fillEstimateSelect();
-      const unknown = L("Inconnu", "Unknown");
-      unifiedBox.replaceChildren(
-        unifiedHeading,
-        unifiedIntro,
-        filterBar,
-        actions.length ? (() => {
-          const table = el("table", "c-table");
-          const head = el("tr");
-          for (const h of [L("Rang", "Rank"), L("Identifiant", "ID"), L("Origines", "Origins"), L("Action", "Action"), L("Impact", "Impact"), L("Effort (h)", "Effort (h)"), L("Confiance", "Confidence"), L("Échéance", "Deadline"), L("État", "State"), L("Responsable", "Owner")]) head.append(el("th", "", h));
-          table.append(head);
-          for (const a of actions) {
-            const p = a.priority ?? {};
-            const tr = el("tr");
-            const rankCell = `#${dash(p.rank)}` + (p.score === null || p.score === undefined ? ` · ${L("non estimée", "not estimated")}` : "") + (p.blockedBy?.length ? ` · ${L("bloquée", "blocked")}` : "");
-            tr.append(
-              el("td", "", rankCell),
-              el("td", "", dash(a.id)),
-              el("td", "", [...new Set((a.sources ?? []).map((s) => s.origin))].join(", ")),
-              el("td", "", dash(a.title)),
-              el("td", "", p.impact === null || p.impact === undefined ? unknown : String(p.impact)),
-              el("td", "", p.effortHours === null || p.effortHours === undefined ? unknown : String(p.effortHours)),
-              el("td", "", p.confidence === null || p.confidence === undefined ? unknown : String(p.confidence)),
-              el("td", "", p.deadline === null || p.deadline === undefined ? unknown : String(p.deadline)),
-              el("td", "", dash(a.status)),
-              el("td", "", dash(a.owner)),
-            );
-            table.append(tr);
-          }
-          return table;
-        })() : el("p", "c-note", L("Aucune action mappée pour le moment : le registre se remplit avec les propositions, scénarios, prévisualisations et opérations de cet espace.", "No mapped action yet: the registry fills with this workspace's proposals, scenarios, previews and operations.")),
-      );
+      renderUnifiedView();
     } catch (error) { unifiedBox.replaceChildren(unifiedHeading, el("p", "c-note", error.message)); }
   };
   filterChannel.onchange = filterOwner.onchange = filterStatus.onchange = sortMode.onchange = () => void loadUnified();
+  viewMode.onchange = () => renderUnifiedView();
 
   /* U03.02 — Manual estimate override: admin only, every entry recorded with
    * its actor, time and reason; an empty field keeps the derived value or

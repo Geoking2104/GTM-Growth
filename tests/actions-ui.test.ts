@@ -163,10 +163,10 @@ it("keeps every gesture read-only for a member: catalog, ledger and unified regi
   expect(root!.textContent).toContain("Only tenant administrators can record a manual estimate.");
   expect(root!.querySelector("textarea")).toBeNull();
   /* The member keeps read-only registry controls only: no estimate input, no
-   gesture button; the four unified-registry selects (channel, role, state,
-   sort) filter and order a read, they never mutate anything. */
+   gesture button; the five unified-registry selects (channel, role, state,
+   sort, view) filter, order and project a read, they never mutate anything. */
   expect(root!.querySelector("input")).toBeNull();
-  expect(root!.querySelectorAll("select").length).toBe(4);
+  expect(root!.querySelectorAll("select").length).toBe(5);
   const buttons = [...root!.querySelectorAll<HTMLButtonElement>("button")];
   expect(buttons.length).toBe(0);
   /* The ledger fetch may still be in flight when the catalog is rendered; the
@@ -195,4 +195,76 @@ it("surfaces a refused gesture without inventing a state", async () => {
   await vi.waitFor(() => expect(root!.textContent).toContain("L'hôte IndexNow n'est pas un domaine enregistré de ce tenant."));
   /* The ledger table still shows the recorded state, never an invented one. */
   expect(opsTable(root!).textContent).toContain("proposed");
+});
+
+it("renders the backlog, kanban, Gantt and dependencies views from one read", async () => {
+  const { document } = dom("en");
+  const rich = (id: string, title: string, over: Record<string, unknown> = {}) => ({
+    id, origin: "campaign", kind: "campaign-action", title, target: null,
+    channel: over.channel ?? "seo", owner: over.owner ?? "SEO Team", status: over.status ?? "todo",
+    createdAt: null, startDate: over.startDate ?? null, endDate: over.endDate ?? null, version: 1,
+    sources: [{ origin: "campaign", id: "plan-1", route: "#studio/campaigns" }],
+    priority: { impact: 8, effortHours: 4, confidence: 0.5, deadline: over.deadline ?? "2026-12-03", overridden: [], unknown: [], blockedBy: over.blockedBy ?? [], ready: !(over.blockedBy ?? []).length, score: over.score ?? 1, rank: over.rank ?? 1 },
+  });
+  const ready = rich("act-1111111111111111", "Robots fix", { startDate: "2026-12-02", endDate: "2026-12-03" });
+  const blocked = rich("act-2222222222222222", "Article review", { channel: "content", blockedBy: ["act-1111111111111111"], score: null, rank: 2 });
+  const views = {
+    modelVersion: 1, progress: { total: 2, finished: 0 },
+    backlog: { queue: [ready], blocked: [blocked] },
+    kanban: { columns: [{ status: "todo", count: 1, actions: [ready] }, { status: "in_progress", count: 1, actions: [blocked] }] },
+    gantt: { start: "2026-12-01", end: "2026-12-03", days: 3, channels: [{ channel: "seo", bars: [{ id: ready.id, title: ready.title, owner: ready.owner, status: ready.status, startDate: "2026-12-02", endDate: "2026-12-03", startDay: 1, endDay: 2 }], undated: [] }], undated: [blocked] },
+    dependencies: { edges: [{ from: ready.id, fromTitle: ready.title, fromStatus: "todo", to: blocked.id, toTitle: blocked.title, toStatus: "in_progress" }], unresolved: [{ id: blocked.id, title: blocked.title, missing: ["act-9999999999999999"] }] },
+  };
+  const api = vi.fn(async (route: string) => {
+    if (route === "/actions/catalog") return catalog;
+    if (route === "/actions/operations") return { version: catalog.version, operations: [] };
+    if (route === "/actions/unified") return { modelVersion: 1, priorityModelVersion: 1, actions: [ready, blocked], views };
+    throw new Error(`unexpected route ${route}`);
+  });
+  const { renderOpsActions } = await import("../site/console/actions.js");
+  const root = renderOpsActions({ api, me: { role: "tenant-admin" } });
+  document.body.append(root!);
+  /* The registry table renders first; the view switch never refetches. */
+  await vi.waitFor(() => expect(root!.textContent).toContain("Robots fix"));
+  const callsBefore = api.mock.calls.length;
+  /* The view selector is the select that carries the view options (the
+   estimate select comes after it in the admin panel). */
+  const viewMode = [...root!.querySelectorAll<HTMLSelectElement>("select")]
+    .find((select) => [...select.querySelectorAll("option")].some((o) => o.value === "kanban"))!;
+  const selectView = (value: string) => {
+    const option = [...viewMode.querySelectorAll("option")].find((o) => o.value === value)!;
+    option.selected = true; // linkedom selects keep a value getter with no setter
+    (viewMode as unknown as { onchange: () => void }).onchange();
+  };
+  /* Kanban: native columns with their count, cards carrying rank, title,
+   owner and the open dependency. */
+  selectView("kanban");
+  expect(root!.textContent).toContain("todo (1)");
+  expect(root!.textContent).toContain("in_progress (1)");
+  expect(root!.textContent).toContain("blocked by act-1111111111111111");
+  expect(root!.textContent).toContain("Progress from the native state");
+  /* Backlog: one ready queue and one still-blocked table, explicit deadlines. */
+  selectView("backlog");
+  expect(root!.textContent).toContain("Ready to start");
+  expect(root!.textContent).toContain("Still blocked");
+  expect(root!.textContent).toContain("2026-12-03");
+  /* Gantt: the bar is placed from its planned window (day 1 of 3, two days
+   long) through CSSOM custom properties — never a style attribute (CSP);
+   the undated action is listed, never placed. */
+  selectView("gantt");
+  const bar = root!.querySelector(".ops-gantt-bar")!;
+  expect(bar.className).toContain("ops-gantt-bar");
+  expect((bar as unknown as { style: { getPropertyValue: (name: string) => string } }).style.getPropertyValue("--ops-bar-left")).toBe("33.3%");
+  expect((bar as unknown as { style: { getPropertyValue: (name: string) => string } }).style.getPropertyValue("--ops-bar-width")).toBe("66.7%");
+  expect(root!.textContent).toContain("no planned window");
+  expect(root!.textContent).toContain("Article review");
+  /* Dependencies: one edge with both statuses, and the outside blocker kept
+   as-is instead of being dropped. */
+  selectView("dependencies");
+  expect(root!.textContent).toContain("Robots fix");
+  expect(root!.textContent).toContain("blocker outside the view");
+  expect(root!.textContent).toContain("act-9999999999999999");
+  /* Switching views only re-rendered the cached read: no route was called again. */
+  expect(api.mock.calls.length).toBe(callsBefore);
+  expect(root!.textContent).not.toContain("No mapped action yet");
 });
