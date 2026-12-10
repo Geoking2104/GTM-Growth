@@ -30,6 +30,9 @@ export const CLUSTER_THRESHOLD_MAX = 0.9;
 /** Deterministic priority when several intents match: access first, then
  * transaction, then comparison; informational discovery is the weakest claim. */
 export const INTENT_PRIORITY: readonly SignalIntent[] = ["navigational", "transactional", "comparison", "discovery"];
+/** Tie-break order for the dominant intent of a cluster: the fixed priority
+ * first, uncertain last so a named intent wins ties against unknown. */
+const DOMINANT_TIE_BREAK: readonly Intent[] = ["navigational", "transactional", "comparison", "discovery", "uncertain"];
 
 /** Bilingual intent signals, matched on accent-stripped lowercase tokens of
  * the raw keyword (stopwords are intentionally kept here: "comment", "how",
@@ -138,8 +141,8 @@ export function clusterKeywordSet(set: KeywordSet, options: { threshold?: number
     });
     const intents: Partial<Record<Intent, number>> = {};
     for (const keyword of keywords) intents[keyword.intent] = (intents[keyword.intent] ?? 0) + 1;
-    const dominantIntent = [...INTENT_PRIORITY, "uncertain"]
-      .reduce((best: Intent, kind: Intent): Intent => ((intents[kind] ?? 0) > (intents[best] ?? 0) ? kind : best), "uncertain");
+    let dominantIntent: Intent = "uncertain";
+    for (const kind of DOMINANT_TIE_BREAK) if ((intents[kind] ?? 0) > (intents[dominantIntent] ?? 0)) dominantIntent = kind;
     return { label: group.items[0].keyword, keywords, intents, dominantIntent };
   });
   clusters.sort((a, b) => b.keywords.length - a.keywords.length || a.label.localeCompare(b.label));
