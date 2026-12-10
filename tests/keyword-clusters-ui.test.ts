@@ -112,7 +112,8 @@ it("keeps the read-only analysis available to a member without any write call", 
   const box = renderKeywordSets({ api, me: member });
   document.body.append(box);
   await flush();
-  byText(box, "button", "Offre CRM (acme.fr) — 1 mot(s)-clé (1 contenu du site)")!.click();
+  // The shared apiWith fixture always answers the same list summary (3 keywords, 2 sources).
+  byText(box, "button", "Offre CRM (acme.fr) — 3 mot(s)-clé (2 contenu du site · 1 saisie manuelle)")!.click();
   await flush();
   const clusterBlock = [...box.querySelectorAll("details")].find((node) => node.textContent!.includes("/keyword-sets/clusters"))!;
   const analyze = byText(clusterBlock, "button", "Analyser les clusters")!;
