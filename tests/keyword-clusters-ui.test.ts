@@ -83,7 +83,7 @@ it.each(["fr", "en"])("analyzes the open set into versioned clusters with intent
   expect(clusterBlock.textContent).toContain("intent-rules-fr-en-v1");
   expect(clusterBlock.textContent).toContain(lang === "fr" ? "seuil 0.5" : "threshold 0.5");
   expect(clusterBlock.textContent).toContain("CRM pour PME — 2");
-  expect(clusterBlock.textContent).toContain(lang === "fr" ? "découverte" : "discovery");
+  expect(clusterBlock.textContent).toContain(lang === "fr" ? "indéterminé" : "uncertain");
   expect(clusterBlock.textContent).toContain("meilleur CRM comparatif — 1");
   expect(clusterBlock.textContent).toContain(lang === "fr" ? "1 comparaison" : "1 comparison");
   expect(clusterBlock.textContent).toContain("(comparatif, meilleur)");
