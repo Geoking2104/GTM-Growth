@@ -32,6 +32,7 @@ import { runSources, renderSourceProgress } from "./source-progress.js";
 import { renderPlatformDashboard } from "./platform-dashboard.js";
 import { renderPlatformSetup } from "./platform-setup.js";
 import { renderTrackedQueries } from "./tracked-queries.js";
+import { renderKeywordSets } from "./keyword-sets.js";
 import { renderOpsPrompts, renderOpsRank, renderOpsArticles, renderOpsAlerts } from "./ops.js";
 import { renderOpsMarket } from "./market.js";
 import { renderOpsAiCrawlers } from "./ai-crawlers.js";
@@ -334,7 +335,7 @@ const SECTIONS = {
     { id: "apply_mode", icon: "fixes", build: () => custom("apply_mode", [
       { id: "preview", label: LANG === "fr" ? "Correctifs GEO" : "GEO fixes", needsDomain: false, async: async () => renderApplyMode({ api, me: state.me, url: state.url }) }]) },
     { id: "search", icon: "search", build: fromTool("search") },
-    { id: "keywords", icon: "keywords", build: () => { const base = fromTool("keywords")(); base.tabs.push({ id: "tracked", label: LANG === "fr" ? "Requêtes suivies" : "Tracked queries", needsDomain: false, async: async () => renderTrackedQueries({ state, api, scope, saveSettings }) }); return base; } },
+    { id: "keywords", icon: "keywords", build: () => { const base = fromTool("keywords")(); base.tabs.push({ id: "tracked", label: LANG === "fr" ? "Requêtes suivies" : "Tracked queries", needsDomain: false, async: async () => renderTrackedQueries({ state, api, scope, saveSettings }) }, { id: "sets", label: LANG === "fr" ? "Ensembles sauvegardés" : "Saved keyword sets", needsDomain: false, async: async () => renderKeywordSets({ api, me: state.me }) }); return base; } },
     { id: "tracking", icon: "tracking", build: () => custom("tracking", [
       { id: "status", label: t("t_status"), needsDomain: false, async: async () => renderStatus(await api("/tracking/status", scope()), state) },
       { id: "tags", label: t("t_tags"), async: async () => renderTags(await api("/tracking/status", scope())) },
@@ -787,24 +788,3 @@ async function start() {
       el("p", "", LANG === "fr" ? "Votre compte est créé. Bienvenue !" : "Your account is created. Welcome!"),
       el("p", "", LANG === "fr"
         ? "Votre espace de travail n’est pas encore rattaché à ce compte. Demandez son activation depuis l’e-mail utilisé à l’inscription, puis reconnectez-vous : votre audit et vos domaines seront en attente ici."
-        : "Your workspace is not attached to this account yet. Request its activation from the e-mail used at sign-up, then sign in again: your audit and domains will be waiting here.")
-    );
-    const mail = el("a", "btn btn-small", LANG === "fr" ? "Demander l’activation de mon espace" : "Request my workspace activation");
-    mail.href = `mailto:contact@kayroslab.com?subject=${encodeURIComponent(LANG === "fr" ? "Activation de mon espace GTM Growth" : "GTM Growth workspace activation")}&body=${encodeURIComponent(`${(state.me?.username ?? "")} <${state.me?.email ?? ""}>`)}`;
-    const back = el("a", "", LANG === "fr" ? "Retour au site" : "Back to the website");
-    back.href = "/?lang=" + LANG;
-    welcome.append(mail, back);
-    $("#c-app").prepend(welcome);
-  }
-  const [s, tb, hashFilters] = routeFromHash();
-  if (!state.url || !state.me?.tenant) { picker.hidden = false; sw.setAttribute("aria-expanded", "true"); }
-  startBackground();
-  started = true;
-  show(s || (state.me?.tenant?.usageType === "agency" && state.me?.memberships?.length > 1 ? "portfolio" : "overview"), tb, hashFilters);
-  // The coach is the default welcome. The setup wizard remains available when
-  // explicitly requested, including the public website onboarding handoff.
-  if (state.me?.tenant && !state.requestedDomainUnavailable && state.openRequestedWizard) launchWizard();
-}
-window.addEventListener("hashchange", () => { const [a, b, filters] = routeFromHash(); if (a && (ALL.some((x) => x.id === a) || Object.hasOwn(RETIRED_AREAS, a))) show(a, b, filters); });
-start().catch((error) => { console.error(error); loginScreen(); $("#c-login-error").textContent = error.message; });
-
