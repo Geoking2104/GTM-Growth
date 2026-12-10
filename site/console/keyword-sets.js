@@ -175,9 +175,55 @@ export function renderKeywordSets({ api, me }) {
     )));
   };
 
+  /** Read-only G01.02 analysis panel: deterministic clusters and intent
+   * hypotheses for the open set. Available to every member (no write), and
+   * the answer always shows the method version so it stays reproducible. */
+  const clusterPanels = (set) => {
+    const wrap = el("div");
+    const block = el("details");
+    const summary = el("summary", "", L("Clusters et intentions (hypothèses)", "Clusters and intents (hypotheses)")); summary.append(el("span", "c-note", " /keyword-sets/clusters"));
+    const out = el("div");
+    block.append(summary, button(L("Analyser les clusters", "Analyze clusters"), () => run(
+      () => api("/keyword-sets/clusters", { id: set.id }),
+      (data) => drawClusters(out, data),
+    )), out);
+    wrap.append(block);
+    return wrap;
+  };
+
+  const intentText = (intent) => ({
+    discovery: L("découverte", "discovery"),
+    comparison: L("comparaison", "comparison"),
+    transactional: L("transactionnel", "transactional"),
+    navigational: L("navigationnel", "navigational"),
+    uncertain: L("indéterminé", "uncertain"),
+  }[intent] ?? intent);
+
+  const drawClusters = (out, data) => {
+    out.replaceChildren();
+    out.append(el("p", "c-note", L(
+      `Analyse locale déterministe (${data.method}, seuil ${data.threshold} ; règles d'intention ${data.intentRulesVersion}). Chaque mot-clé apparaît dans exactement un cluster. Ce sont des hypothèses à valider, pas une mesure de la demande.`,
+      `Deterministic local analysis (${data.method}, threshold ${data.threshold}; intent rules ${data.intentRulesVersion}). Every keyword appears in exactly one cluster. These are hypotheses to review, not a measurement of demand.`,
+    )));
+    if (!data.clusters?.length) { out.append(el("p", "c-note", L("Aucun cluster : l'ensemble est vide.", "No cluster: the set is empty."))); return; }
+    const list = el("ul", "c-list");
+    for (const cluster of data.clusters) {
+      const li = el("li");
+      const counts = Object.entries(cluster.intents ?? {}).map(([intent, count]) => `${count} ${intentText(intent)}`).join(", ");
+      li.append(el("strong", "", `${cluster.label} — ${cluster.keywords.length} ${L("mot(s)-clé", "keyword(s)")} (${counts})`));
+      const ul = el("ul");
+      for (const item of cluster.keywords) {
+        ul.append(el("li", "", `${item.keyword} · ${intentText(item.intent)}${item.signals?.length ? ` (${item.signals.join(", ")})` : ""}`));
+      }
+      li.append(ul);
+      list.append(li);
+    }
+    out.append(list);
+  };
+
   const openSet = (id) => run(
     () => api("/keyword-sets/items", { id }),
-    (data) => detailBox.replaceChildren(drawItems(data.set), addPanels(data.set)),
+    (data) => detailBox.replaceChildren(drawItems(data.set), addPanels(data.set), clusterPanels(data.set)),
   );
   /** Reload the open set, then surface the duplicate report (openSet clears the status line while loading). */
   const reloadSet = async (id, duplicates) => {

@@ -4,6 +4,23 @@
 
 ### Added
 
+- Semantic clustering and intent segmentation over saved keyword sets (G01.02):
+  every saved set can now be analysed locally into deterministic, versioned
+  clusters (complete-link Jaccard on the same stopword-aware tokens as the
+  Keyword Explorer, `complete-link-jaccard-v1`, threshold 0.1–0.9, default
+  0.5) and every keyword receives an intent hypothesis — navigational,
+  transactional, comparison, discovery or uncertain — from a fixed,
+  versioned bilingual signal table (`intent-rules-fr-en-v1`) that reports
+  every matched signal so a reviewer can see why
+  (src/console/keyword-clusters.ts). The analysis is read-only, recomputed
+  on demand from the saved set (no second research store, no embedding
+  model, no external provider) and every keyword appears in exactly one
+  cluster; results are hypotheses to review, never a measurement of demand,
+  and the method and rule version travel with every answer. New read-only
+  console route /api/console/keyword-sets/clusters (members included, no
+  write) and a "Clusters and intents (hypotheses)" panel in the Keywords
+  tool showing, per cluster, the intent histogram, the dominant intent and
+  per-keyword signals (site/console/keyword-sets.js).
 - Saved keyword sets and authorised seed expansion (G01.01): durable
   tenant-scoped keyword research sets with per-keyword source lineage. Every
   keyword remembers the authorised source that produced it — the tenant's own
