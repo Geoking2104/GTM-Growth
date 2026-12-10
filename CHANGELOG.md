@@ -4,6 +4,26 @@
 
 ### Added
 
+- Supervised execution lifecycle for unified actions (U03.04): every mapped
+  action can be walked through the spec §4.3 state model one honest step at
+  a time — review records the exact change payload as a digest with the
+  target and its observed precondition; approve grants a single-use
+  approval with an expiry; start consumes that approval exactly once and
+  refuses any drift (changed payload or changed precondition) with nothing
+  executed; complete records the receipt outcome (a succeeded receipt only
+  moves to verification_pending — completion is never verification);
+  verify records the readback and keeps a non-matching observation
+  uncertain with its explicit reason; reject, cancel and rollback carry
+  explicit reasons, and a rollback is declared performed or not supported
+  by the target. Every step is journaled (record history and the decision
+  audit log), a terminal cycle never mutates (a new review opens the next
+  numbered cycle), and the lifecycle route supervises mapped actions only,
+  tenant-admin only (/actions/unified/lifecycle, LIFECYCLE_MODEL_VERSION 1,
+  one step per request). The registry response now carries the current
+  cycle summary of every mapped action, and the actions panel shows a
+  Cycle column plus the admin lifecycle form (FR/EN); members read the
+  summaries and never drive a cycle.
+
 - Read-only action views over the unified registry (U03.03): backlog, kanban,
   multichannel Gantt and dependencies, requested on /actions/unified with
   includeViews and projected from the same ranked array the registry table

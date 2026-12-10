@@ -50,6 +50,9 @@ export interface DecisionState {
   editorialBriefs?: EditorialBrief[];
   editorialInterventions?: EditorialIntervention[];
   actionEstimates?: ActionEstimateRecord[];
+  /** U03.04 — Supervised execution cycles, one record per (action, cycle); the
+   * last record of an action is its current cycle. */
+  actionLifecycle?: import("../actions/lifecycle.js").ActionLifecycle[];
 }
 const connections = new Map<string, Database.Database>();
 function db() {

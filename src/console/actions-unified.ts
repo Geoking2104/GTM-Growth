@@ -16,9 +16,16 @@
  * (backlog, kanban, multichannel Gantt, dependencies): requested with
  * includeViews, they project the same ranked array the table shows, so
  * dates, keyholders, blockers and status are consistent across views by
- * construction. The default response is unchanged. */
+ * construction. The default response is unchanged.
+ * U03.04 adds the supervised execution lifecycle on top of the mapping: the
+ * registry response carries the current cycle summary of every mapped
+ * action, and the lifecycle route (tenant-admin only) walks the spec §4.3
+ * state model one honest step at a time — reviewed change digest, drift
+ * guard and single-use approval at start, one receipt per consumed
+ * approval, readback that keeps completion distinct from verification, and
+ * an explicit rollback where the target supports one. */
 import type { ConsoleRoute, HandlerContext } from './util.js';
-import { str } from './util.js';
+import { str, num } from './util.js';
 import { changeDecision, logDecision, readDecision, type ActionEstimateRecord } from './decision-store.js';
 import { decisionPrincipal } from './decision-context.js';
 import * as plans from '../scenarios/service.js';
@@ -26,6 +33,7 @@ import { ActionLedger } from '../actions/ledger.js';
 import { ACTION_MODEL_VERSION, dedupeActions, fromApplyDiff, fromAuditFinding, fromCampaignAction, fromCoachProposal, fromPapOperation, type UnifiedAction } from '../actions/model.js';
 import { PRIORITY_MODEL_VERSION, UNKNOWN_ESTIMATES, actionMatches, campaignEstimates, mergeEstimates, openDependencies, priorityScore, rankActions, type ActionEstimates, type ActionFilter, type ActionPriority, type EstimateOverride, type PrioritySort } from '../actions/priority.js';
 import { VIEWS_MODEL_VERSION, backlogView, dependenciesView, ganttView, kanbanView, progressOf, type PrioritizedAction } from '../actions/views.js';
+import { LIFECYCLE_MODEL_VERSION, approvalExpired, changeDigestOf, gestureAllowed, lifecycleSummary, newReceipt, type ActionLifecycle, type LifecycleEvent, type LifecycleGesture, type LifecycleOutcome } from '../actions/lifecycle.js';
 
 export interface UnifiedActionDeps { ledger?: ActionLedger; }
 let defaultLedger: ActionLedger | null = null;
@@ -147,7 +155,17 @@ export function unifiedActionRoutes(deps: UnifiedActionDeps = {}): ConsoleRoute[
       const views = ctx.body.includeViews === true
         ? { modelVersion: VIEWS_MODEL_VERSION, backlog: backlogView(actions), kanban: kanbanView(actions), gantt: ganttView(actions), dependencies: dependenciesView(actions), progress: progressOf(actions) }
         : null;
-      return { modelVersion: ACTION_MODEL_VERSION, priorityModelVersion: PRIORITY_MODEL_VERSION, actions, ...(views ? { views } : {}) };
+      // U03.04: the current supervised cycle of every mapped action — the
+      // latest record per action, never an invented one.
+      const currentCycles = new Map<string, ActionLifecycle>();
+      for (const record of readDecision(decisionPrincipal(ctx).tenant.id).actionLifecycle ?? []) currentCycles.set(record.id, record);
+      const active: Record<string, ReturnType<typeof lifecycleSummary>> = {};
+      for (const action of actions) {
+        const record = currentCycles.get(action.id);
+        if (record) active[action.id] = lifecycleSummary(record);
+      }
+      const lifecycle = { modelVersion: LIFECYCLE_MODEL_VERSION, active };
+      return { modelVersion: ACTION_MODEL_VERSION, priorityModelVersion: PRIORITY_MODEL_VERSION, actions, lifecycle, ...(views ? { views } : {}) };
     } },
     /* U03.02 — Record a manual estimate override. Tenant-admin only. The
      * values, the actor, the time and the reason are recorded in the
@@ -185,6 +203,133 @@ export function unifiedActionRoutes(deps: UnifiedActionDeps = {}): ConsoleRoute[
         note: record
           ? 'Estimation enregistrée : auteur, horodatage et motif conservés ; la priorité est recalculée à la lecture suivante du registre.'
           : 'Dernière estimation annulée : le champ retombe sur la valeur dérivée ou reste explicitement inconnu.',
+      };
+    } },
+    /* U03.04 — Walk the supervised execution lifecycle one honest step at a
+     * time. Tenant-admin only; every step is journaled (record history and
+     * decision audit log). The step set is explicit: review records the
+     * change digest and the observed target precondition; approve grants a
+     * single-use approval with an expiry; start consumes that approval once
+     * and refuses any drift (payload or precondition) with nothing executed;
+     * complete records the receipt outcome (a success only moves to
+     * verification_pending — completion is never verification); verify
+     * records the readback and keeps a non-matching observation uncertain;
+     * reject and cancel require an explicit reason; rollback records the
+     * status where the target supports one. */
+    { path: '/actions/unified/lifecycle', needsUrl: false, adminOnly: true, handler: async (ctx: HandlerContext) => {
+      const who = decisionPrincipal(ctx, true);
+      const gesture = str(ctx.body.step);
+      const gestures: LifecycleGesture[] = ['review', 'approve', 'start', 'complete', 'verify', 'reject', 'cancel', 'rollback'];
+      if (!gesture || !gestures.includes(gesture as LifecycleGesture)) throw new Error('Étape de cycle inconnue : review, approve, start, complete, verify, reject, cancel ou rollback.');
+      const id = str(ctx.body.id);
+      if (!id || !/^act-[0-9a-f]{16}$/.test(id)) throw new Error("Identifiant d'action unifié requis (format act-…).");
+      // The lifecycle supervises actions the unified model actually maps; an
+      // unknown ID is never invented into a cycle.
+      const known = new Set(prioritizedRegistry(ctx, deps).map(action => action.id));
+      if (!known.has(id)) throw new Error("Action inconnue du registre unifié : le cycle supervise uniquement les actions mappées.");
+      const now = new Date();
+      const record = changeDecision<ActionLifecycle>(who.tenant.id, state => {
+        const all = state.actionLifecycle ?? [];
+        const index = all.map(entry => entry.id).lastIndexOf(id);
+        const current = index >= 0 ? all[index] : null;
+        const event = (name: LifecycleGesture, detail?: string): LifecycleEvent =>
+          ({ at: now.toISOString(), actor: who.actor, event: name, ...(detail ? { detail: detail.replace(/\s+/g, ' ').slice(0, 300) } : {}) });
+        const save = (updated: ActionLifecycle): ActionLifecycle => {
+          const next = index >= 0 ? [...all.slice(0, index), updated, ...all.slice(index + 1)] : [...all, updated];
+          state.actionLifecycle = next.slice(-500);
+          logDecision(state, who.actor, 'action.lifecycle', id);
+          return updated;
+        };
+        if (!gestureAllowed(gesture as LifecycleGesture, current?.status ?? null)) {
+          throw new Error(`Transition refusée : l'étape « ${gesture} » ne part pas de l'état ${current ? `« ${current.status} »` : 'absent (aucun cycle relu)'} du cycle courant.`);
+        }
+        if (gesture === 'review') {
+          const change = str(ctx.body.change);
+          if (!change) throw new Error('Changement relu requis : le cycle s\'ouvre sur le texte exact du changement à exécuter.');
+          if (change.length > 8000) throw new Error('Changement trop long (8 000 caractères au plus).');
+          const target = str(ctx.body.target);
+          if (!target) throw new Error('Cible requise : la ressource visée par le changement est enregistrée avec le cycle.');
+          if (target.length > 200) throw new Error('Cible trop longue (200 caractères au plus).');
+          const precondition = str(ctx.body.precondition) ?? null;
+          if (precondition && precondition.length > 200) throw new Error('Précondition trop longue (200 caractères au plus).');
+          const digest = changeDigestOf(change);
+          const opened: ActionLifecycle = {
+            modelVersion: LIFECYCLE_MODEL_VERSION, id, cycle: (current?.cycle ?? 0) + 1, status: 'reviewed', reason: null,
+            changeDigest: digest, target, precondition,
+            reviewer: who.actor, reviewedAt: now.toISOString(),
+            approver: null, approvedAt: null, expiresAt: null, consumedAt: null,
+            executor: null, startedAt: null, completedAt: null, receiptId: null, outcome: null, readback: null, rollback: null,
+            history: [event('review', `digest ${digest.slice(0, 12)} · cible ${target}`)],
+          };
+          return save(opened);
+        }
+        // Every other step mutates the current cycle; gestureAllowed guarantees
+        // a non-null current here, the guard keeps the types honest.
+        if (!current) throw new Error('Aucun cycle relu pour cette action : ouvrez un cycle avec l\'étape review.');
+        const active = current;
+        if (gesture === 'approve') {
+          const ttlHours = num(ctx.body.ttlHours, 24, 1, 168);
+          const expiresAt = new Date(now.getTime() + ttlHours * 3_600_000).toISOString();
+          return save({ ...active, status: 'approved', approver: who.actor, approvedAt: now.toISOString(), expiresAt,
+            history: [...active.history, event('approve', `expire ${expiresAt}`)] });
+        }
+        if (gesture === 'start') {
+          if (approvalExpired(active, now)) throw new Error("Approbation expirée : elle ne se prolonge jamais, rouvrez un cycle relu puis réapprouvez le changement.");
+          if (active.consumedAt !== null) throw new Error("Approbation déjà consommée : une approbation est à usage unique, rouvrez un cycle relu puis réapprouvez le changement.");
+          const change = str(ctx.body.change);
+          if (!change) throw new Error('Changement observé requis : le démarrage relit le texte exact du changement (garde de dérive).');
+          const digest = changeDigestOf(change);
+          if (digest !== active.changeDigest) throw new Error(`Dérive détectée : le changement observé (digest ${digest.slice(0, 12)}) ne correspond pas au digest relu (${active.changeDigest.slice(0, 12)}). Rien n'est exécuté.`);
+          const observed = str(ctx.body.precondition) ?? null;
+          if (active.precondition && observed && observed !== active.precondition) throw new Error(`Dérive détectée : la précondition observée ne correspond pas à celle relue (${active.precondition}). Rien n'est exécuté.`);
+          const receiptId = newReceipt();
+          return save({ ...active, status: 'executing', consumedAt: now.toISOString(), executor: who.actor, startedAt: now.toISOString(), receiptId,
+            history: [...active.history, event('start', `reçu ${receiptId}`)] });
+        }
+        if (gesture === 'complete') {
+          const outcome = str(ctx.body.outcome);
+          if (outcome !== 'succeeded' && outcome !== 'failed' && outcome !== 'uncertain') throw new Error('Résultat requis : succeeded, failed ou uncertain — le reçu porte le résultat observé, jamais un succès supposé.');
+          const reason = str(ctx.body.reason) ?? null;
+          if (outcome !== 'succeeded' && !reason) throw new Error('Motif requis : un échec ou une incertitude est enregistré avec son motif explicite.');
+          const status = outcome === 'succeeded' ? 'verification_pending' : outcome;
+          return save({ ...active, status, outcome, reason: outcome === 'succeeded' ? active.reason : reason, completedAt: now.toISOString(),
+            history: [...active.history, event('complete', `${outcome}${reason ? ` · ${reason}` : ''}`)] });
+        }
+        if (gesture === 'verify') {
+          if (typeof ctx.body.matches !== 'boolean') throw new Error('Readback explicite requis : la vérification constate une correspondance (true) ou une différence (false).');
+          const note = str(ctx.body.note) ?? null;
+          if (note && note.length > 1000) throw new Error('Observation trop longue (1 000 caractères au plus).');
+          const readback = { at: now.toISOString(), by: who.actor, matches: ctx.body.matches, note };
+          if (ctx.body.matches) {
+            return save({ ...active, status: 'verified', readback,
+              history: [...active.history, event('verify', 'readback conforme')] });
+          }
+          const reason = note ?? str(ctx.body.reason);
+          if (!reason) throw new Error('Motif requis : un readback non conforme est enregistré avec son motif explicite — l\'incertitude est conservée, jamais effacée.');
+          return save({ ...active, status: 'uncertain', reason, readback,
+            history: [...active.history, event('verify', `readback non conforme · ${reason}`)] });
+        }
+        if (gesture === 'reject' || gesture === 'cancel') {
+          const reason = str(ctx.body.reason);
+          if (!reason) throw new Error('Motif requis : un rejet ou une annulation est enregistré avec son motif explicite.');
+          if (reason.length > 1000) throw new Error('Motif trop long (1 000 caractères au plus).');
+          return save({ ...active, status: gesture === 'reject' ? 'rejected' : 'cancelled', reason, completedAt: gesture === 'cancel' ? now.toISOString() : active.completedAt,
+            history: [...active.history, event(gesture, reason)] });
+        }
+        // rollback: declared where the target supports one.
+        const reason = str(ctx.body.reason);
+        if (!reason) throw new Error('Motif requis : un rollback est enregistré avec son motif explicite.');
+        if (reason.length > 1000) throw new Error('Motif trop long (1 000 caractères au plus).');
+        const performed = ctx.body.performed;
+        if (typeof performed !== 'boolean') throw new Error('Déclaration explicite requise : performed true (rollback effectué) ou false (non supporté par la cible).');
+        const rollback = { status: (performed ? 'done' : 'not_supported') as 'done' | 'not_supported', at: now.toISOString(), by: who.actor, note: reason };
+        return save(performed
+          ? { ...active, status: 'rolled_back', reason, rollback, history: [...active.history, event('rollback', `effectué · ${reason}`)] }
+          : { ...active, rollback, history: [...active.history, event('rollback', `non supporté · ${reason}`)] });
+      });
+      return {
+        modelVersion: ACTION_MODEL_VERSION, lifecycleModelVersion: LIFECYCLE_MODEL_VERSION, record,
+        note: `Cycle ${record.cycle} de ${id} : état « ${record.status} » enregistré avec son auteur et son horodatage.`,
       };
     } },
   ];
