@@ -193,7 +193,10 @@ export function renderOpsActions({ api, me }) {
    * state filters and recorded manual overrides (admin). Still read-only:
    * nothing is proposed, approved or executed from the registry. */
   const filterChannel = el("select"), filterOwner = el("select"), filterStatus = el("select"), sortMode = el("select");
-  for (const [value, label] of [["priority", L("Priorité (impact × confiance ÷ effort)", "Priority (impact × confidence ÷ effort)")], ["deadline", L("Échéance", "Deadline")]]) { const o = el("option", "", label); o.value = value; sortMode.append(o); }
+  /* Selects are filled through the option `selected` flag (the pattern the
+   * propose form uses): linkedom exposes a value getter with no setter, so
+   * assigning select.value would throw in strict-mode modules. */
+  for (const [value, label] of [["priority", L("Priorité (impact × confiance ÷ effort)", "Priority (impact × confidence ÷ effort)")], ["deadline", L("Échéance", "Deadline")]]) { const o = el("option", "", label); o.value = value; o.selected = value === "priority"; sortMode.append(o); }
   filterChannel.setAttribute("aria-label", L("Filtrer par canal", "Filter by channel"));
   filterOwner.setAttribute("aria-label", L("Filtrer par responsable", "Filter by role"));
   filterStatus.setAttribute("aria-label", L("Filtrer par état", "Filter by state"));
@@ -210,10 +213,11 @@ export function renderOpsActions({ api, me }) {
   const fillOptions = (select, values, allLabel) => {
     const current = select.value;
     select.replaceChildren();
-    const all = el("option", "", allLabel); all.value = ""; select.append(all);
+    const all = el("option", "", allLabel); all.value = ""; all.selected = true; select.append(all);
     for (const value of values) { const o = el("option", "", value); o.value = value; select.append(o); }
     const options = [...select.querySelectorAll("option")];
-    select.value = options.some((o) => o.value === current) ? current : "";
+    const match = options.find((o) => o.value === current);
+    if (match && match !== all) match.selected = true;
   };
   const loadUnified = async () => {
     const body = {
@@ -288,7 +292,8 @@ export function renderOpsActions({ api, me }) {
     estimateSelect.replaceChildren();
     for (const a of registryCache) { const o = el("option", "", `${dash(a.id)} · ${dash(a.title)}`); o.value = a.id; estimateSelect.append(o); }
     const options = [...estimateSelect.querySelectorAll("option")];
-    estimateSelect.value = options.some((o) => o.value === current) ? current : (options[0]?.value ?? "");
+    const match = options.find((o) => o.value === current) ?? options[0];
+    if (match) match.selected = true;
   };
   const estimateButton = button(L("Enregistrer l'estimation", "Record the estimate"), async () => {
     const id = estimateSelect.value;
