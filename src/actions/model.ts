@@ -25,6 +25,9 @@ export interface UnifiedAction {
   /** Native status of the source record; the model never translates it into an invented state. */
   status: string;
   createdAt: string | null;
+  /** Planned window (YYYY-MM-DD) when the source record carries one; null stays explicit (U03.03). */
+  startDate: string | null;
+  endDate: string | null;
   /** Source record version (plan version, operation revision). */
   version: number;
   sources: ActionSourceRef[];
@@ -37,9 +40,15 @@ export function actionId(kind: string, target: string | null, key: string): stri
   return `act-${digest.slice(0, 16)}`;
 }
 
-const base = (origin: ActionOrigin): Pick<UnifiedAction, 'modelVersion' | 'origin' | 'channel' | 'owner' | 'status' | 'createdAt' | 'version' | 'target'> =>
-  ({ modelVersion: ACTION_MODEL_VERSION, origin, target: null, channel: null, owner: null, status: 'planned', createdAt: null, version: 1 });
+const base = (origin: ActionOrigin): Pick<UnifiedAction, 'modelVersion' | 'origin' | 'channel' | 'owner' | 'status' | 'createdAt' | 'startDate' | 'endDate' | 'version' | 'target'> =>
+  ({ modelVersion: ACTION_MODEL_VERSION, origin, target: null, channel: null, owner: null, status: 'planned', createdAt: null, startDate: null, endDate: null, version: 1 });
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+/** A real calendar date passes through; anything else stays an explicit unknown. */
+const dateOf = (value: unknown): string | null => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value ? value : null;
+};
 
 /** Audit finding (GEO audit recommendation). A finding without its own action
  * text maps to nothing: the model never invents an action. */
@@ -61,7 +70,7 @@ export function fromCoachProposal(proposal: { key?: unknown; title?: unknown; ro
 }
 
 export interface CampaignPlanLike { id: string; version?: number; }
-export interface CampaignNodeLike { id?: unknown; title?: unknown; channel?: unknown; status?: unknown; owner?: unknown; assigneeId?: unknown; evidenceIds?: unknown; }
+export interface CampaignNodeLike { id?: unknown; title?: unknown; channel?: unknown; status?: unknown; owner?: unknown; assigneeId?: unknown; evidenceIds?: unknown; startDate?: unknown; endDate?: unknown; }
 export interface CampaignEvidenceLike { id?: unknown; source?: unknown; sourceId?: unknown; }
 
 /** Deterministic ID of a campaign action, shared by every derivation that
@@ -90,6 +99,7 @@ export function fromCampaignAction(plan: CampaignPlanLike, node: CampaignNodeLik
     target: text(plan?.id) || null, channel: text(node?.channel) || null,
     owner: text(node?.assigneeId) || text(node?.owner) || null,
     status: text(node?.status) || 'planned', version: Number(plan?.version) || 1,
+    startDate: dateOf(node?.startDate), endDate: dateOf(node?.endDate),
     sources };
 }
 
@@ -139,6 +149,7 @@ export function dedupeActions(actions: Array<UnifiedAction | null | undefined>):
     if ((action.version ?? 0) > (existing.version ?? 0)) {
       existing.version = action.version; existing.status = action.status; existing.title = action.title;
       existing.target = action.target ?? existing.target; existing.createdAt = action.createdAt ?? existing.createdAt;
+      existing.startDate = action.startDate ?? existing.startDate; existing.endDate = action.endDate ?? existing.endDate;
     }
   }
   return [...byId.values()];
