@@ -192,8 +192,6 @@ export function renderOpsActions({ api, me }) {
    * confidence, deadline, dependencies), explicit unknowns, channel/role/
    * state filters and recorded manual overrides (admin). Still read-only:
    * nothing is proposed, approved or executed from the registry. */
-  const unifiedBox = el("div");
-  unifiedBox.append(el("h4", "", L("Registre unifié des actions", "Unified action registry")), el("p", "c-note", L("Chargement…", "Loading…")));
   const filterChannel = el("select"), filterOwner = el("select"), filterStatus = el("select"), sortMode = el("select");
   for (const [value, label] of [["priority", L("Priorité (impact × confiance ÷ effort)", "Priority (impact × confidence ÷ effort)")], ["deadline", L("Échéance", "Deadline")]]) { const o = el("option", "", label); o.value = value; sortMode.append(o); }
   filterChannel.setAttribute("aria-label", L("Filtrer par canal", "Filter by channel"));
@@ -202,6 +200,12 @@ export function renderOpsActions({ api, me }) {
   sortMode.setAttribute("aria-label", L("Trier le registre", "Sort the registry"));
   const filterBar = el("p");
   filterBar.append(filterChannel, document.createTextNode(" "), filterOwner, document.createTextNode(" "), filterStatus, document.createTextNode(" "), sortMode);
+  const unifiedHeading = el("h4", "", L("Registre unifié des actions", "Unified action registry"));
+  const unifiedIntro = el("p", "c-note", L("Constats d'audit, propositions du coach, actions de campagne, correctifs prévisualisés et opérations pré-approuvées partagent un modèle d'action unique et versionné : le même identifiant sur chaque écran et dans chaque export, avec les origines et le responsable conservés. Chaque action porte maintenant ses estimations (impact, effort, confiance, échéance), ses dépendances ouvertes et son rang dans la vue ; une estimation qu'aucune source ne fournit reste explicitement inconnue, jamais inventée. Lecture seule : rien n'est proposé, approuvé ni exécuté ici.", "Audit findings, coach proposals, campaign actions, previewed fixes and pre-approved operations share one versioned action model: the same ID on every screen and in every export, with origins and owner retained. Every action now carries its estimates (impact, effort, confidence, deadline), its open dependencies and its rank in the view; an estimate no source provides stays explicitly unknown, never invented. Read-only: nothing is proposed, approved or executed here."));
+  const unifiedBox = el("div");
+  /* The filter/sort controls exist before the first load so the view stays
+   * operable (and testable) while the registry is still loading. */
+  unifiedBox.append(unifiedHeading, unifiedIntro, filterBar, el("p", "c-note", L("Chargement…", "Loading…")));
   let registryCache = [];
   const fillOptions = (select, values, allLabel) => {
     const current = select.value;
@@ -230,8 +234,8 @@ export function renderOpsActions({ api, me }) {
       if (admin) fillEstimateSelect();
       const unknown = L("Inconnu", "Unknown");
       unifiedBox.replaceChildren(
-        el("h4", "", L("Registre unifié des actions", "Unified action registry")),
-        el("p", "c-note", L("Constats d'audit, propositions du coach, actions de campagne, correctifs prévisualisés et opérations pré-approuvées partagent un modèle d'action unique et versionné : le même identifiant sur chaque écran et dans chaque export, avec les origines et le responsable conservés. Chaque action porte maintenant ses estimations (impact, effort, confiance, échéance), ses dépendances ouvertes et son rang dans la vue ; une estimation qu'aucune source ne fournit reste explicitement inconnue, jamais inventée. Lecture seule : rien n'est proposé, approuvé ni exécuté ici.", "Audit findings, coach proposals, campaign actions, previewed fixes and pre-approved operations share one versioned action model: the same ID on every screen and in every export, with origins and owner retained. Every action now carries its estimates (impact, effort, confidence, deadline), its open dependencies and its rank in the view; an estimate no source provides stays explicitly unknown, never invented. Read-only: nothing is proposed, approved or executed here.")),
+        unifiedHeading,
+        unifiedIntro,
         filterBar,
         actions.length ? (() => {
           const table = el("table", "c-table");
@@ -259,7 +263,7 @@ export function renderOpsActions({ api, me }) {
           return table;
         })() : el("p", "c-note", L("Aucune action mappée pour le moment : le registre se remplit avec les propositions, scénarios, prévisualisations et opérations de cet espace.", "No mapped action yet: the registry fills with this workspace's proposals, scenarios, previews and operations.")),
       );
-    } catch (error) { unifiedBox.replaceChildren(el("h4", "", L("Registre unifié des actions", "Unified action registry")), el("p", "c-note", error.message)); }
+    } catch (error) { unifiedBox.replaceChildren(unifiedHeading, el("p", "c-note", error.message)); }
   };
   filterChannel.onchange = filterOwner.onchange = filterStatus.onchange = sortMode.onchange = () => void loadUnified();
 

@@ -65,7 +65,9 @@ const validConfidence = (value: unknown): number => {
   return value;
 };
 const validDeadline = (value: unknown): string => {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) !== value) throw new Error("L'échéance est une date calendaire réelle au format AAAA-MM-JJ.");
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error("L'échéance est une date calendaire réelle au format AAAA-MM-JJ.");
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  if (!Number.isFinite(parsed.valueOf()) || parsed.toISOString().slice(0, 10) !== value) throw new Error("L'échéance est une date calendaire réelle au format AAAA-MM-JJ.");
   return value;
 };
 /** Validate the requested estimate fields. A null value explicitly clears the
