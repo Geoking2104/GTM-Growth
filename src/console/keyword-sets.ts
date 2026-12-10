@@ -12,6 +12,7 @@ import type { Fetcher } from "../geo/http.js";
 import type { ConsoleRoute, HandlerContext } from "./util.js";
 import { str, num } from "./util.js";
 import { searchQueryPages } from "./analytics.js";
+import { clusterKeywordSet } from "./keyword-clusters.js";
 import { HtmlDoc } from "../geo/html.js";
 import { fetchPublicPage } from "../http/public-fetch.js";
 import { normalizeHost, tenantOwnsProperty, tenantOwnsUrl } from "../tenants/store.js";
@@ -188,6 +189,22 @@ export function keywordSetRoutes(deps: KeywordSetRouteDeps = {}): ConsoleRoute[]
       const id = str(ctx.body.id);
       if (!id) throw new Error("id requis.");
       return { set: getKeywordSet(tenant.id, id) };
+    } },
+
+    /** Read-only analysis (G01.02): deterministic versioned clustering and
+     * intent segmentation of one saved set. Same set, same answer; the method
+     * and rule version travel with the result. Hypotheses, not measurements. */
+    { path: "/keyword-sets/clusters", needsUrl: false, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const id = str(ctx.body.id);
+      if (!id) throw new Error("id requis.");
+      const set = getKeywordSet(tenant.id, id);
+      const report = clusterKeywordSet(set, { threshold: num(ctx.body.threshold, 0.5, 0.1, 0.9) });
+      return {
+        set: { id: set.id, name: set.name, keywords: set.items.length },
+        ...report,
+        note: "Clusters et intentions calculés en local à partir de l'ensemble sauvegardé (aucun volume, CPC ou difficulté inventé). Ce sont des hypothèses à valider, pas une mesure de la demande.",
+      };
     } },
 
     { path: "/keyword-sets/add", needsUrl: false, adminOnly: true, handler: async (ctx) => {
