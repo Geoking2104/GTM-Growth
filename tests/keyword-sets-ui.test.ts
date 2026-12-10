@@ -94,7 +94,9 @@ it("opens a set, expands site seeds and adds only the checked candidates with li
   const blocks = [...box.querySelectorAll("details")] as Array<HTMLDetailsElement>;
   const siteBlock = blocks.find((node) => node.textContent!.includes("/keyword-sets/seeds/site"))!;
   siteBlock.open = true;
-  const siteInput = [...siteBlock.querySelectorAll("input")].find((input) => input.type === "text") as HTMLInputElement;
+  // linkedom does not default a bare input's `type` property to "text", so pick
+  // the block's URL field directly instead of filtering by type.
+  const siteInput = siteBlock.querySelector("input") as HTMLInputElement;
   siteInput.value = "https://acme.fr/crm";
   byText(siteBlock, "button", "Extraire les graines")!.click();
   await flush();
