@@ -6,7 +6,7 @@ import { fetchPublicPage } from "../http/public-fetch.js";
 import { renderReportMarkdown, renderReportPdf } from "./export.js";
 import { ReportAccessService, ReportAccessError, type MailSender, type ReportReader, type ReportLanguage } from "./service.js";
 import { parseBrand, brandSlug } from "./brand.js";
-import { parseFollowUpChoice } from "./follow-ups.js";
+import { parseFollowUpChoice, parseTimezone } from "./follow-ups.js";
 import { createSmtpSender, smtpSettings } from "./mailer.js";
 
 const COOKIE = "gtm_report_session";
@@ -75,6 +75,9 @@ export function mountReportAccessApi(app: Express, deps: ReportAccessDependencie
     if (body.brand != null && !brand) return res.status(400).json({ error: "invalid_brand" });
     const followUp = parseFollowUpChoice(body.followUp);
     if (followUp === null) return res.status(400).json({ error: "invalid_follow_up" });
+    // U04.07 — optional IANA timezone the schedule is resolved in (default UTC).
+    const timezone = parseTimezone(body.timezone);
+    if (timezone === null) return res.status(400).json({ error: "invalid_timezone" });
     const checked = await (deps.validateUrl ?? checkTarget)(body.url);
     if (!checked.ok || !checked.url) return res.status(400).json({ error: "invalid_url" });
     try {
@@ -85,7 +88,7 @@ export function mountReportAccessApi(app: Express, deps: ReportAccessDependencie
         return job.result.report360;
       } : reader;
       const result = await service.invite({ email: body.email, url: checked.url, language: body.language as ReportLanguage,
-        ip: publicClientIp(req), requestKey: req.get("Idempotency-Key"), snapshotId: typeof body.auditId === "string" ? body.auditId : undefined, brand, followUp }, snapshotReader, sender);
+        ip: publicClientIp(req), requestKey: req.get("Idempotency-Key"), snapshotId: typeof body.auditId === "string" ? body.auditId : undefined, brand, followUp, timezone }, snapshotReader, sender);
       return res.status(201).json({ ok: true, id: result.id, expiresIn: result.expiresIn });
     } catch (error) { return apiError(res, error); }
   });
@@ -130,6 +133,19 @@ export function mountReportAccessApi(app: Express, deps: ReportAccessDependencie
     if (!sameOrigin(req, res)) return;
     try { return res.json(service.authorisedFollowUps(req.query.id, cookieToken(req))); }
     catch (error) { return apiError(res, error); }
+  });
+  // U04.07 — self-service withdrawal: one verified token stops every pending
+  // schedule for that recipient durably and blocks every later opt-in. The
+  // token is pseudonymous (HMAC-bound digest), so nothing is enumerable.
+  app.post("/api/report-access/follow-ups/unsubscribe", (req, res) => {
+    if (!available || !service) return res.status(503).json({ error: "mail_not_configured" });
+    if (!sameOrigin(req, res)) return;
+    if (JSON.stringify(req.body || {}).length > MAX_JSON_LENGTH) return res.status(413).json({ error: "payload_too_large" });
+    try {
+      const done = service.unsubscribeFollowUps((req.body || {}).token);
+      if (!done) return res.status(400).json({ error: "invalid_unsubscribe_token" });
+      return res.json({ ok: true, unsubscribed: true });
+    } catch (error) { return apiError(res, error); }
   });
   app.get("/api/report-access/download", async (req, res) => {
     const result = authorised(req, res);

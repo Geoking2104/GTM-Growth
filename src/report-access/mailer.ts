@@ -49,10 +49,14 @@ export function createSmtpFollowUpSender(settings: SmtpSettings): FollowUpSender
   });
   return async (mail): Promise<void> => {
     const fields = followUpMailText(mail.language, mail.brand, mail.milestone, mail.observedAt, mail.measuredAt, mail.url,
-      mail.language === "fr" ? mail.suggestion.fr : mail.suggestion.en, mail.reportNote);
+      mail.language === "fr" ? mail.suggestion.fr : mail.suggestion.en, mail.reportNote, mail.unsubscribeUrl);
     const house = { from: settings.from };
+    const headers: Record<string, string> = { "X-Auto-Response-Suppress": "All" };
+    // U04.07 — the mailer's own withdrawal affordance points at the same
+    // self-service page the body link opens.
+    if (mail.unsubscribeUrl) headers["List-Unsubscribe"] = `<${mail.unsubscribeUrl}>`;
     await transport.sendMail({ from: house.from, to: mail.to, subject: fields.subject, text: fields.text,
-      headers: { "X-Auto-Response-Suppress": "All" },
+      headers,
       attachments: [{ filename: mail.filename, content: mail.pdf, contentType: "application/pdf" }] });
   };
 }

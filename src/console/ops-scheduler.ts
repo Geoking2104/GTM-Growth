@@ -18,7 +18,7 @@ import type { FreeReport360 } from "../freeread/report360.js";
 import { runFreeRead } from "../freeread/index.js";
 import { fetchPublicPage } from "../http/public-fetch.js";
 
-export interface SchedulerOptions { cloud?: import("../billing/access.js").CloudAccess; intervalMinutes?: number; tenantStore?: TenantStore; transport?: typeof fetch; now?: () => Date; reportFollowUps?: { store: FollowUpStore; sender: FollowUpSender; reader: FollowUpReader; limit?: number } }
+export interface SchedulerOptions { cloud?: import("../billing/access.js").CloudAccess; intervalMinutes?: number; tenantStore?: TenantStore; transport?: typeof fetch; now?: () => Date; reportFollowUps?: { store: FollowUpStore; sender: FollowUpSender; reader: FollowUpReader; limit?: number; publicOrigin?: string } }
 let timer: NodeJS.Timeout | null = null;
 
 export function startScheduler(options: SchedulerOptions = {}): void {
@@ -106,13 +106,14 @@ export async function runDueJobs(options: SchedulerOptions = {}): Promise<{ tena
 /** Env-gated, fail-closed runtime for the R9 follow-up pipeline, shared by
  * the scheduled pass and the pre-approved action catalog (R11). `ownsStore`
  * tells the caller to close the database handle when it built it. */
-export function reportFollowUpsRuntime(injected?: SchedulerOptions["reportFollowUps"]): { store: FollowUpStore; sender: FollowUpSender; reader: FollowUpReader; ownsStore: boolean } | null {
-  if (injected) return { store: injected.store, sender: injected.sender, reader: injected.reader, ownsStore: false };
+export function reportFollowUpsRuntime(injected?: SchedulerOptions["reportFollowUps"]): { store: FollowUpStore; sender: FollowUpSender; reader: FollowUpReader; publicOrigin?: string; ownsStore: boolean } | null {
+  if (injected) return { store: injected.store, sender: injected.sender, reader: injected.reader, publicOrigin: injected.publicOrigin, ownsStore: false };
   const settings = process.env.REPORT_ACCESS_ENABLED === "true" ? smtpSettings() : null;
   return followUpsEnabled() && settings && process.env.REPORT_ACCESS_SECRET && process.env.REPORT_ACCESS_SECRET.length >= 32
     ? {
       store: new ReportAccessService({ dbPath: process.env.REPORT_ACCESS_DB_PATH || "data/report-access.sqlite3", secret: process.env.REPORT_ACCESS_SECRET }),
       sender: createSmtpFollowUpSender(settings),
+      publicOrigin: settings.publicOrigin,
       reader: followUpReaderFromEnv(),
       ownsStore: true,
     }
@@ -137,6 +138,7 @@ export async function drainReportFollowUps(options: SchedulerOptions, now: () =>
       suggestionFor: (milestone) => followUpSuggestionFor(milestone),
       reportNote: FOLLOWUP_REPORT_NOTE,
       limit: options.reportFollowUps?.limit ?? 5, now,
+      publicOrigin: runtime.publicOrigin ?? "https://gtm.kayroslab.com",
     });
     details.push({ tenant: "report-access", job: "report-follow-ups", status: `sent:${result.sent}/failed:${result.failed}` });
   } finally {

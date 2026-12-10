@@ -3,6 +3,7 @@ import { renderFreeReport360 } from "../console/report360.js";
 const params = new URLSearchParams(window.location.search);
 const lang = params.get("lang") === "en" ? "en" : "fr";
 const id = /^[0-9a-f-]{36}$/.test(params.get("id") || "") ? params.get("id") : "";
+const unsubscribeParam = /^[0-9a-f]{64}\.[0-9a-f]{64}$/.test(params.get("unsubscribe") || "") ? params.get("unsubscribe") : "";
 const API = "/api/report-access";
 const L = (fr, en) => lang === "fr" ? fr : en;
 
@@ -23,6 +24,11 @@ const copy = {
   "report-ready-desc": L("Consultez-le ici ou conservez les fichiers.", "Read it here or download a copy."),
   "report-download-pdf": L("Télécharger le PDF", "Download PDF"),
   "report-download-md": L("Télécharger le Markdown", "Download Markdown"),
+  "report-unsubscribe-title": L("Interrompre les suivis planifiés", "Stop scheduled follow-ups"),
+  "report-unsubscribe-desc": L("Vous pouvez arrêter définitivement les rapports de suivi planifiés (J+14 et J+28) pour votre adresse. La désinscription est immédiate et définitive.", "You can permanently stop the scheduled follow-up reports (J+14 and J+28) for your address. The unsubscribe is immediate and permanent."),
+  "report-unsubscribe-confirm": L("Ne plus recevoir ces suivis", "Stop receiving these follow-ups"),
+  "report-followups-title": L("Suivis planifiés", "Scheduled follow-ups"),
+  "report-followups-unsubscribe": L("Ne plus recevoir ces suivis", "Stop receiving these follow-ups"),
 };
 
 document.documentElement.lang = lang;
@@ -80,7 +86,96 @@ async function loadReport() {
   document.getElementById("report-download-pdf").href = `${uri}&format=pdf`;
   document.getElementById("report-download-md").href = `${uri}&format=md`;
   gate.hidden = true; ready.hidden = false;
+  void loadFollowUpPlan();
   return true;
+}
+
+/** U04.07 — the recipient's durable plan: milestones, dates, dispatch state
+ * and the source-freshness disclosure, followed by a self-service
+ * unsubscribe that withdraws the address durably. */
+async function loadFollowUpPlan() {
+  const section = document.getElementById("report-followups");
+  if (!id) return;
+  try {
+    const response = await fetch(`${API}/follow-ups?id=${encodeURIComponent(id)}`, { credentials: "same-origin", cache: "no-store" });
+    if (!response.ok) return;
+    const payload = await response.json();
+    if (!payload.followUps?.length) return;
+    const note = document.getElementById("report-followups-note");
+    note.textContent = L(
+      "Chaque suivi remesure la même page à la date indiquée ; chaque donnée porte la date de sa propre observation.",
+      "Each follow-up re-measures the same page on the date shown; every data point carries its own observation date.");
+    const list = document.getElementById("report-followups-list");
+    list.replaceChildren();
+    const states = { pending: L("planifié", "scheduled"), sent: L("envoyé", "sent"), failed: L("échec après relances", "failed after retries") };
+    for (const item of payload.followUps) {
+      const line = document.createElement("li");
+      const when = new Date(item.dueAt).toLocaleDateString(lang === "fr" ? "fr-FR" : "en-GB", { year: "numeric", month: "long", day: "numeric" });
+      line.textContent = `${item.milestone.replace("J", "J+")} · ${when} · ${states[item.status] ?? item.status}`;
+      list.append(line);
+    }
+    const button = document.getElementById("report-followups-unsubscribe");
+    if (payload.subscribed && payload.unsubscribeToken) {
+      button.hidden = false;
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const done = await fetch(`${API}/follow-ups/unsubscribe`, {
+            method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ token: payload.unsubscribeToken }),
+            signal: AbortSignal.timeout(15_000),
+          });
+          if (done.ok) {
+            button.hidden = true;
+            note.textContent = L("Désinscription enregistrée : aucun suivi ne sera plus envoyé à votre adresse.",
+              "Unsubscribe recorded: no follow-up will ever be sent to your address again.");
+          } else { button.disabled = false; }
+        } catch { button.disabled = false; }
+      }, { once: true });
+    }
+    section.hidden = false;
+  } catch { /* The plan stays hidden when unavailable. */ }
+}
+
+/** U04.07 — deep link from a scheduled mail: one click withdraws the
+ * recipient durably, no session or code needed (the token is self-contained). */
+async function runUnsubscribeLink() {
+  const section = document.getElementById("report-unsubscribe");
+  const confirm = document.getElementById("report-unsubscribe-confirm");
+  const feedback = document.getElementById("report-unsubscribe-feedback");
+  gate.hidden = true;
+  section.hidden = false;
+  if (!unsubscribeParam) {
+    feedback.textContent = L("Lien de désinscription incomplet ou invalide.", "Incomplete or invalid unsubscribe link.");
+    confirm.disabled = true;
+    return;
+  }
+  confirm.addEventListener("click", async () => {
+    confirm.disabled = true;
+    feedback.textContent = L("Enregistrement de votre désinscription…", "Recording your unsubscribe…");
+    try {
+      const response = await fetch(`${API}/follow-ups/unsubscribe`, {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ token: unsubscribeParam }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (response.ok) {
+        confirm.hidden = true;
+        feedback.textContent = L("Désinscription enregistrée : aucun suivi ne sera plus envoyé à votre adresse.",
+          "Unsubscribe recorded: no follow-up will ever be sent to your address again.");
+      } else {
+        confirm.disabled = false;
+        feedback.textContent = response.status === 400
+          ? L("Lien de désinscription invalide ou expiré.", "Invalid or expired unsubscribe link.")
+          : L("Service momentanément indisponible. Réessayez.", "Service temporarily unavailable. Please retry.");
+      }
+    } catch {
+      confirm.disabled = false;
+      feedback.textContent = L("Service momentanément indisponible. Réessayez.", "Service temporarily unavailable. Please retry.");
+    }
+  }, { once: true });
 }
 
 form.addEventListener("submit", async event => {
@@ -127,3 +222,4 @@ if (!id) {
   feedback.textContent = L("Lien incomplet. Lancez une analyse gratuite et demandez un nouveau rapport.", "Incomplete link. Run a free analysis and request a new report.");
   button.disabled = true;
 } else void loadReport().catch(() => { /* Email/code form remains available. */ });
+if (unsubscribeParam || params.has("unsubscribe")) void runUnsubscribeLink();

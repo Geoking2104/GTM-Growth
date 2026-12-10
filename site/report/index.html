@@ -43,6 +43,12 @@
         <p id="report-feedback" class="report-feedback" role="status" aria-live="polite"></p>
         <p id="report-code-hint" class="public-micro">Le code expire après 15 minutes. Il n'est pas inclus dans le lien e-mail.</p>
       </section>
+      <section class="report-unsubscribe public-panel" id="report-unsubscribe" hidden aria-labelledby="report-unsubscribe-title">
+        <h2 id="report-unsubscribe-title">Interrompre les suivis planifiés</h2>
+        <p id="report-unsubscribe-desc">Vous pouvez arrêter définitivement les rapports de suivi planifiés (J+14 et J+28) pour votre adresse. La désinscription est immédiate et définitive.</p>
+        <button class="report-md-button" type="button" id="report-unsubscribe-confirm">Ne plus recevoir ces suivis</button>
+        <p id="report-unsubscribe-feedback" class="report-feedback" role="status" aria-live="polite"></p>
+      </section>
       <section id="report-ready" hidden>
         <div class="report-downloads" data-card-art="report">
           <div><p class="public-eyebrow" id="report-ready-label">RAPPORT DÉBLOQUÉ</p><h2 id="report-ready-title">Votre rapport est prêt</h2><p id="report-ready-desc">Consultez-le ici ou conservez les fichiers.</p></div>
@@ -52,6 +58,12 @@
           </div>
         </div>
         <div class="c-public-read" id="c-public-read"></div>
+        <section class="report-followups public-panel" id="report-followups" hidden aria-labelledby="report-followups-title">
+          <h2 id="report-followups-title">Suivis planifiés</h2>
+          <p id="report-followups-note"></p>
+          <ul id="report-followups-list"></ul>
+          <button class="report-md-button" type="button" id="report-followups-unsubscribe" hidden>Ne plus recevoir ces suivis</button>
+        </section>
       </section>
     </main>
   </div>
