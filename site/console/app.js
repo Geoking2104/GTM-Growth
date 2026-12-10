@@ -788,3 +788,24 @@ async function start() {
       el("p", "", LANG === "fr" ? "Votre compte est créé. Bienvenue !" : "Your account is created. Welcome!"),
       el("p", "", LANG === "fr"
         ? "Votre espace de travail n’est pas encore rattaché à ce compte. Demandez son activation depuis l’e-mail utilisé à l’inscription, puis reconnectez-vous : votre audit et vos domaines seront en attente ici."
+        : "Your workspace is not attached to this account yet. Request its activation from the e-mail used at sign-up, then sign in again: your audit and domains will be waiting here.")
+    );
+    const mail = el("a", "btn btn-small", LANG === "fr" ? "Demander l’activation de mon espace" : "Request my workspace activation");
+    mail.href = `mailto:contact@kayroslab.com?subject=${encodeURIComponent(LANG === "fr" ? "Activation de mon espace GTM Growth" : "GTM Growth workspace activation")}&body=${encodeURIComponent(`${(state.me?.username ?? "")} <${state.me?.email ?? ""}>`)}`;
+    const back = el("a", "", LANG === "fr" ? "Retour au site" : "Back to the website");
+    back.href = "/?lang=" + LANG;
+    welcome.append(mail, back);
+    $("#c-app").prepend(welcome);
+  }
+  const [s, tb, hashFilters] = routeFromHash();
+  if (!state.url || !state.me?.tenant) { picker.hidden = false; sw.setAttribute("aria-expanded", "true"); }
+  startBackground();
+  started = true;
+  show(s || (state.me?.tenant?.usageType === "agency" && state.me?.memberships?.length > 1 ? "portfolio" : "overview"), tb, hashFilters);
+  // The coach is the default welcome. The setup wizard remains available when
+  // explicitly requested, including the public website onboarding handoff.
+  if (state.me?.tenant && !state.requestedDomainUnavailable && state.openRequestedWizard) launchWizard();
+}
+window.addEventListener("hashchange", () => { const [a, b, filters] = routeFromHash(); if (a && (ALL.some((x) => x.id === a) || Object.hasOwn(RETIRED_AREAS, a))) show(a, b, filters); });
+start().catch((error) => { console.error(error); loginScreen(); $("#c-login-error").textContent = error.message; });
+
