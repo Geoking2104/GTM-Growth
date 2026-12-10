@@ -187,7 +187,9 @@ it("surfaces a refused gesture without inventing a state", async () => {
   const { renderOpsActions } = await import("../site/console/actions.js");
   const root = renderOpsActions({ api, me: { role: "tenant-admin" } });
   document.body.append(root!);
-  await vi.waitFor(() => expect(root!.textContent).toContain("proposed"));
+  /* Wait for the operations table itself, not a bare word: the unified
+   registry intro (rendered immediately) also contains "proposed". */
+  await vi.waitFor(() => expect(opsTable(root!).textContent).toContain("proposed"));
   const run = [...root!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Run (one click)")!;
   run.click();
   await vi.waitFor(() => expect(root!.textContent).toContain("L'hôte IndexNow n'est pas un domaine enregistré de ce tenant."));

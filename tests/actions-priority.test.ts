@@ -204,8 +204,8 @@ describe("U03.02 — prioritized registry and recorded overrides", () => {
     await expect(estimates.handler(context({ id: n1, reason: "Aucun champ" }))).rejects.toThrow(/Au moins une estimation/);
     await expect(estimates.handler(context({ id: n1, impact: 5 }))).rejects.toThrow(/Motif requis/);
     await expect(estimates.handler(context({ id: "pas-un-id", impact: 5, reason: "Format" }))).rejects.toThrow(/Identifiant/);
-    // Members read the prioritized registry but never record an override.
+    // Members read the prioritized registry but never record an override; a never-written state has no actionEstimates key yet.
     await expect(estimates.handler(context({ id: n1, impact: 5, reason: "r" }, "member"))).rejects.toThrow();
-    expect(readDecision("acme").actionEstimates).toEqual([]);
+    expect(readDecision("acme").actionEstimates ?? []).toEqual([]);
   });
 });
