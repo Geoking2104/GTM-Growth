@@ -138,9 +138,8 @@ export function clusterKeywordSet(set: KeywordSet, options: { threshold?: number
     });
     const intents: Partial<Record<Intent, number>> = {};
     for (const keyword of keywords) intents[keyword.intent] = (intents[keyword.intent] ?? 0) + 1;
-    const dominantIntent = INTENT_PRIORITY
-      .concat("uncertain" as const)
-      .reduce((best, kind) => ((intents[kind] ?? 0) > (intents[best] ?? 0) ? kind : best), "uncertain" as Intent);
+    const dominantIntent = [...INTENT_PRIORITY, "uncertain"]
+      .reduce((best: Intent, kind: Intent): Intent => ((intents[kind] ?? 0) > (intents[best] ?? 0) ? kind : best), "uncertain");
     return { label: group.items[0].keyword, keywords, intents, dominantIntent };
   });
   clusters.sort((a, b) => b.keywords.length - a.keywords.length || a.label.localeCompare(b.label));
