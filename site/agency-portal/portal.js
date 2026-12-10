@@ -15,12 +15,17 @@ function draw(view){
  q("brand").textContent=r.branding?.name||r.brand?.name||"GTM Growth";
  q("title").textContent=r.title;
  q("date").textContent="v"+r.revision+" · "+r.createdAt+(r.contentDigest?" · digest "+String(r.contentDigest).slice(0,12):"");status.textContent=L("Rapport partagé en lecture seule. La date de chaque observation figure dans le rapport.","Shared read-only report. Observation dates are included in the report.");content.replaceChildren();downloads.replaceChildren();
- const summary=el("section");summary.append(el("h2",L("Synthèse déclarée","Declared summary")),el("p",r.summary||"—"));
+ // U04.04 — paginated contents: the snapshot's own table of contents
+ // navigates the rendered sections; the channel Gantt lives in the HTML and
+ // PDF exports, so its entry stays out of the portal navigation.
+ const contents=r.contents;
+ if(contents&&contents.entries){const nav=el("nav");nav.className="toc";nav.append(el("h2",L("Sommaire","Contents")));const ol=el("ol");for(const entry of contents.entries){if(entry.id==="gantt")continue;const li=el("li");const a=el("a",entry.label);a.href="#"+entry.id;li.append(a);ol.append(li);}nav.append(ol);content.append(nav);}
+ const summary=el("section");summary.id="summary";summary.append(el("h2",L("Synthèse déclarée","Declared summary")),el("p",r.summary||"—"));
  // U04.02 — the executive first page leads, so the reader identifies the
  // main action without the specialist detail. Values come pre-localized
  // from the canonical snapshot; only the section labels use the portal L().
  if(r.executive){
-  const e=r.executive,section=el("section");section.className="exec";
+  const e=r.executive,section=el("section");section.className="exec";section.id="executive";
   section.append(el("h2",e.title));
   section.append(e.mainAction?el("p",L("Action principale","Main action")+" : "+e.mainAction.channel+" · "+e.mainAction.title+" · "+e.mainAction.owner+" · "+e.mainAction.start+" — "+e.mainAction.end):el("p",e.mainActionNote));
   if(e.priorities.length){const ol=el("ol");for(const p of e.priorities)ol.append(el("li",p.channel+" · "+p.title+" · "+p.owner+" · "+p.start+" — "+p.end));section.append(el("h3",L("Trois priorités","Top three priorities")),ol);}else section.append(el("p",e.prioritiesNote));
@@ -46,8 +51,26 @@ function draw(view){
  }
  content.append(summary);
  const names={keywords:L("Requêtes SEO","SEO queries"),ranks:L("Historique des positions","Rank history"),audits:L("Audits techniques","Technical audits"),geo:L("Préparation GEO","GEO readiness"),technical:L("Santé technique SEO","Technical SEO health")};
- for(const s of (r.findings||r.sections||[])){const section=el("section"),wrap=el("div");wrap.className="tablewrap";section.append(el("h2",names[s.module]||s.module),el("p",s.scope+" · "+s.status+" · "+s.rows.length+"/"+s.totalRows),el("p",s.note));const table=el("table"),head=el("thead"),tr=el("tr");for(const col of s.columns){const th=el("th",col);th.scope="col";tr.append(th);}head.append(tr);table.append(head);const body=el("tbody");for(const row of s.rows){const tr=el("tr");for(const cell of row)tr.append(el("td",cell));body.append(tr);}table.append(body);wrap.append(table);section.append(wrap);content.append(section);}
- const plan=el("section");plan.append(el("h2",L("Plan d’action proposé","Proposed action plan")));for(const a of (r.actionPlan||r.actions||[])){const row=el("div");row.className="action";row.append(el("strong",a.channel+" · "+a.title),el("p",a.owner+" · "+a.start+" — "+a.end+" · "+a.criterion));plan.append(row);}content.append(plan);
+ for(const s of (r.findings||r.sections||[])){const section=el("section"),wrap=el("div");section.id="findings."+s.module;wrap.className="tablewrap";section.append(el("h2",names[s.module]||s.module),el("p",s.scope+" · "+s.status+" · "+s.rows.length+"/"+s.totalRows),el("p",s.note));const table=el("table"),head=el("thead"),tr=el("tr");for(const col of s.columns){const th=el("th",col);th.scope="col";tr.append(th);}head.append(tr);table.append(head);const body=el("tbody");for(const row of s.rows){const tr=el("tr");for(const cell of row)tr.append(el("td",cell));body.append(tr);}table.append(body);wrap.append(table);section.append(wrap);content.append(section);}
+ // U04.04 — grouped workstreams, measurement plan, retained evidence and
+ // competitive context come pre-localized from the snapshot contents; a
+ // legacy view without contents keeps the flat declared plan.
+ if(contents&&contents.entries){
+  const find=id=>contents.entries.find(x=>x.id===id);
+  const plan=el("section");plan.id="workstreams";plan.append(el("h2",find("workstreams")?find("workstreams").label:L("Plan d’action proposé","Proposed action plan")));
+  if(contents.workstreams.length){for(const g of contents.workstreams){plan.append(el("h3",g.channel),el("p",L("Propriétaires : ","Owners: ")+g.owners.join(", ")+" · "+g.actions.length+" action(s) · "+g.firstStart+" — "+g.lastEnd));const ul=el("ul");for(const a of g.actions)ul.append(el("li",a.channel+" · "+a.title+" · "+a.owner+" · "+a.start+" — "+a.end+" · "+a.criterion));plan.append(ul);}}
+  else plan.append(el("p",L("Aucun chantier déclaré dans cette révision.","No declared workstream in this revision.")));
+  content.append(plan);
+  const meas=el("section");meas.id="measurement";meas.append(el("h2",find("measurement")?find("measurement").label:L("Plan de mesure","Measurement plan")));
+  if(contents.measurement.entries.length){const ul=el("ul");for(const m of contents.measurement.entries)ul.append(el("li",m.title+" · "+L("Propriétaire : ","Owner: ")+m.owner+" · "+m.start+" — "+m.end+" · "+L("Critère de mesure : ","Measurement criterion: ")+m.criterion));meas.append(ul);}else meas.append(el("p",L("Aucune mesure déclarée dans cette révision.","No declared measurement in this revision.")));
+  meas.append(el("p",contents.measurement.note));content.append(meas);
+  const ev=el("section");ev.id="evidence";ev.append(el("h2",find("evidence")?find("evidence").label:L("Preuves","Evidence")));
+  const eul=el("ul");for(const entry of contents.evidence.entries){const li=el("li");li.textContent=(names[entry.module]||entry.module)+" — "+(entry.status==="audit-referenced"?(fr?"audit statique retenu : ":"retained static audit: ")+entry.audit.method+" · "+entry.audit.start+" · "+entry.audit.id:entry.note);eul.append(li);}
+  ev.append(eul,el("p",contents.evidence.screenshotNote),el("p",contents.evidence.note));content.append(ev);
+  const comp=el("section");comp.id="competitive";comp.append(el("h2",find("competitive")?find("competitive").label:L("Contexte concurrentiel","Competitive context")),el("p",L("Statut : non mesuré","Status: not measured")),el("p",contents.competitive.note),el("p",contents.competitive.unlock));content.append(comp);
+ }else{
+  const plan=el("section");plan.append(el("h2",L("Plan d’action proposé","Proposed action plan")));for(const a of (r.actionPlan||r.actions||[])){const row=el("div");row.className="action";row.append(el("strong",a.channel+" · "+a.title),el("p",a.owner+" · "+a.start+" — "+a.end+" · "+a.criterion));plan.append(row);}content.append(plan);
+ }
  for(const format of ["html","md","pdf"]){const b=el("button",format.toUpperCase());b.type="button";b.onclick=async()=>{b.disabled=true;try{const d=await request(format),blob=format==="pdf"?d:new Blob([d.content],{type:format==="html"?"text/html":"text/markdown"}),url=URL.createObjectURL(blob),a=el("a");a.href=url;a.download="gtm-growth-report-v"+r.revision+"."+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{if(secret)status.textContent=L("Téléchargement indisponible. Réessayez.","Download unavailable. Retry.");}finally{b.disabled=false;}};downloads.append(b);}
  const refresh=el("button",L("Vérifier l’accès","Check access"));refresh.type="button";refresh.onclick=()=>load();downloads.append(refresh);
 }

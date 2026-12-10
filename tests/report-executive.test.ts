@@ -98,7 +98,7 @@ it("leads every surface from one snapshot: exports, portal presentation and rout
  // HTML: the executive first page leads, before the declared summary.
  const html=studioHtml(snapshot);
  expect(html.indexOf("Executive summary")).toBeGreaterThan(-1);
- expect(html.indexOf("Executive summary")).toBeLessThan(html.indexOf("Declared summary"));
+ expect(html.indexOf("Executive summary")).toBeLessThan(html.indexOf("id='summary'"));
  expect(html).toContain("Main action");
  expect(html).toContain("GEO controls (grid v2.0.0)");
  // Markdown: the executive page adds no pipe line, so the U04.01 fixture

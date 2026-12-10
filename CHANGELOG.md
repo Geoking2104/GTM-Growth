@@ -4,6 +4,33 @@
 
 ### Added
 
+- Paginated contents for Report Studio reports (U04.04): the canonical
+  snapshot (CONTENTS_MODEL_VERSION 1, SNAPSHOT_MODEL_VERSION 4) gains a
+  contents structure every export paginates from — an ordered table of
+  contents (anchors in HTML and Markdown, page numbers in the PDF), the
+  declared action plan grouped into workstreams (per channel, with unique
+  owners and the group window), the retained evidence per findings section
+  (the pinned audit reference, or the explicit absence of one; never a
+  fabricated screenshot — an authentic Playwright capture requires a
+  verified domain and owner approval), the competitive context (explicitly
+  not measured in this revision, with what a declared competitor set and
+  comparable observations would unlock), the channel Gantt (one bar per
+  declared action on the plan's own date scale) and the measurement plan
+  (declared criteria with owner and window; before/after outcomes stay
+  reconciled separately, never claimed here). The PDF numbers every page,
+  starts each block on its own page and fills the table of contents with
+  the page each block starts on; rows are guarded so no table is clipped.
+  The HTML gains a table of contents nav, per-section anchors and print
+  pagination rules (break before each major section, rows never split,
+  section overflow visible in print). The Markdown adds the contents list
+  and the new blocks as plain lines — never a pipe line, so the U04.01
+  fixtures still parse every pipe line back into exactly the findings rows.
+  The client portal renders the snapshot's own table of contents (minus
+  the Gantt entry, whose chart lives in the HTML/PDF exports) and the new
+  sections; a legacy share view keeps the flat declared plan. Snapshot
+  render version bumps to 4 (the export layout gained the paginated
+  structure).
+
 - Evidence coverage separated from compliance in Report Studio reports
   (U04.03): the executive first page (U04.02) gains an evidence block
   (EVIDENCE_MODEL_VERSION 1, SNAPSHOT_MODEL_VERSION 3) that keeps the two
