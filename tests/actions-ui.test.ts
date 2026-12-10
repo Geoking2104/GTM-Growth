@@ -161,6 +161,7 @@ it("keeps every gesture read-only for a member: catalog, ledger and unified regi
   await vi.waitFor(() => expect(root!.textContent).toContain("preapproved-actions-v1"));
   expect(root!.textContent).toContain("Only tenant administrators can propose, approve, execute or resolve an operation.");
   expect(root!.textContent).toContain("Only tenant administrators can record a manual estimate.");
+  expect(root!.textContent).toContain("Only tenant administrators can drive a supervised execution lifecycle.");
   expect(root!.querySelector("textarea")).toBeNull();
   /* The member keeps read-only registry controls only: no estimate input, no
    gesture button; the five unified-registry selects (channel, role, state,
@@ -267,4 +268,49 @@ it("renders the backlog, kanban, Gantt and dependencies views from one read", as
   /* Switching views only re-rendered the cached read: no route was called again. */
   expect(api.mock.calls.length).toBe(callsBefore);
   expect(root!.textContent).not.toContain("No mapped action yet");
+});
+
+it("drives the supervised execution lifecycle from the actions panel (admin only)", async () => {
+  const { document } = dom("en");
+  const rich = {
+    id: "act-1111111111111111", origin: "campaign", kind: "campaign-action", title: "Robots fix", target: null,
+    channel: "seo", owner: "SEO Team", status: "todo", createdAt: null, startDate: null, endDate: null, version: 1,
+    sources: [{ origin: "campaign", id: "plan-1", route: "#studio/campaigns" }],
+    priority: { impact: 8, effortHours: 4, confidence: 0.5, deadline: "2026-12-03", overridden: [], unknown: [], blockedBy: [], ready: true, score: 1, rank: 1 },
+  };
+  const cycle = {
+    modelVersion: 1, cycle: 1, status: "reviewed", reason: null,
+    changeDigest: "abcdef1234567890fedcba", target: "robots.txt", precondition: null,
+    reviewer: "owner", reviewedAt: "2026-12-10T09:00:00.000Z",
+    approver: null, approvedAt: null, expiresAt: null, consumedAt: null,
+    executor: null, startedAt: null, completedAt: null, receiptId: null, outcome: null, readback: null, rollback: null,
+  };
+  const api = vi.fn(async (route: string, body?: Record<string, unknown>) => {
+    if (route === "/actions/catalog") return catalog;
+    if (route === "/actions/operations") return { version: catalog.version, operations: [] };
+    if (route === "/actions/unified") return { modelVersion: 1, priorityModelVersion: 1, actions: [rich], lifecycle: { modelVersion: 1, active: { "act-1111111111111111": cycle } } };
+    if (route === "/actions/unified/lifecycle")
+      return { modelVersion: 1, lifecycleModelVersion: 1, record: { ...cycle, status: "approved", approver: "owner", approvedAt: "2026-12-10T10:00:00.000Z" }, note: `Cycle 1 de ${rich.id} : état « approved » enregistré avec son auteur et son horodatage.` };
+    throw new Error(`unexpected route ${route} ${JSON.stringify(body)}`);
+  });
+  const { renderOpsActions } = await import("../site/console/actions.js");
+  const root = renderOpsActions({ api, me: { role: "tenant-admin" } });
+  document.body.append(root!);
+  /* The registry table renders the supervised cycle column: the current
+   state, the cycle number and the reviewed digest — never an invented state. */
+  await vi.waitFor(() => expect(root!.textContent).toContain("Robots fix"));
+  expect(root!.textContent).toContain("Cycle");
+  expect(root!.textContent).toContain("reviewed (#1)");
+  expect(root!.textContent).toContain("Supervised execution lifecycle");
+  /* The admin picks the step and applies it: one lifecycle call, one
+   registry reload — the note reports the recorded state, never a guess. */
+  const stepSelect = [...root!.querySelectorAll<HTMLSelectElement>("select")]
+    .find((select) => [...select.querySelectorAll("option")].some((option) => option.value === "approve"))!;
+  const approveOption = [...stepSelect.querySelectorAll("option")].find((option) => option.value === "approve")!;
+  approveOption.selected = true; // linkedom selects keep a value getter with no setter
+  const apply = [...root!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Apply the cycle step")!;
+  apply.click();
+  await vi.waitFor(() => expect(root!.textContent).toContain("état « approved »"));
+  const lifecycleCall = api.mock.calls.find((call: any[]) => call[0] === "/actions/unified/lifecycle");
+  expect(lifecycleCall![1]).toMatchObject({ step: "approve", id: "act-1111111111111111" });
 });

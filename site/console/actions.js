@@ -213,6 +213,7 @@ export function renderOpsActions({ api, me }) {
   unifiedBox.append(unifiedHeading, unifiedIntro, filterBar, el("p", "c-note", L("Chargement…", "Loading…")));
   let registryCache = [];
   let viewsCache = null;
+  let lifecycleCache = {};
   const fillOptions = (select, values, allLabel) => {
     const current = select.value;
     select.replaceChildren();
@@ -230,6 +231,18 @@ export function renderOpsActions({ api, me }) {
    * only — nothing is fabricated here. */
   const unknownLabel = () => L("Inconnu", "Unknown");
   const noActionNote = () => el("p", "c-note", L("Aucune action mappée pour le moment : le registre se remplit avec les propositions, scénarios, prévisualisations et opérations de cet espace.", "No mapped action yet: the registry fills with this workspace's proposals, scenarios, previews and operations."));
+  /* U03.04 — Supervised cycle cell: the current supervised state of the
+   * action, with its receipt once the single-use approval was consumed. An
+   * action without a cycle shows an explicit "none", never a silent blank. */
+  const cycleCell = (id) => {
+    const cycle = lifecycleCache[id];
+    if (!cycle) return L("aucun", "none");
+    let cell = `${dash(cycle.status)} (#${dash(cycle.cycle)})`;
+    if (cycle.receiptId) cell += ` · ${cycle.receiptId.slice(0, 15)}…`;
+    else if (cycle.changeDigest) cell += ` · ${L("digest", "digest")} ${String(cycle.changeDigest).slice(0, 8)}`;
+    if (cycle.status === "approved" && cycle.expiresAt) cell += ` · ${L("expire", "expires")} ${String(cycle.expiresAt).slice(0, 16)}`;
+    return cell;
+  };
   const progressNote = (views) => {
     const p = views?.progress ?? { total: registryCache.length, finished: 0 };
     return el("p", "c-note", `${L("Progression selon l'état natif (jamais une complétion inventée)", "Progress from the native state (never a fabricated completion)")} : ${dash(p.finished)}/${dash(p.total)} ${L("terminées", "finished")}.`);
@@ -239,7 +252,7 @@ export function renderOpsActions({ api, me }) {
     const unknown = unknownLabel();
     const table = el("table", "c-table");
     const head = el("tr");
-    for (const h of [L("Rang", "Rank"), L("Identifiant", "ID"), L("Origines", "Origins"), L("Action", "Action"), L("Impact", "Impact"), L("Effort (h)", "Effort (h)"), L("Confiance", "Confidence"), L("Échéance", "Deadline"), L("État", "State"), L("Responsable", "Owner")]) head.append(el("th", "", h));
+    for (const h of [L("Rang", "Rank"), L("Identifiant", "ID"), L("Origines", "Origins"), L("Action", "Action"), L("Impact", "Impact"), L("Effort (h)", "Effort (h)"), L("Confiance", "Confidence"), L("Échéance", "Deadline"), L("État", "State"), L("Responsable", "Owner"), L("Cycle", "Cycle")]) head.append(el("th", "", h));
     table.append(head);
     for (const a of actions) {
       const p = a.priority ?? {};
@@ -256,6 +269,7 @@ export function renderOpsActions({ api, me }) {
         el("td", "", p.deadline === null || p.deadline === undefined ? unknown : String(p.deadline)),
         el("td", "", dash(a.status)),
         el("td", "", dash(a.owner)),
+        el("td", "", cycleCell(a.id)),
       );
       table.append(tr);
     }
@@ -405,10 +419,11 @@ export function renderOpsActions({ api, me }) {
       const actions = result.actions ?? [];
       registryCache = actions;
       viewsCache = result.views ?? null;
+      lifecycleCache = result?.lifecycle?.active ?? {};
       fillOptions(filterChannel, [...new Set(actions.map((a) => a.channel).filter(Boolean))].sort(), L("Tous les canaux", "All channels"));
       fillOptions(filterOwner, [...new Set(actions.map((a) => a.owner).filter(Boolean))].sort(), L("Tous les responsables", "All roles"));
       fillOptions(filterStatus, [...new Set(actions.map((a) => a.status).filter(Boolean))].sort(), L("Tous les états", "All states"));
-      if (admin) fillEstimateSelect();
+      if (admin) { fillEstimateSelect(); fillLifecycleSelect(); }
       renderUnifiedView();
     } catch (error) { unifiedBox.replaceChildren(unifiedHeading, el("p", "c-note", error.message)); }
   };
@@ -467,7 +482,96 @@ export function renderOpsActions({ api, me }) {
     estimateBox.append(el("p", "c-note", L("Seuls les administrateurs du client peuvent enregistrer une estimation manuelle.", "Only tenant administrators can record a manual estimate.")));
   }
 
-  content.append(catalogBox, proposeBox, operationsBox, unifiedBox, estimateBox, auditBox);
+  /* U03.04 — Supervised execution lifecycle: the admin walks one explicit
+   * step at a time (review → approve → start → complete → verify, with
+   * reject, cancel and rollback as honest alternatives). The server refuses
+   * any drift, any reuse of a consumed approval and any completion presented
+   * as a verification; this form only sends the observed fields, never a
+   * fabricated state. */
+  const lifecycleBox = el("div");
+  const lifecycleSelect = el("select");
+  lifecycleSelect.setAttribute("aria-label", L("Action supervisée", "Supervised action"));
+  const stepSelect = el("select");
+  for (const [value, label] of [
+    ["review", L("Relire le changement", "Review the change")],
+    ["approve", L("Approuver (usage unique)", "Approve (single use)")],
+    ["start", L("Démarrer l'exécution", "Start the execution")],
+    ["complete", L("Conclure le reçu", "Complete the receipt")],
+    ["verify", L("Vérifier le readback", "Verify the readback")],
+    ["reject", L("Rejeter", "Reject")],
+    ["cancel", L("Annuler", "Cancel")],
+    ["rollback", L("Rollback", "Rollback")],
+  ]) { const o = el("option", "", label); o.value = value; o.selected = value === "review"; stepSelect.append(o); }
+  stepSelect.setAttribute("aria-label", L("Étape du cycle", "Cycle step"));
+  const changeArea = el("textarea"); changeArea.rows = 3; changeArea.style.width = "100%";
+  changeArea.setAttribute("aria-label", L("Changement observé", "Observed change"));
+  changeArea.placeholder = L("texte exact du changement (relire et démarrer)", "exact change text (review and start)");
+  const lifecycleTargetInput = el("input"); lifecycleTargetInput.size = 18; lifecycleTargetInput.placeholder = L("cible (relire)", "target (review)");
+  const preconditionInput = el("input"); preconditionInput.size = 18; preconditionInput.placeholder = L("précondition observée", "observed precondition");
+  const ttlInput = el("input"); ttlInput.type = "number"; ttlInput.min = "1"; ttlInput.max = "168"; ttlInput.placeholder = L("TTL h (approuver)", "TTL h (approve)");
+  const outcomeSelect = el("select");
+  for (const [value, label] of [["succeeded", L("réussie", "succeeded")], ["failed", L("échouée", "failed")], ["uncertain", L("incertaine", "uncertain")]]) { const o = el("option", "", label); o.value = value; o.selected = value === "succeeded"; outcomeSelect.append(o); }
+  outcomeSelect.setAttribute("aria-label", L("Résultat du reçu", "Receipt outcome"));
+  const matchesSelect = el("select");
+  for (const [value, label] of [["true", L("readback conforme", "readback matches")], ["false", L("readback différent", "readback differs")]]) { const o = el("option", "", label); o.value = value; o.selected = value === "true"; matchesSelect.append(o); }
+  matchesSelect.setAttribute("aria-label", L("Readback", "Readback"));
+  const performedSelect = el("select");
+  for (const [value, label] of [["true", L("rollback effectué", "rollback performed")], ["false", L("non supporté par la cible", "not supported by the target")]]) { const o = el("option", "", label); o.value = value; o.selected = value === "true"; performedSelect.append(o); }
+  performedSelect.setAttribute("aria-label", L("Rollback effectué", "Rollback performed"));
+  const lifecycleReasonInput = el("input"); lifecycleReasonInput.size = 24; lifecycleReasonInput.placeholder = L("motif enregistré", "recorded reason");
+  lifecycleReasonInput.setAttribute("aria-label", L("Motif de l'étape", "Reason for the step"));
+  const fillLifecycleSelect = () => {
+    const current = lifecycleSelect.value;
+    lifecycleSelect.replaceChildren();
+    for (const a of registryCache) {
+      const o = el("option", "", `${dash(a.id)} · ${dash(a.title)}`);
+      o.value = a.id;
+      const cycle = lifecycleCache[a.id];
+      if (cycle) o.append(document.createTextNode(` · ${dash(cycle.status)}`));
+      lifecycleSelect.append(o);
+    }
+    const options = [...lifecycleSelect.querySelectorAll("option")];
+    const match = options.find((o) => o.value === current) ?? options[0];
+    if (match) match.selected = true;
+  };
+  const lifecycleButton = button(L("Appliquer l'étape du cycle", "Apply the cycle step"), async () => {
+    const id = lifecycleSelect.value;
+    if (!id) { message.textContent = L("Choisissez une action du registre.", "Pick an action from the registry."); return; }
+    const step = stepSelect.value;
+    const body = { step, id };
+    if ((step === "review" || step === "start") && changeArea.value.trim()) body.change = changeArea.value.trim();
+    if (step === "review") {
+      if (lifecycleTargetInput.value.trim()) body.target = lifecycleTargetInput.value.trim();
+      if (preconditionInput.value.trim()) body.precondition = preconditionInput.value.trim();
+    }
+    if (step === "approve" && ttlInput.value !== "") body.ttlHours = Number(ttlInput.value);
+    if (step === "start" && preconditionInput.value.trim()) body.precondition = preconditionInput.value.trim();
+    if (step === "complete") body.outcome = outcomeSelect.value;
+    if (step === "verify") body.matches = matchesSelect.value === "true";
+    if (step === "rollback") body.performed = performedSelect.value === "true";
+    if (lifecycleReasonInput.value.trim()) body.reason = lifecycleReasonInput.value.trim();
+    try {
+      const result = await api("/actions/unified/lifecycle", body);
+      message.textContent = result?.note ?? L("Étape enregistrée.", "Step recorded.");
+      await loadUnified();
+    } catch (error) { message.textContent = error.message; }
+  });
+  lifecycleBox.append(
+    el("h4", "", L("Cycle d'exécution supervisé", "Supervised execution lifecycle")),
+    el("p", "c-note", L("Chaque étape est explicite et journalisée : le changement relu porte un digest, l'approbation est à usage unique avec expiration, le démarrage refuse toute dérive (changement ou précondition) sans rien exécuter, le reçu enregistre le résultat observé, le readback distingue la complétion de la vérification, et un rollback est déclaré là où la cible le supporte. Un rejet, une annulation ou une incertitude exigent un motif explicite.", "Every step is explicit and journaled: the reviewed change carries a digest, the approval is single-use with an expiry, the start refuses any drift (change or precondition) without executing anything, the receipt records the observed outcome, the readback keeps completion distinct from verification, and a rollback is declared where the target supports one. A rejection, a cancellation or an uncertainty requires an explicit reason.")),
+  );
+  if (admin) {
+    const row = el("p");
+    row.append(lifecycleSelect, document.createTextNode(" "), stepSelect);
+    lifecycleBox.append(row, changeArea);
+    const fields = el("p");
+    fields.append(lifecycleTargetInput, document.createTextNode(" "), preconditionInput, document.createTextNode(" "), ttlInput, document.createTextNode(" "), outcomeSelect, document.createTextNode(" "), matchesSelect, document.createTextNode(" "), performedSelect, document.createTextNode(" "), lifecycleReasonInput, document.createTextNode(" "), lifecycleButton);
+    lifecycleBox.append(fields);
+  } else {
+    lifecycleBox.append(el("p", "c-note", L("Seuls les administrateurs du client peuvent piloter un cycle d'exécution supervisé.", "Only tenant administrators can drive a supervised execution lifecycle.")));
+  }
+
+  content.append(catalogBox, proposeBox, operationsBox, unifiedBox, estimateBox, lifecycleBox, auditBox);
   void load();
   void loadUnified();
   return box;
