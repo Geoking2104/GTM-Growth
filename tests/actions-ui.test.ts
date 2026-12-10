@@ -162,6 +162,7 @@ it("keeps every gesture read-only for a member: catalog, ledger and unified regi
   expect(root!.textContent).toContain("Only tenant administrators can propose, approve, execute or resolve an operation.");
   expect(root!.textContent).toContain("Only tenant administrators can record a manual estimate.");
   expect(root!.textContent).toContain("Only tenant administrators can drive a supervised execution lifecycle.");
+  expect(root!.textContent).toContain("Only tenant administrators can record before/after observations.");
   expect(root!.querySelector("textarea")).toBeNull();
   /* The member keeps read-only registry controls only: no estimate input, no
    gesture button; the five unified-registry selects (channel, role, state,
@@ -313,4 +314,52 @@ it("drives the supervised execution lifecycle from the actions panel (admin only
   await vi.waitFor(() => expect(root!.textContent).toContain("état « approved »"));
   const lifecycleCall = api.mock.calls.find((call: any[]) => call[0] === "/actions/unified/lifecycle");
   expect(lifecycleCall![1]).toMatchObject({ step: "approve", id: "act-1111111111111111" });
+});
+
+it("closes the loop with before/after observations from the actions panel (admin only)", async () => {
+  const { document } = dom("en");
+  const rich = {
+    id: "act-1111111111111111", origin: "campaign", kind: "campaign-action", title: "Robots fix", target: null,
+    channel: "seo", owner: "SEO Team", status: "todo", createdAt: null, startDate: null, endDate: null, version: 1,
+    sources: [{ origin: "campaign", id: "plan-1", route: "#studio/campaigns" }],
+    priority: { impact: 8, effortHours: 4, confidence: 0.5, deadline: "2026-12-03", overridden: [], unknown: [], blockedBy: [], ready: true, score: 1, rank: 1 },
+  };
+  const observation = (value: number, at: string) => ({ at, by: "owner", metric: "indexed pages", scope: "example.com", value, unit: "pages", note: null });
+  const outcome = {
+    modelVersion: 1, id: "act-1111111111111111", cycle: 1, status: "closed", direction: "higher",
+    before: observation(10, "2026-12-10T08:00:00.000Z"), after: observation(14, "2026-12-24T08:00:00.000Z"),
+    result: "improved", uncertainty: null, nextAction: "watch indexing for 14 days", receiptId: "receipt-1234",
+  };
+  const api = vi.fn(async (route: string, body?: Record<string, unknown>) => {
+    if (route === "/actions/catalog") return catalog;
+    if (route === "/actions/operations") return { version: catalog.version, operations: [] };
+    if (route === "/actions/unified") return { modelVersion: 1, priorityModelVersion: 1, actions: [rich], lifecycle: { modelVersion: 1, active: {} }, outcomes: { modelVersion: 1, active: { "act-1111111111111111": outcome } } };
+    if (route === "/actions/unified/outcome")
+      return { modelVersion: 1, outcomeModelVersion: 1, record: { ...outcome, status: "before", after: null, result: null }, note: `Relevé avant enregistré pour le cycle 1 de ${rich.id} : métrique « indexed pages », valeur 10 observée — l'après la comparera à métrique, périmètre et unité comparables.` };
+    throw new Error(`unexpected route ${route} ${JSON.stringify(body)}`);
+  });
+  const { renderOpsActions } = await import("../site/console/actions.js");
+  const root = renderOpsActions({ api, me: { role: "tenant-admin" } });
+  document.body.append(root!);
+  /* The registry table renders the Before/after column: the observed metric
+   loop as recorded — never a recomputed result, never a "success". */
+  await vi.waitFor(() => expect(root!.textContent).toContain("Robots fix"));
+  expect(root!.textContent).toContain("Before/after");
+  expect(root!.textContent).toContain("indexed pages · 10 → 14 · improved (#1)");
+  expect(root!.textContent).toContain("follow-up : watch indexing for 14 days");
+  expect(root!.textContent).toContain("Before/after and follow-up");
+  /* The admin records an after observation: one outcome call with the
+   observed fields, then a registry reload — the note reports what was
+   recorded, never a guess. */
+  const outcomeStep = [...root!.querySelectorAll<HTMLSelectElement>("select")]
+    .find((select) => [...select.querySelectorAll("option")].some((option) => option.value === "after"))!;
+  const afterOption = [...outcomeStep.querySelectorAll("option")].find((option) => option.value === "after")!;
+  afterOption.selected = true; // linkedom selects keep a value getter with no setter
+  root!.querySelector<HTMLInputElement>("input[placeholder='metric']")!.value = "indexed pages";
+  root!.querySelector<HTMLInputElement>("input[aria-label='Observed value']")!.value = "14";
+  const record = [...root!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Record the observation")!;
+  record.click();
+  await vi.waitFor(() => expect(root!.textContent).toContain("Relevé avant enregistré"));
+  const outcomeCall = api.mock.calls.find((call: any[]) => call[0] === "/actions/unified/outcome");
+  expect(outcomeCall![1]).toMatchObject({ step: "after", id: "act-1111111111111111", metric: "indexed pages", value: 14 });
 });

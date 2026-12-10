@@ -53,6 +53,10 @@ export interface DecisionState {
   /** U03.04 — Supervised execution cycles, one record per (action, cycle); the
    * last record of an action is its current cycle. */
   actionLifecycle?: import("../actions/lifecycle.js").ActionLifecycle[];
+  /** U03.05 — Before/after observations closing the supervised loop, one
+   * record per (action, cycle); the last record of an action is its current
+   * outcome. */
+  actionOutcomes?: import("../actions/outcome.js").ActionOutcome[];
 }
 const connections = new Map<string, Database.Database>();
 function db() {

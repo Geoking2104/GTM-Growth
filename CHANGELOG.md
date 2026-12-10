@@ -4,6 +4,24 @@
 
 ### Added
 
+- Before/after observations closing the supervised loop (U03.05): a metric
+  snapshot ("before") attaches to the supervised cycle while the execution
+  has not started — an observed value with its metric, scope, unit and
+  improvement direction — and one "after" observation closes the loop once
+  the receipt is completed. The comparison is computed only when the
+  metric, the scope and the unit are comparable, and its vocabulary is
+  honest: improved, regressed, unchanged or inconclusive — never
+  "success", because the receipt already says whether the execution
+  completed, and verification stays distinct from the observed effect. A
+  non-comparable observation keeps an explicit uncertainty (required, so
+  it can never be dropped silently) and a follow-up next action can be
+  recorded with its actor and time. Every step is journaled in the
+  decision audit log (/actions/unified/outcome, OUTCOME_MODEL_VERSION 1,
+  tenant-admin only, one step per request); the registry response carries
+  the current outcome of every mapped action, and the actions panel shows
+  a Before/after column plus the admin observation form (FR/EN); members
+  read the outcomes and never record one.
+
 - Supervised execution lifecycle for unified actions (U03.04): every mapped
   action can be walked through the spec §4.3 state model one honest step at
   a time — review records the exact change payload as a digest with the

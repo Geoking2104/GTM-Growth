@@ -214,6 +214,7 @@ export function renderOpsActions({ api, me }) {
   let registryCache = [];
   let viewsCache = null;
   let lifecycleCache = {};
+  let outcomeCache = {};
   const fillOptions = (select, values, allLabel) => {
     const current = select.value;
     select.replaceChildren();
@@ -243,6 +244,26 @@ export function renderOpsActions({ api, me }) {
     if (cycle.status === "approved" && cycle.expiresAt) cell += ` · ${L("expire", "expires")} ${String(cycle.expiresAt).slice(0, 16)}`;
     return cell;
   };
+  /* U03.05 — Before/after cell: the observed metric loop of the action, as
+   * recorded — never recomputed here. The result vocabulary is honest
+   * (improved, regressed, unchanged, inconclusive): "success" never appears,
+   * because the receipt already says whether the execution completed. */
+  const RESULT_LABELS = {
+    fr: { improved: "amélioré", regressed: "dégradé", unchanged: "inchangé", inconclusive: "non concluant" },
+    en: { improved: "improved", regressed: "regressed", unchanged: "unchanged", inconclusive: "inconclusive" },
+  };
+  const resultLabel = (result) => RESULT_LABELS[LANG === "fr" ? "fr" : "en"][result] ?? dash(result);
+  const outcomeCell = (id) => {
+    const outcome = outcomeCache[id];
+    if (!outcome) return L("aucun", "none");
+    const before = outcome.before ?? {};
+    const metric = dash(before.metric);
+    if (!outcome.after) return `${metric} · ${L("avant", "before")} ${dash(before.value)} · ${L("après attendu", "after pending")} (#${dash(outcome.cycle)})`;
+    let cell = `${metric} · ${dash(before.value)} → ${dash(outcome.after.value)} · ${resultLabel(outcome.result)} (#${dash(outcome.cycle)})`;
+    if (outcome.uncertainty) cell += ` · ${L("incertain", "uncertain")}`;
+    if (outcome.nextAction) cell += ` · ${L("suivi", "follow-up")} : ${dash(outcome.nextAction)}`;
+    return cell;
+  };
   const progressNote = (views) => {
     const p = views?.progress ?? { total: registryCache.length, finished: 0 };
     return el("p", "c-note", `${L("Progression selon l'état natif (jamais une complétion inventée)", "Progress from the native state (never a fabricated completion)")} : ${dash(p.finished)}/${dash(p.total)} ${L("terminées", "finished")}.`);
@@ -252,7 +273,7 @@ export function renderOpsActions({ api, me }) {
     const unknown = unknownLabel();
     const table = el("table", "c-table");
     const head = el("tr");
-    for (const h of [L("Rang", "Rank"), L("Identifiant", "ID"), L("Origines", "Origins"), L("Action", "Action"), L("Impact", "Impact"), L("Effort (h)", "Effort (h)"), L("Confiance", "Confidence"), L("Échéance", "Deadline"), L("État", "State"), L("Responsable", "Owner"), L("Cycle", "Cycle")]) head.append(el("th", "", h));
+    for (const h of [L("Rang", "Rank"), L("Identifiant", "ID"), L("Origines", "Origins"), L("Action", "Action"), L("Impact", "Impact"), L("Effort (h)", "Effort (h)"), L("Confiance", "Confidence"), L("Échéance", "Deadline"), L("État", "State"), L("Responsable", "Owner"), L("Cycle", "Cycle"), L("Avant/après", "Before/after")]) head.append(el("th", "", h));
     table.append(head);
     for (const a of actions) {
       const p = a.priority ?? {};
@@ -270,6 +291,7 @@ export function renderOpsActions({ api, me }) {
         el("td", "", dash(a.status)),
         el("td", "", dash(a.owner)),
         el("td", "", cycleCell(a.id)),
+        el("td", "", outcomeCell(a.id)),
       );
       table.append(tr);
     }
@@ -420,10 +442,11 @@ export function renderOpsActions({ api, me }) {
       registryCache = actions;
       viewsCache = result.views ?? null;
       lifecycleCache = result?.lifecycle?.active ?? {};
+      outcomeCache = result?.outcomes?.active ?? {};
       fillOptions(filterChannel, [...new Set(actions.map((a) => a.channel).filter(Boolean))].sort(), L("Tous les canaux", "All channels"));
       fillOptions(filterOwner, [...new Set(actions.map((a) => a.owner).filter(Boolean))].sort(), L("Tous les responsables", "All roles"));
       fillOptions(filterStatus, [...new Set(actions.map((a) => a.status).filter(Boolean))].sort(), L("Tous les états", "All states"));
-      if (admin) { fillEstimateSelect(); fillLifecycleSelect(); }
+      if (admin) { fillEstimateSelect(); fillLifecycleSelect(); fillOutcomeSelect(); }
       renderUnifiedView();
     } catch (error) { unifiedBox.replaceChildren(unifiedHeading, el("p", "c-note", error.message)); }
   };
@@ -571,7 +594,93 @@ export function renderOpsActions({ api, me }) {
     lifecycleBox.append(el("p", "c-note", L("Seuls les administrateurs du client peuvent piloter un cycle d'exécution supervisé.", "Only tenant administrators can drive a supervised execution lifecycle.")));
   }
 
-  content.append(catalogBox, proposeBox, operationsBox, unifiedBox, estimateBox, lifecycleBox, auditBox);
+  /* U03.05 — Before/after observations closing the supervised loop: the
+   * admin records one honest step at a time (a before snapshot while the
+   * execution has not started, one after observation once the receipt is
+   * completed, a follow-up next action). The server compares only
+   * comparable metric/scope/unit observations, keeps an explicit
+   * uncertainty when it cannot conclude, and never reports "success": the
+   * receipt already says whether the execution completed. */
+  const outcomeBox = el("div");
+  const observedActionSelect = el("select");
+  observedActionSelect.setAttribute("aria-label", L("Action observée", "Observed action"));
+  const outcomeStepSelect = el("select");
+  for (const [value, label] of [
+    ["before", L("Relever l'avant (avant exécution)", "Record the before (pre-execution)")],
+    ["after", L("Relever l'après (exécution conclue)", "Record the after (execution completed)")],
+    ["followup", L("Fixer la prochaine action", "Set the follow-up")],
+  ]) { const o = el("option", "", label); o.value = value; o.selected = value === "before"; outcomeStepSelect.append(o); }
+  outcomeStepSelect.setAttribute("aria-label", L("Étape d'observation", "Observation step"));
+  const metricInput = el("input"); metricInput.size = 14; metricInput.placeholder = L("métrique", "metric");
+  const scopeInput = el("input"); scopeInput.size = 12; scopeInput.placeholder = L("périmètre", "scope");
+  const directionSelect = el("select");
+  for (const [value, label] of [["higher", L("plus haut = mieux", "higher is better")], ["lower", L("plus bas = mieux", "lower is better")]]) { const o = el("option", "", label); o.value = value; o.selected = value === "higher"; directionSelect.append(o); }
+  directionSelect.setAttribute("aria-label", L("Sens d'amélioration de la métrique", "Metric improvement direction"));
+  const valueInput = el("input"); valueInput.type = "number"; valueInput.step = "any"; valueInput.placeholder = L("valeur observée", "observed value");
+  valueInput.setAttribute("aria-label", L("Valeur observée", "Observed value"));
+  const unitInput = el("input"); unitInput.size = 6; unitInput.placeholder = L("unité", "unit");
+  const observationNoteInput = el("input"); observationNoteInput.size = 18; observationNoteInput.placeholder = L("note d'observation", "observation note");
+  const uncertaintyInput = el("input"); uncertaintyInput.size = 18; uncertaintyInput.placeholder = L("incertitude (si non concluant)", "uncertainty (if inconclusive)");
+  const nextActionInput = el("input"); nextActionInput.size = 24; nextActionInput.placeholder = L("prochaine action", "next action");
+  const fillOutcomeSelect = () => {
+    const current = observedActionSelect.value;
+    observedActionSelect.replaceChildren();
+    for (const a of registryCache) {
+      const o = el("option", "", `${dash(a.id)} · ${dash(a.title)}`);
+      o.value = a.id;
+      const outcome = outcomeCache[a.id];
+      if (outcome) o.append(document.createTextNode(` · ${outcome.after ? resultLabel(outcome.result) : L("avant relevé", "before recorded")}`));
+      observedActionSelect.append(o);
+    }
+    const options = [...observedActionSelect.querySelectorAll("option")];
+    const match = options.find((o) => o.value === current) ?? options[0];
+    if (match) match.selected = true;
+  };
+  const outcomeButton = button(L("Enregistrer l'observation", "Record the observation"), async () => {
+    const id = observedActionSelect.value;
+    if (!id) { message.textContent = L("Choisissez une action du registre.", "Pick an action from the registry."); return; }
+    const step = outcomeStepSelect.value;
+    const body = { step, id };
+    if (step === "before" || step === "after") {
+      if (!metricInput.value.trim()) { message.textContent = L("Une métrique nommée est requise : la comparaison avant/après porte sur elle.", "A named metric is required: the before/after comparison is about it."); return; }
+      body.metric = metricInput.value.trim();
+      if (valueInput.value === "") { message.textContent = L("Une valeur observée est requise : un nombre fini, mesuré — jamais une valeur inventée.", "An observed value is required: a finite, measured number — never an invented value."); return; }
+      body.value = Number(valueInput.value);
+      if (scopeInput.value.trim()) body.scope = scopeInput.value.trim();
+      if (unitInput.value.trim()) body.unit = unitInput.value.trim();
+      if (observationNoteInput.value.trim()) body.note = observationNoteInput.value.trim();
+    }
+    if (step === "before") body.direction = directionSelect.value;
+    if (step === "after") {
+      if (uncertaintyInput.value.trim()) body.uncertainty = uncertaintyInput.value.trim();
+      if (nextActionInput.value.trim()) body.nextAction = nextActionInput.value.trim();
+    }
+    if (step === "followup") {
+      if (!nextActionInput.value.trim()) { message.textContent = L("Une prochaine action explicite est requise pour le suivi.", "An explicit next action is required for the follow-up."); return; }
+      body.nextAction = nextActionInput.value.trim();
+    }
+    try {
+      const result = await api("/actions/unified/outcome", body);
+      message.textContent = result?.note ?? L("Observation enregistrée.", "Observation recorded.");
+      await loadUnified();
+    } catch (error) { message.textContent = error.message; }
+  });
+  outcomeBox.append(
+    el("h4", "", L("Avant/après et suivi", "Before/after and follow-up")),
+    el("p", "c-note", L("La boucle se ferme sur des observations comparables : un relevé avant (métrique, périmètre, unité, valeur mesurée et sens d'amélioration) s'attache au cycle avant l'exécution, un relevé après le referme une fois le reçu conclu. La comparaison ne porte que sur des observations comparables : le résultat est amélioré, dégradé, inchangé ou non concluant — jamais un « succès », le reçu dit déjà si l'exécution est terminée. Une comparaison impossible conserve son incertitude explicite, et la prochaine action est enregistrée avec son auteur et son horodatage.", "The loop closes on comparable observations: a before snapshot (metric, scope, unit, measured value and improvement direction) attaches to the cycle before the execution, an after observation closes it once the receipt is completed. The comparison only covers comparable observations: the result is improved, regressed, unchanged or inconclusive — never a \"success\", the receipt already says whether the execution completed. An impossible comparison keeps its explicit uncertainty, and the next action is recorded with its actor and time.")),
+  );
+  if (admin) {
+    const row = el("p");
+    row.append(observedActionSelect, document.createTextNode(" "), outcomeStepSelect);
+    outcomeBox.append(row);
+    const fields = el("p");
+    fields.append(metricInput, document.createTextNode(" "), scopeInput, document.createTextNode(" "), directionSelect, document.createTextNode(" "), valueInput, document.createTextNode(" "), unitInput, document.createTextNode(" "), observationNoteInput, document.createTextNode(" "), uncertaintyInput, document.createTextNode(" "), nextActionInput, document.createTextNode(" "), outcomeButton);
+    outcomeBox.append(fields);
+  } else {
+    outcomeBox.append(el("p", "c-note", L("Seuls les administrateurs du client peuvent enregistrer les observations avant/après.", "Only tenant administrators can record before/after observations.")));
+  }
+
+  content.append(catalogBox, proposeBox, operationsBox, unifiedBox, estimateBox, lifecycleBox, outcomeBox, auditBox);
   void load();
   void loadUnified();
   return box;
