@@ -9,6 +9,7 @@ import {technicalRules} from "../technical-seo/rules.js";
 import {parseBrand,type WhiteLabelBrand} from "../report-access/brand.js";
 import type {ConsoleRoute,HandlerContext} from "../console/util.js";
 import {renderStudio} from "./studio-export.js";
+import {reportSnapshot} from "./snapshot.js";
 import type {Tenant} from "../tenants/store.js";
 import {DomainVerificationRegistry} from "../geo/rendering/domain-registry.js";
 import {authorizeVerifiedAuditTarget} from "../geo/rendering/verified-domain.js";
@@ -18,6 +19,8 @@ const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{const d=new Date(v)
 const action=z.object({title:z.string().trim().min(1).max(200),channel:z.enum(["SEO","GEO","AI","CRM","Social","Email","SMS","Analytics"]),owner:z.string().trim().min(1).max(100),start:day,end:day,criterion:z.string().trim().min(1).max(300)}).strict().refine(a=>a.end>=a.start,{message:"End must be on or after start"});
 const templateInput=z.object({name:z.string().trim().min(1).max(100),language:z.enum(["fr","en"]),modules:z.array(modules).min(1).max(5).refine(m=>new Set(m).size===m.length),brand:z.unknown().optional()}).strict();
 type TemplateFields=z.infer<typeof templateInput>;
+/** One planned action of the report's action plan (U04.01 keeps it verbatim in the snapshot). */
+export type StudioAction=z.infer<typeof action>;
 export type StudioTemplate=Omit<TemplateFields,"brand">&{id:string;revision:number;brand:WhiteLabelBrand|null};
 export type StudioSection={module:z.infer<typeof modules>;scope:string;status:"available"|"unavailable";columns:string[];rows:string[][];totalRows:number;note:string;auditRef?:{id:string;start:string;method:string}};
 export type StudioRevision={revision:number;createdAt:string;template:StudioTemplate;title:string;summary:string;actions:z.infer<typeof action>[];sections:StudioSection[];scopeFingerprint:string};
@@ -129,6 +132,8 @@ export const studioRoutes:ConsoleRoute[]=[
  {path:"/decision/report-studio/template",needsUrl:false,adminOnly:true,handler:async ctx=>saveStudioTemplate(ctx)},
  {path:"/decision/report-studio/generate",needsUrl:false,adminOnly:true,handler:async ctx=>generateStudioReport(ctx)},
  {path:"/decision/report-studio/read",needsUrl:false,handler:async ctx=>studioRead(ctx)},
+ /** U04.01 — Canonical immutable snapshot: the single source HTML, PDF, Markdown, MCP and the client portal derive from, digest included. */
+ {path:"/decision/report-studio/snapshot",needsUrl:false,handler:async ctx=>{const i=reportRef.parse(ctx.body);return reportSnapshot(i.id,studioRead({...ctx,body:{id:i.id,revision:i.revision}}));}},
  {path:"/decision/report-studio/delete",needsUrl:false,adminOnly:true,handler:async ctx=>deleteStudioReport(ctx)},
- {path:"/decision/report-studio/export",needsUrl:false,handler:async ctx=>{const i=reportRef.extend({format:z.enum(["html","md","pdf"])}).parse(ctx.body);return renderStudio(studioRead({...ctx,body:{id:i.id,revision:i.revision}}),i.format);}}
+ {path:"/decision/report-studio/export",needsUrl:false,handler:async ctx=>{const i=reportRef.extend({format:z.enum(["html","md","pdf"])}).parse(ctx.body);return renderStudio(reportSnapshot(i.id,studioRead({...ctx,body:{id:i.id,revision:i.revision}})),i.format);}}
 ];

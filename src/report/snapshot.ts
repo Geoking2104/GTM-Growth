@@ -1,0 +1,107 @@
+/** U04.01 — Canonical immutable report snapshot. One stored Report Studio
+ * revision is the single source every surface renders from: the console
+ * exports (HTML, PDF, Markdown), the MCP read tool and the client portal
+ * all consume this exact snapshot, so findings, figures, locale, revision
+ * and references cannot disagree across exports. The snapshot is a pure
+ * projection of the stored revision: it adds no value, invents no finding
+ * and redacts nothing (the redaction policy is declared verbatim); the
+ * content digest identifies the exact revision any export was rendered
+ * from, and every export carries it. */
+import { createHash } from "node:crypto";
+import type { StudioAction, StudioRevision, StudioSection } from "./studio.js";
+import type { WhiteLabelBrand } from "../report-access/brand.js";
+
+export const SNAPSHOT_MODEL_VERSION = 1;
+/** Rendering contract version: bump when an export layout changes the way
+ * snapshot values are presented, so consumers can compare generations. */
+export const SNAPSHOT_RENDER_VERSION = 1;
+
+/** One normalized figure: a counted value derived from the revision, never a
+ * computed estimate. Fixtures compare these across exports. */
+export interface SnapshotFigure { key: string; value: number }
+
+/** One retained evidence reference a section points at (spec §4.2 references). */
+export interface SnapshotReference { module: StudioSection["module"]; id: string; start: string; method: string }
+
+/** Spec §4.2 ReportSnapshot: immutable revision, tenant scope, locale,
+ * template version, findings (sections with their observation rows),
+ * figures, action plan, branding, redaction policy and rendering version. */
+export interface ReportSnapshot {
+  modelVersion: number;
+  renderVersion: number;
+  /** Report ID and immutable revision number the snapshot pins. */
+  id: string;
+  revision: number;
+  createdAt: string;
+  title: string;
+  summary: string;
+  locale: "fr" | "en";
+  /** Scope fingerprint of the tenant the revision was generated for. */
+  tenantScope: string;
+  templateVersion: { id: string; revision: number; name: string };
+  branding: WhiteLabelBrand | null;
+  findings: StudioSection[];
+  figures: SnapshotFigure[];
+  actionPlan: StudioAction[];
+  references: SnapshotReference[];
+  /** Declared redaction policy: every field is exported verbatim. */
+  redaction: { policy: "verbatim" };
+  /** sha256 of the canonical projection: identical across every surface of
+   * the same revision, different for any other content. */
+  contentDigest: string;
+}
+
+/** Deterministic digest of the canonical projection: a fixed field order,
+ * JSON-serialized; the same revision always digests identically. */
+export function snapshotDigest(snapshot: Omit<ReportSnapshot, "contentDigest">): string {
+  return createHash("sha256").update(JSON.stringify([
+    snapshot.modelVersion, snapshot.renderVersion, snapshot.id, snapshot.revision, snapshot.createdAt,
+    snapshot.locale, snapshot.tenantScope, snapshot.templateVersion, snapshot.branding,
+    snapshot.findings, snapshot.figures, snapshot.actionPlan, snapshot.references, snapshot.redaction,
+  ]), "utf8").digest("hex");
+}
+
+/** Project one stored immutable revision into the canonical snapshot. Pure:
+ * same revision in, same snapshot out, nothing recomputed or invented. */
+export function reportSnapshot(id: string, revision: StudioRevision): ReportSnapshot {
+  const figures: SnapshotFigure[] = revision.sections.flatMap(section => [
+    { key: `findings.${section.module}.rows`, value: section.rows.length },
+    { key: `findings.${section.module}.totalRows`, value: section.totalRows },
+  ]);
+  figures.push({ key: "actionPlan", value: revision.actions.length });
+  const snapshot: Omit<ReportSnapshot, "contentDigest"> = {
+    modelVersion: SNAPSHOT_MODEL_VERSION,
+    renderVersion: SNAPSHOT_RENDER_VERSION,
+    id,
+    revision: revision.revision,
+    createdAt: revision.createdAt,
+    title: revision.title,
+    summary: revision.summary,
+    locale: revision.template.language,
+    tenantScope: revision.scopeFingerprint,
+    templateVersion: { id: revision.template.id, revision: revision.template.revision, name: revision.template.name },
+    branding: revision.template.brand,
+    findings: revision.sections,
+    figures,
+    actionPlan: revision.actions,
+    references: revision.sections.flatMap(section => section.auditRef ? [{ module: section.module, id: section.auditRef.id, start: section.auditRef.start, method: section.auditRef.method }] : []),
+    redaction: { policy: "verbatim" },
+  };
+  return { ...snapshot, contentDigest: snapshotDigest(snapshot) };
+}
+
+/** Client-portal projection of the snapshot: the same canonical values every
+ * export renders — same findings, figures, action plan, locale, revision,
+ * references and digest — without the workspace-internal fields (report ID,
+ * scope fingerprint, internal template ID). */
+export type SnapshotPresentation = Omit<ReportSnapshot, "id" | "tenantScope" | "templateVersion">;
+export function snapshotPresentation(snapshot: ReportSnapshot): SnapshotPresentation {
+  return {
+    modelVersion: snapshot.modelVersion, renderVersion: snapshot.renderVersion,
+    revision: snapshot.revision, createdAt: snapshot.createdAt,
+    title: snapshot.title, summary: snapshot.summary, locale: snapshot.locale,
+    branding: snapshot.branding, findings: snapshot.findings, figures: snapshot.figures,
+    actionPlan: snapshot.actionPlan, references: snapshot.references,
+    redaction: snapshot.redaction, contentDigest: snapshot.contentDigest,
+  };
+}

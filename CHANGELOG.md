@@ -4,6 +4,28 @@
 
 ### Added
 
+- Canonical immutable report snapshot (U04.01): one stored Report Studio
+  revision is now the single source every surface derives from. The new
+  snapshot contract (src/report/snapshot.ts, SNAPSHOT_MODEL_VERSION 1)
+  projects the spec §4.2 fields — immutable revision, tenant scope
+  fingerprint, locale, template version, findings (the observation
+  sections), normalized figures, action plan, branding, a declared
+  verbatim redaction policy, a rendering version and a sha256 content
+  digest — and every export carries the identity line (revision,
+  creation time, digest) so any two renderings of one revision can be
+  compared. The HTML, PDF and Markdown renderers consume the snapshot
+  directly; the client portal (agency share view) returns the snapshot
+  presentation — same findings, figures, locale, revision, references
+  and digest, without workspace-internal fields; a new MCP read tool
+  (report_studio.snapshot, member OAuth only) returns the same snapshot
+  and refuses anonymous callers and other tenants; and the new console
+  route /decision/report-studio/snapshot exposes it to workspace
+  members. Fixtures compare normalized values across surfaces: the
+  Markdown table parses back into exactly the snapshot findings rows,
+  and the digest is identical across the snapshot route, the MCP tool
+  and the portal presentation. A pinned revision never rewrites:
+  regenerating the report leaves the old snapshot and its digest intact.
+
 - Before/after observations closing the supervised loop (U03.05): a metric
   snapshot ("before") attaches to the supervised cycle while the execution
   has not started — an observed value with its metric, scope, unit and
