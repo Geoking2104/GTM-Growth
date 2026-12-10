@@ -56,3 +56,54 @@ export function brandSlug(name: string): string {
   return name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "marque";
 }
+
+/**
+ * U04.05 — The shared GTM Growth house identity. Every Report Studio
+ * surface (HTML, PDF, Markdown, client portal) resolves to these defaults
+ * whenever a revision carries no agency brand, so the product's own
+ * reports never render a half-branded identity, and the tagline keeps
+ * EN/FR parity with the product's own copy.
+ */
+export const DEFAULT_BRAND_NAME = "GTM Growth";
+export const DEFAULT_BRAND_ACCENT = "#6935dc";
+export interface ResolvedBrand { name: string; tagline: string; accentColor: string }
+
+/** The house identity per locale; pure copy, nothing invented per customer. */
+export function defaultBrand(locale: "fr" | "en"): ResolvedBrand {
+  return {
+    name: DEFAULT_BRAND_NAME,
+    tagline: locale === "fr" ? "Le système d'exploitation de la croissance open-source." : "The open-source Growth Operating System.",
+    accentColor: DEFAULT_BRAND_ACCENT,
+  };
+}
+
+/**
+ * The identity one export renders with: the declared agency brand, each
+ * field falling back to the house identity — never an invented mix, and
+ * never an empty name or tagline on the product's own reports.
+ */
+export function resolveBrand(brand: WhiteLabelBrand | null | undefined, locale: "fr" | "en"): ResolvedBrand {
+  const house = defaultBrand(locale);
+  return {
+    name: brand?.name ?? house.name,
+    tagline: brand?.tagline ?? house.tagline,
+    accentColor: brand?.accentColor ?? house.accentColor,
+  };
+}
+
+/**
+ * Accessible ink for links and text on the light report surfaces: an
+ * accent lighter than a conservative WCAG AA threshold (4.5:1 on white)
+ * falls back to the report ink, so a customer accent can never make the
+ * report unreadable. A dark enough accent is kept as declared.
+ */
+export function accentInk(accentColor: string): string {
+  const hex = accentColor.replace("#", "");
+  const channel = (value: number): number => {
+    const s = value / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const [r, g, b] = [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
+  const luminance = 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+  return luminance <= 0.155 ? accentColor : "#262144";
+}

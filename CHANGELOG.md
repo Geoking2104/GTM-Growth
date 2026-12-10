@@ -4,6 +4,29 @@
 
 ### Added
 
+- Consistent GTM Growth branding on every Report Studio surface (U04.05):
+  one shared house identity (`defaultBrand`, `resolveBrand` in
+  src/report-access/brand.ts — name "GTM Growth", accent #6935dc, and a
+  tagline with EN/FR parity) that every export resolves when a revision
+  carries no agency brand, each field of the optional agency brand falling
+  back per field (never a half-branded export, never an invented mix).
+  The HTML, PDF and Markdown exports and the client portal carry the same
+  resolved identity and the growth mark — an inline SVG illustration in
+  the HTML header, the same mark drawn as vectors on the PDF cover band
+  (brand text width-constrained so it never slides under the mark); the
+  portal renders the mark and tagline from the shared defaults. Safe
+  images only: no external, embedded or data-URI image ever enters an
+  export. Accessible HTML: the contents navigation is labelled, column
+  headers are scoped, findings tables are captioned (visually hidden
+  captions), the Gantt track is aria-hidden and the table-of-contents
+  links use an AA-checked accent ink (`accentInk`: an accent lighter than
+  a conservative WCAG AA threshold falls back to the report ink). Agency
+  brands stay controlled: validated at the template boundary, escaped in
+  every export, and the house identity never leaks into a branded report.
+  Snapshot render version bumps to 5 (the export presentation gained the
+  resolved branding, the growth mark and the accessible markup; the model
+  is unchanged).
+
 - Paginated contents for Report Studio reports (U04.04): the canonical
   snapshot (CONTENTS_MODEL_VERSION 1, SNAPSHOT_MODEL_VERSION 4) gains a
   contents structure every export paginates from — an ordered table of
