@@ -221,9 +221,125 @@ export function renderKeywordSets({ api, me }) {
     out.append(list);
   };
 
+  /** Read-only G01.03 analysis panel: topic graph, query-to-page mappings,
+   * content gaps and cannibalisation candidates. Every edge and mapping shows
+   * its basis (observed, labeled inference or reviewer correction); admins can
+   * pin or dismiss a page for a keyword and the analysis re-runs as-is. */
+  const graphPanels = (set) => {
+    const wrap = el("div");
+    const block = el("details");
+    const summary = el("summary", "", L("Graphe de sujets et correspondances (hypothèses)", "Topic graph and mappings (hypotheses)")); summary.append(el("span", "c-note", " /keyword-sets/graph"));
+    const propertyInput = el("input"); propertyInput.size = 30; propertyInput.placeholder = L("Propriété Search Console (optionnelle)", "Search Console property (optional)");
+    const daysSelect = el("select");
+    for (const [value, label] of [[28, "28"], [90, "90"], [7, "7"]]) { const option = el("option", "", label); option.value = value; daysSelect.append(option); }
+    const out = el("div");
+    const analyze = () => run(
+      () => {
+        const body = { id: set.id, days: Number(daysSelect.value) || 28 };
+        const property = propertyInput.value.trim();
+        if (property) body.property = property;
+        return api("/keyword-sets/graph", body);
+      },
+      (data) => drawGraph(out, set, data, analyze),
+    );
+    block.append(summary, field(L("Propriété (optionnelle, observations requête → page)", "Property (optional, query → page observations)"), propertyInput), field(L("Jours", "Days"), daysSelect));
+    block.append(button(L("Construire le graphe", "Build the graph"), analyze), out);
+    wrap.append(block);
+    return wrap;
+  };
+
+  const basisText = (basis) => ({
+    observed: L("observée", "observed"),
+    "inferred-cluster": L("inférée (cluster)", "inferred (cluster)"),
+    pinned: L("épinglée (réviseur)", "pinned (reviewer)"),
+  }[basis] ?? basis);
+
+  const edgeBasisText = (basis) => basis === "observed-query" ? L("requête observée", "observed query") : L("co-occurrence du corpus", "corpus co-occurrence");
+
+  const drawGraph = (out, set, data, rerun) => {
+    out.replaceChildren();
+    const period = data.observed?.period;
+    const observedLine = data.observed?.provided
+      ? L(`Observations propriétaires appariées : ${data.observed.rows} ligne(s)${period ? ` (${period.start} → ${period.end})` : ""}.`, `First-party observations matched: ${data.observed.rows} row(s)${period ? ` (${period.start} → ${period.end})` : ""}.`)
+      : L("Aucune observation propriétaire fournie : les carences sont non vérifiées.", "No first-party observations provided: gaps are unverified.");
+    out.append(el("p", "c-note", L(
+      `Analyse locale déterministe (${data.method} ; clusters ${data.clusterMethod} ; intentions ${data.intentRulesVersion}, seuil ${data.threshold}). ${observedLine} Arêtes et correspondances indiquent leur base ; ce sont des hypothèses à valider, pas une mesure de la demande.`,
+      `Deterministic local analysis (${data.method}; clusters ${data.clusterMethod}; intents ${data.intentRulesVersion}, threshold ${data.threshold}). ${observedLine} Edges and mappings state their basis; these are hypotheses to review, not a measurement of demand.`,
+    )));
+    if (data.nodes?.length) {
+      const nodesList = el("ul", "c-list");
+      for (const node of data.nodes.slice(0, 20)) nodesList.append(el("li", "", `${node.token} — ${node.keywords} ${L("mot(s)-clé", "keyword(s)")}`));
+      const nodesBlock = el("details");
+      nodesBlock.append(el("summary", "", L(`Sujets (${data.totals?.nodes ?? data.nodes.length})`, `Topics (${data.totals?.nodes ?? data.nodes.length})`)), nodesList);
+      out.append(nodesBlock);
+    }
+    if (data.edges?.length) {
+      const edgesList = el("ul", "c-list");
+      for (const edge of data.edges.slice(0, 20)) edgesList.append(el("li", "", `${edge.a} ↔ ${edge.b} — ${edge.weight} (${edgeBasisText(edge.basis)})`));
+      const edgesBlock = el("details");
+      edgesBlock.append(el("summary", "", L(`Arêtes (${data.totals?.edges ?? data.edges.length})`, `Edges (${data.totals?.edges ?? data.edges.length})`)), edgesList);
+      out.append(edgesBlock);
+    }
+    if (data.clusters?.length) {
+      const clustersBlock = el("details");
+      clustersBlock.append(el("summary", "", L("Correspondances requête → page par cluster", "Query → page mappings per cluster")));
+      const clustersList = el("ul", "c-list");
+      for (const cluster of data.clusters) {
+        const li = el("li");
+        li.append(el("strong", "", `${cluster.label} — ${intentText(cluster.intent)}`));
+        const ul = el("ul");
+        for (const keyword of cluster.keywords) {
+          const kwLi = el("li");
+          if (!keyword.mappings.length) { kwLi.append(el("span", "", `${keyword.keyword} — ${L("aucune correspondance", "no mapping")}`)); ul.append(kwLi); continue; }
+          for (const mapping of keyword.mappings) {
+            const line = el("div");
+            line.append(el("span", "", `${keyword.keyword} → ${mapping.page} (${basisText(mapping.basis)}${mapping.basis === "observed" ? `, ${mapping.impressions} ${L("impressions", "impressions")}` : ""})`));
+            if (admin) {
+              if (mapping.basis !== "pinned") line.append(" ", button(L("Épingler", "Pin"), () => run(
+                () => api("/keyword-sets/map/pin", { id: set.id, keyword: keyword.keyword, page: mapping.page }),
+                () => rerun(),
+              )));
+              line.append(" ", button(L("Écarter", "Dismiss"), () => run(
+                () => api("/keyword-sets/map/dismiss", { id: set.id, keyword: keyword.keyword, page: mapping.page }),
+                () => rerun(),
+              )));
+            }
+            kwLi.append(line);
+          }
+          ul.append(kwLi);
+        }
+        li.append(ul);
+        clustersList.append(li);
+      }
+      clustersBlock.append(clustersList);
+      out.append(clustersBlock);
+    }
+    if (data.gaps?.length) {
+      const gapsBlock = el("details");
+      gapsBlock.append(el("summary", "", L(`Carences candidates (${data.gaps.length})`, `Gap candidates (${data.gaps.length})`)));
+      const gapsList = el("ul", "c-list");
+      for (const gap of data.gaps) {
+        gapsList.append(el("li", "", `${gap.label} — ${gap.keywords.length} ${L("mot(s)-clé", "keyword(s)")} · ${intentText(gap.intent)} — ${gap.evidence === "none-provided" ? L("non vérifiée : aucune observation fournie", "unverified: no observation provided") : L("aucune page observée ni épinglée", "no observed or pinned page")}`));
+      }
+      gapsBlock.append(gapsList);
+      out.append(gapsBlock);
+    }
+    if (data.cannibalisation?.length) {
+      const cannibalBlock = el("details");
+      cannibalBlock.append(el("summary", "", L(`Cannibalisation candidates (${data.cannibalisation.length})`, `Cannibalisation candidates (${data.cannibalisation.length})`)));
+      const cannibalList = el("ul", "c-list");
+      for (const candidate of data.cannibalisation) {
+        const pages = candidate.pages.map((page) => `${page.page} (${page.impressions} ${L("impressions", "impressions")})`).join(" · ");
+        cannibalList.append(el("li", "", `${candidate.label} — ${candidate.pages.length} ${L("pages observées", "observed pages")} : ${pages}`));
+      }
+      cannibalBlock.append(cannibalList);
+      out.append(cannibalBlock);
+    }
+  };
+
   const openSet = (id) => run(
     () => api("/keyword-sets/items", { id }),
-    (data) => detailBox.replaceChildren(drawItems(data.set), addPanels(data.set), clusterPanels(data.set)),
+    (data) => detailBox.replaceChildren(drawItems(data.set), addPanels(data.set), clusterPanels(data.set), graphPanels(data.set)),
   );
   /** Reload the open set, then surface the duplicate report (openSet clears the status line while loading). */
   const reloadSet = async (id, duplicates) => {

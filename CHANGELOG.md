@@ -4,6 +4,29 @@
 
 ### Added
 
+- Topic/entity graph, query-to-page mappings, content gaps and cannibalisation
+  candidates over saved keyword sets (G01.03): every saved set can now be
+  analysed locally into a deterministic, versioned co-occurrence graph
+  (`topic-graph-cooccurrence-v1`, reusing the complete-link Jaccard clusters
+  of G01.02) whose edges state their basis — corpus co-occurrence or distinct
+  observed query. Every keyword carries query-to-page mappings labelled
+  `observed` (first-party Search Console query/page rows for an authorised
+  property and declared window), `inferred-cluster` (labelled inference via
+  the other keywords of the same cluster, only when nothing is observed) or
+  `pinned` (reviewer correction). Clusters with no observed or pinned page
+  are reported as candidate content gaps with an explicit evidence label
+  (`none-provided` when no first-party observation exists, so the gap stays
+  unverified); clusters with two or more observed pages are reported as
+  cannibalisation candidates, never verdicts. A reviewer can pin a page,
+  dismiss a page (which also unpins it) or reset a keyword's corrections
+  (administrator-only writes, bounded, tenant-scoped, last correction wins),
+  and the analysis re-runs as-is over the same saved set
+  (src/console/topic-graph.ts, keyword-sets-store.ts, keyword-sets.ts).
+  New console routes /api/console/keyword-sets/graph (read, members included)
+  and /api/console/keyword-sets/map/{pin,dismiss,reset}. A "Topic graph and
+  mappings (hypotheses)" panel in the Keywords tool shows the topics, edges,
+  per-cluster mappings with their basis and impressions, gap candidates and
+  cannibalisation candidates (site/console/keyword-sets.js).
 - Semantic clustering and intent segmentation over saved keyword sets (G01.02):
   every saved set can now be analysed locally into deterministic, versioned
   clusters (complete-link Jaccard on the same stopword-aware tokens as the
