@@ -238,6 +238,12 @@ Source: `src/tools/free-seo.ts`. Read-only, no paid provider calls, no write too
 | `free_seo.prompt_hypotheses` | Generate deterministic question hypotheses, no AI demand or collection. |
 | `free_seo.site_audits` | List verified-host static crawl jobs and progress. |
 
+## Report Studio snapshots (OAuth member only)
+
+| Tool | Stable contract |
+| --- | --- |
+| `report_studio.snapshot` | Read the canonical immutable snapshot of one Report Studio revision: findings, figures, action plan, locale, revision, references and the content digest — identical across the HTML, PDF, Markdown and client portal exports (U04.01). Read-only; member OAuth required, no cross-tenant reads. |
+
 ## MCP Apps
 
 See [MCP Apps](APPS.md) for the read-only UI resources attached to seven existing tools, supported result projections and compatibility limits. No tool contract or external write policy is changed.

@@ -7,6 +7,7 @@ import {validTenantId,type TenantStore} from "../tenants/store.js";
 import type {ConsoleRoute,HandlerContext} from "../console/util.js";
 import {readStudioForTenant,studioRead} from "./studio.js";
 import {renderStudio} from "./studio-export.js";
+import {reportSnapshot,snapshotPresentation,SNAPSHOT_MODEL_VERSION} from "./snapshot.js";
 
 export type AgencyShare={id:string;reportId:string;revision:number;digest:string;createdAt:string;expiresAt:string;revokedAt:string|null;label:string};
 const enabled=()=>process.env.AGENCY_SHARE_ENABLED==="true";
@@ -47,7 +48,7 @@ export function readAgencyShare(store:Pick<TenantStore,"get">,tenantId:unknown,t
  const digest=Buffer.from(hash(token),"hex");
  const share=(readDecision(tenantId).agencyShares??[]).find(v=>active(v,now)&&timingSafeEqual(Buffer.from(v.digest,"hex"),digest));
  if(!share)throw unavailable();
- try{return readStudioForTenant(tenant,share.reportId,share.revision);}catch{throw unavailable();}
+ try{return {reportId:share.reportId,revision:readStudioForTenant(tenant,share.reportId,share.revision)};}catch{throw unavailable();}
 }
 export const agencyShareRoutes:ConsoleRoute[]=[
  {path:"/decision/agency-shares/list",needsUrl:false,handler:async ctx=>listAgencyShares(ctx)},
@@ -70,15 +71,17 @@ export function mountAgencyShareApi(app:Express,store:Pick<TenantStore,"get">){
    const i=z.object({tenantId:z.string().max(40),format:z.enum(["view","html","md","pdf"]).default("view")}).strict().parse(req.body);
    const auth=req.get("Authorization")??"",token=auth.startsWith("Bearer ")?auth.slice(7):"";
    const report=readAgencyShare(store,i.tenantId,token,now);
+   // U04.01 — the client portal and every export derive from the same canonical snapshot.
+   const snapshot=()=>reportSnapshot(report.reportId,report.revision);
    if(i.format==="view"){
-    // Expose only presentation fields, never internal template ID, scope digest or other workspace data.
-    return res.json({title:report.title,summary:report.summary,revision:report.revision,createdAt:report.createdAt,language:report.template.language,brand:report.template.brand,sections:report.sections,actions:report.actions});
+    // Expose the snapshot presentation only, never the internal report ID, scope digest or other workspace data.
+    return res.json({modelVersion:SNAPSHOT_MODEL_VERSION,snapshot:snapshotPresentation(snapshot())});
    }
    if(i.format==="pdf"){
     if(pdfInFlight>=2)return res.status(429).json({error:"agency_share_busy"});
     pdfInFlight++;rendering=true;
    }
-   const result=await renderStudio(report,i.format);
+   const result=await renderStudio(snapshot(),i.format);
    // Revocation or scope changes during asynchronous generation also refuse delivery.
    readAgencyShare(store,i.tenantId,token);
    if(Buffer.isBuffer(result))return res.type("application/pdf").setHeader("Content-Disposition","attachment; filename=gtm-growth-report.pdf").send(result);

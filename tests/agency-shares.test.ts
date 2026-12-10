@@ -17,7 +17,7 @@ function setup(){const t=saveStudioTemplate(ctx({revision:0,template:{name:"SEO"
 it("shares only the pinned revision, stores no secret and refuses invalid tenant or token",()=>{
  const id=setup(),now=Date.parse("2026-12-01");
  const share=createAgencyShare(ctx({id,revision:1,label:"Client A",days:7,confirmed:true}),now);
- expect(readAgencyShare(store,"acme",share.token,now).title).toBe("Original");
+ expect(readAgencyShare(store,"acme",share.token,now).revision.title).toBe("Original");
  expect(JSON.stringify(readDecision("acme"))).not.toContain(share.token);
  expect(JSON.stringify(listAgencyShares(ctx({}),now))).not.toContain(share.token);
  expect(listAgencyShares(ctx({},"tenant-user"),now).shares).toEqual([]);

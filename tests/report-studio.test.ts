@@ -3,6 +3,7 @@ import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {saveStudioTemplate,generateStudioReport,studioRead,studioList} from "../src/report/studio.js";
+import {reportSnapshot} from "../src/report/snapshot.js";
 import {studioHtml,studioMarkdown,studioPdf} from "../src/report/studio-export.js";
 import Database from "better-sqlite3";
 import {DomainVerificationRegistry} from "../src/geo/rendering/domain-registry.js";
@@ -23,8 +24,10 @@ it("versions templates and immutable snapshots, escapes HTML, exports PDF and re
  expect(second.revision.revision).toBe(2);
  const first=studioRead(ctx({id:result.id,revision:1}));
  expect(first.sections[0].rows[0][2]).toBe("0");
- expect(studioHtml(first)).not.toContain("<script>");expect(studioHtml(first)).toContain("&lt;script&gt;");
- expect(studioMarkdown(first)).toContain("Fix");expect((await studioPdf(first)).subarray(0,4).toString()).toBe("%PDF");
+ // U04.01 — every export renders the canonical snapshot of the pinned revision.
+ const snap=reportSnapshot(result.id,first);
+ expect(studioHtml(snap)).not.toContain("<script>");expect(studioHtml(snap)).toContain("&lt;script&gt;");
+ expect(studioMarkdown(snap)).toContain("Fix");expect((await studioPdf(snap)).subarray(0,4).toString()).toBe("%PDF");
  expect(studioList(ctx({},"other")).reports).toEqual([]);expect(()=>studioRead(ctx({id:result.id,revision:1},"other"))).toThrow();
  expect(()=>generateStudioReport(ctx({...payload,id:result.id,previous:1}))).toThrow("DECISION_CHANGED");
  expect(()=>saveStudioTemplate(ctx({revision:0,template:{name:"SEO",language:"fr",modules:["geo"]}},"acme","tenant-user"))).toThrow();
@@ -41,9 +44,11 @@ it("exports exact technical audit evidence and refuses access after source delet
  const revision=studioRead(ctx({id:report.id,revision:1}));
  expect(revision.sections[0].auditRef?.id).toBe(j.id);
  expect(revision.sections[0].note).toContain("Coverage");
- expect(studioHtml(revision)).toContain("Technical SEO health");
- expect(studioMarkdown(revision)).toMatch(/\|[^\n]+\|\n\| ---/);
- expect((await studioPdf(revision)).subarray(0,4).toString()).toBe("%PDF");
+ const snap=reportSnapshot(report.id,revision);
+ expect(snap.references[0]).toMatchObject({module:"technical",id:j.id});
+ expect(studioHtml(snap)).toContain("Technical SEO health");
+ expect(studioMarkdown(snap)).toMatch(/\|[^\n]+\|\n\| ---/);
+ expect((await studioPdf(snap)).subarray(0,4).toString()).toBe("%PDF");
  deleteSiteAudit(ctx({id:j.id,confirmed:true}));
  expect(()=>studioRead(ctx({id:report.id,revision:1}))).toThrow("REPORT_SOURCE_SCOPE_CHANGED");
 });
