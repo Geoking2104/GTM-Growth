@@ -26,6 +26,21 @@ function draw(view){
   if(e.priorities.length){const ol=el("ol");for(const p of e.priorities)ol.append(el("li",p.channel+" · "+p.title+" · "+p.owner+" · "+p.start+" — "+p.end));section.append(el("h3",L("Trois priorités","Top three priorities")),ol);}else section.append(el("p",e.prioritiesNote));
   if(e.corrections.length){const ul=el("ul");for(const c of e.corrections)ul.append(el("li",c.control+" · "+c.occurrences+" · "+c.failures+" / "+c.unknowns+(c.action?" · "+c.action:"")));section.append(el("h3",L("Correctifs groupés","Grouped corrections")),ul);}else section.append(el("p",e.correctionsNote));
   const g=e.geoControls,cats=el("ul");for(const c of g.categories)cats.append(el("li",c.id+" · "+c.controls+" · "+c.points));section.append(el("h3",L("Contrôles GEO","GEO controls")),el("p",g.totalControls+" · "+g.totalPoints+" · "+L("mesurés","measured")+" "+g.evidencedControls+" / "+L("inconnus","unknown")+" "+g.unknownControls),cats,el("p",g.note),el("p",g.unlock));
+  // U04.03 — evidence coverage and compliance stay separate, each with its
+  // explicit denominator; a null percentage renders as unknown, never 0/100.
+  if(e.evidence){
+   const ul=el("ul");
+   for(const s of e.evidence.sources){
+    const li=el("li");
+    if(s.status==="computed"){
+      const coverage=s.coveragePercent===null?L("inconnue (dénominateur nul)","unknown (zero denominator)"):s.coveragePercent+" % ("+s.measured+"/"+s.applicable+" "+L("mesurés","measured")+")";
+      const compliance=s.compliancePercent===null?L("inconnue (aucun contrôle avec preuve)","unknown (no evidenced control)"):s.compliancePercent+" % ("+s.pass+"/"+s.measured+" "+L("réussis","passing")+")";
+      li.textContent=s.label+" — "+L("Couverture des preuves","Evidence coverage")+": "+coverage+" · "+L("Conformité (contrôles avec preuve)","Compliance (evidenced controls)")+": "+compliance+" · "+L("Inconnus","Unknown")+": "+s.unknown+" · N/A: "+s.notApplicable;
+    }else li.textContent=s.label+" — "+s.note;
+    ul.append(li);
+   }
+   section.append(el("h3",L("Couverture des preuves et conformité","Evidence coverage and compliance")),ul,el("p",e.evidence.note));
+  }
   if(e.missingSources.length){const ul=el("ul");for(const m of e.missingSources)ul.append(el("li",m.module+" — "+m.missing+" "+m.unlocks));section.append(el("h3",L("Sources manquantes","Missing sources")),ul);}
   content.append(section);
  }
