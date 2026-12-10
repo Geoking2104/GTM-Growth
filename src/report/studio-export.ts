@@ -5,7 +5,10 @@
  * revision can be compared. Nothing is recomputed here. U04.02 — every
  * export leads with the snapshot's executive first page (main action, top
  * three priorities, grouped corrections, GEO control statuses, missing
- * sources), before the specialist detail. */
+ * sources), before the specialist detail. U04.03 — that page also shows
+ * evidence coverage and compliance as separate figures with explicit
+ * denominators and unknown/N/A counts; a null percentage renders as
+ * unknown, never as 0 or 100. */
 import PDFDocument from "pdfkit";
 import { readableOn } from "../report-access/brand.js";
 import type { ExecutivePage } from "./executive.js";
@@ -28,6 +31,17 @@ const correctionLine=(c:ExecutivePage["corrections"][number],fr:boolean)=>{const
 const geoHeadLine=(g:ExecutivePage["geoControls"],fr:boolean)=>{const L=(a:string,b:string)=>fr?a:b;return L("Contrôles GEO (grille "+g.gridVersion+") : "+g.evidencedControls+" mesurés / "+g.unknownControls+" inconnus · "+g.totalControls+" contrôles · "+g.totalPoints+" points","GEO controls (grid "+g.gridVersion+"): "+g.evidencedControls+" measured / "+g.unknownControls+" unknown · "+g.totalControls+" controls · "+g.totalPoints+" points");};
 const geoCategoryLine=(c:ExecutivePage["geoControls"]["categories"][number],fr:boolean)=>{const L=(a:string,b:string)=>fr?a:b;return c.id+" · "+c.controls+" "+L("contrôles","controls")+" · "+c.points+" "+L("points","points")+" · "+L("inconnus","unknown");};
 const missingLine=(m:ExecutivePage["missingSources"][number])=>m.module+" — "+m.missing+" "+m.unlocks;
+/** U04.03 — one evidence universe as a single line: coverage and compliance
+ * stay separate, each with its explicit denominator; a null percentage
+ * renders as unknown, so incomplete evidence can never read as full
+ * compliance. */
+const evidenceSourceLine=(source:ExecutivePage["evidence"]["sources"][number],fr:boolean)=>{
+ const L=(a:string,b:string)=>fr?a:b;
+ if(source.status!=="computed")return source.label+" — "+source.note;
+ const coverage=source.coveragePercent===null?L("inconnue (dénominateur nul)","unknown (zero denominator)"):source.coveragePercent+" % ("+source.measured+"/"+source.applicable+" "+L("mesurés","measured")+")";
+ const compliance=source.compliancePercent===null?L("inconnue (aucun contrôle avec preuve)","unknown (no evidenced control)"):source.compliancePercent+" % ("+source.pass+"/"+source.measured+" "+L("réussis","passing")+")";
+ return source.label+" — "+L("Couverture des preuves","Evidence coverage")+": "+coverage+" · "+L("Conformité (contrôles avec preuve)","Compliance (evidenced controls)")+": "+compliance+" · "+L("Inconnus","Unknown")+": "+source.unknown+" · "+L("N/A","N/A")+": "+source.notApplicable+" — "+source.note;
+};
 export function studioHtml(s:ReportSnapshot){
  const {fr,L}=labels(s),brand=s.branding?.name??"GTM Growth",accent=s.branding?.accentColor??"#6935DC",v=identity(s),e=s.executive,geo=e.geoControls;
  const exec="<section class='exec'><h2>"+escape(e.title)+"</h2>"
@@ -37,6 +51,7 @@ export function studioHtml(s:ReportSnapshot){
   +"<h3>"+escape(L("Correctifs groupés","Grouped corrections"))+"</h3>"
   +(e.corrections.length?"<ul>"+e.corrections.map(c=>"<li>"+escape(correctionLine(c,fr))+"</li>").join("")+"</ul>":"<p>"+escape(e.correctionsNote)+"</p>")
   +"<h3>"+escape(L("Contrôles GEO","GEO controls"))+"</h3><p>"+escape(geoHeadLine(geo,fr))+"</p><ul>"+geo.categories.map(c=>"<li>"+escape(geoCategoryLine(c,fr))+"</li>").join("")+"</ul><p>"+escape(geo.note)+"</p><p>"+escape(geo.unlock)+"</p>"
+  +"<h3>"+escape(L("Couverture des preuves et conformité","Evidence coverage and compliance"))+"</h3><ul>"+e.evidence.sources.map(source=>"<li>"+escape(evidenceSourceLine(source,fr))+"</li>").join("")+"</ul><p>"+escape(e.evidence.note)+"</p>"
   +"<h3>"+escape(L("Sources manquantes","Missing sources"))+"</h3>"
   +(e.missingSources.length?"<ul>"+e.missingSources.map(m=>"<li>"+escape(missingLine(m))+"</li>").join("")+"</ul>":"<p>"+escape(L("Aucune source manquante parmi les modules de cette révision.","No missing source among this revision's modules."))+"</p>")
   +"<p>"+escape(e.note)+"</p></section>";
@@ -58,6 +73,8 @@ export function studioMarkdown(s:ReportSnapshot){
   ...(e.corrections.length?e.corrections.map(c=>"- "+md(correctionLine(c,fr))):[md(e.correctionsNote)]),
   "### "+md(L("Contrôles GEO","GEO controls")),md(geoHeadLine(geo,fr)),
   ...geo.categories.map(c=>"- "+md(geoCategoryLine(c,fr))),md(geo.note),md(geo.unlock),
+  "### "+md(L("Couverture des preuves et conformité","Evidence coverage and compliance")),
+  ...e.evidence.sources.map(source=>"- "+md(evidenceSourceLine(source,fr))),md(e.evidence.note),
   "### "+md(L("Sources manquantes","Missing sources")),
   ...(e.missingSources.length?e.missingSources.map(m=>"- "+md(missingLine(m))):[md(L("Aucune source manquante parmi les modules de cette révision.","No missing source among this revision's modules."))]),
   md(e.note),
@@ -78,7 +95,8 @@ export async function studioPdf(s:ReportSnapshot):Promise<Buffer>{
  heading(e.title);line(e.mainAction?L("Action principale","Main action")+": "+priorityLine(e.mainAction):e.mainActionNote);
  line(L("Trois priorités","Top three priorities"));for(const p of e.priorities)line(p.rank+". "+priorityLine(p));if(!e.priorities.length)line(e.prioritiesNote);
  line(L("Correctifs groupés","Grouped corrections"));for(const c of e.corrections)line("- "+correctionLine(c,fr));if(!e.corrections.length)line(e.correctionsNote);
- const geo=e.geoControls;line(geoHeadLine(geo,fr));for(const c of geo.categories)line("- "+geoCategoryLine(c,fr));line(geo.note);line(geo.unlock);
+ line(L("Contrôles GEO","GEO controls"));const geo=e.geoControls;line(geoHeadLine(geo,fr));for(const c of geo.categories)line("- "+geoCategoryLine(c,fr));line(geo.note);line(geo.unlock);
+ line(L("Couverture des preuves et conformité","Evidence coverage and compliance"));for(const source of e.evidence.sources)line("- "+evidenceSourceLine(source,fr));line(e.evidence.note);
  line(L("Sources manquantes","Missing sources"));for(const m of e.missingSources)line("- "+missingLine(m));if(!e.missingSources.length)line(L("Aucune source manquante parmi les modules de cette révision.","No missing source among this revision's modules."));line(e.note);
  heading(L("Synthèse déclarée","Declared summary"));line(s.summary||"-");
  for(const section of s.findings){heading(names[section.module][fr?0:1]);line(section.scope+" · "+section.status+" · "+section.rows.length+"/"+section.totalRows);line(section.note);for(const row of section.rows){doc.moveDown(.3);line(row.map((cell,i)=>section.columns[i]+": "+cell).join(" | "));}}

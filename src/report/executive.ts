@@ -6,13 +6,19 @@
  * detail. Nothing is invented: per-control GEO status stays unknown until
  * an instrument measures it (unknown is not a failure), an empty plan is
  * reported as "no main action" instead of a derived one, and every count
- * comes from the pinned revision's own rows. */
+ * comes from the pinned revision's own rows.
+ * U04.03 — the page also separates evidence coverage from compliance:
+ * compliance is computed only among evidenced applicable controls, N/A is
+ * excluded from every denominator, unknown never counts as a failure, and
+ * a zero denominator leaves the percentage unknown — never 0 and never
+ * 100 by default, so an incomplete audit can never read as full compliance. */
 import { GEO_V2_CONTROLS } from "../geo/score/v2/approved-grid.js";
 import { GRID_VERSION } from "../geo/score/v2/rubric.js";
 import type { V2Category } from "../geo/score/v2/rubric.js";
 import type { StudioAction, StudioSection } from "./studio.js";
 
-export const EXECUTIVE_MODEL_VERSION = 1;
+export const EXECUTIVE_MODEL_VERSION = 2;
+export const EVIDENCE_MODEL_VERSION = 1;
 
 /** One declared action of the report plan, ranked for the executive reader. */
 export interface ExecutivePriority { rank: number; title: string; channel: string; owner: string; start: string; end: string; criterion: string }
@@ -23,6 +29,35 @@ export interface ExecutiveCorrectionGroup { control: string; occurrences: number
 
 /** One findings module this revision could not observe, with what access unlocks. */
 export interface ExecutiveMissingSource { module: StudioSection["module"]; missing: string; unlocks: string }
+
+/** Raw control counts of one evidence universe (spec §6 U04.03). */
+export interface EvidenceCounts { pass: number; fail: number; unknown: number; notApplicable: number }
+
+/** Evidence coverage and compliance, kept separate. Formulas match
+ * technicalCoverage (src/technical-seo/rules.ts) exactly: applicable =
+ * pass + fail + unknown (N/A excluded), measured = pass + fail; coverage is
+ * the evidenced share of applicable controls, compliance the pass share of
+ * measured controls. A zero denominator leaves the percentage null — it is
+ * the caller's job to render null as unknown, never as 0 or 100. */
+export interface EvidenceStatus { measured: number; applicable: number; coveragePercent: number | null; compliancePercent: number | null }
+
+export function evidenceStatus(counts: EvidenceCounts): EvidenceStatus {
+ const measured = counts.pass + counts.fail;
+ const applicable = measured + counts.unknown;
+ return {
+  measured, applicable,
+  coveragePercent: applicable > 0 ? Math.round(100 * measured / applicable) : null,
+  compliancePercent: measured > 0 ? Math.round(100 * counts.pass / measured) : null,
+ };
+}
+
+/** One evidence universe of the revision, with its explicit denominators. */
+export type ExecutiveEvidenceSource =
+ | { id: "geo-v2-grid" | "technical-audit"; label: string; status: "computed"; pass: number; fail: number; unknown: number; notApplicable: number; applicable: number; measured: number; coveragePercent: number | null; compliancePercent: number | null; note: string }
+ | { id: "technical-audit"; label: string; status: "unavailable"; note: string };
+
+/** Evidence coverage vs compliance across the revision's control universes. */
+export interface ExecutiveEvidence { modelVersion: number; sources: ExecutiveEvidenceSource[]; note: string }
 
 /** Status of the 42 approved GEO v2 controls for this revision. */
 export interface ExecutiveGeoControls {
@@ -41,7 +76,7 @@ export interface ExecutiveGeoControls {
  unlock: string;
 }
 
-/** The executive first page of one revision (spec §6 U04.02). */
+/** The executive first page of one revision (spec §6 U04.02, U04.03). */
 export interface ExecutivePage {
  modelVersion: number;
  locale: "fr" | "en";
@@ -53,6 +88,11 @@ export interface ExecutivePage {
  corrections: ExecutiveCorrectionGroup[];
  correctionsNote: string;
  geoControls: ExecutiveGeoControls;
+ /** U04.03 — evidence coverage and compliance, separated, with explicit
+  * denominators, unknown and N/A counts. Pure projection of the same
+  * revision: the GEO grid universe and the technical audit's structured
+  * counts; nothing recomputed or invented. */
+ evidence: ExecutiveEvidence;
  missingSources: ExecutiveMissingSource[];
  note: string;
 }
@@ -131,6 +171,47 @@ export function executivePage(locale: "fr" | "en", findings: StudioSection[], ac
  const missingSources: ExecutiveMissingSource[] = findings
   .filter(section => section.status === "unavailable")
   .map(section => ({ module: section.module, missing: MISSING[section.module].missing[fr ? 0 : 1], unlocks: MISSING[section.module].unlocks[fr ? 0 : 1] }));
+ // U04.03 — evidence coverage vs compliance, one source per control universe.
+ // The GEO grid universe is fully unevidenced in a studio snapshot; the
+ // technical audit carries structured counts on its section (absent on
+ // legacy revisions, then reported unavailable — never recomputed).
+ const geoStatus = evidenceStatus({ pass: 0, fail: 0, unknown: totalControls, notApplicable: 0 });
+ const sources: ExecutiveEvidenceSource[] = [{
+  id: "geo-v2-grid", status: "computed", pass: 0, fail: 0, unknown: totalControls, notApplicable: 0,
+  applicable: geoStatus.applicable, measured: geoStatus.measured,
+  coveragePercent: geoStatus.coveragePercent, compliancePercent: geoStatus.compliancePercent,
+  label: L("Contrôles GEO (grille " + GRID_VERSION + ")", "GEO controls (grid " + GRID_VERSION + ")"),
+  note: L("Aucun contrôle GEO n'a de preuve par contrôle dans ce rapport : la conformité reste inconnue, jamais 100 % par défaut.", "No GEO control has per-control evidence in this report: compliance stays unknown, never 100% by default."),
+ }];
+ const technicalSection = findings.find(section => section.module === "technical");
+ if (technicalSection) {
+  const counts = technicalSection.evidence ?? null;
+  if (counts) {
+   const status = evidenceStatus(counts);
+   const note = status.compliancePercent === null
+    ? L("Aucun contrôle applicable avec preuve : la conformité reste inconnue (dénominateur nul), jamais 0 % ni 100 %.", "No evidenced applicable control: compliance stays unknown (zero denominator), never 0% or 100%.")
+    : status.coveragePercent !== null && status.coveragePercent < 100
+     ? L("Conformité parmi les contrôles applicables avec preuve uniquement : " + counts.unknown + " contrôle(s) applicable(s) restent sans preuve, un 100 % de conformité ne s'y étend pas.", "Compliance among evidenced applicable controls only: " + counts.unknown + " applicable control(s) remain without evidence, a 100% compliance does not extend to them.")
+     : L("Tous les contrôles applicables de cet audit ont une preuve.", "Every applicable control of this audit has evidence.");
+   sources.push({
+    id: "technical-audit", status: "computed",
+    pass: counts.pass, fail: counts.fail, unknown: counts.unknown, notApplicable: counts.notApplicable,
+    applicable: status.applicable, measured: status.measured,
+    coveragePercent: status.coveragePercent, compliancePercent: status.compliancePercent,
+    label: L("Audit technique SEO", "Technical SEO audit"), note,
+   });
+  } else {
+   sources.push({
+    id: "technical-audit", status: "unavailable",
+    label: L("Audit technique SEO", "Technical SEO audit"),
+    note: L("Cette révision antérieure ne transporte pas de comptes de preuve structurés : couverture et conformité ne sont pas recalculées.", "This earlier revision carries no structured evidence counts: coverage and compliance are not recomputed."),
+   });
+  }
+ }
+ const evidence: ExecutiveEvidence = {
+  modelVersion: EVIDENCE_MODEL_VERSION, sources,
+  note: L("La couverture des preuves et la conformité sont séparées : la conformité ne porte que sur les contrôles applicables avec preuve, les inconnus ne sont ni réussis ni en échec, les N/A sont exclus des dénominateurs, et un dénominateur nul laisse le pourcentage inconnu.", "Evidence coverage and compliance are separate: compliance covers only evidenced applicable controls, unknowns are neither pass nor fail, N/A are excluded from the denominators, and a zero denominator leaves the percentage unknown."),
+ };
  return {
   modelVersion: EXECUTIVE_MODEL_VERSION, locale,
   title: L("Synthèse exécutive", "Executive summary"),
@@ -140,7 +221,7 @@ export function executivePage(locale: "fr" | "en", findings: StudioSection[], ac
   prioritiesNote: ranked.length ? L("Trois premières actions du plan déclaré, par date de début.", "First three declared actions of the plan, by start date.") : L("Aucune priorité déclarée dans cette révision.", "No declared priority in this revision."),
   corrections,
   correctionsNote: corrections.length ? L("Constats techniques groupés par contrôle (échecs et inconnus ; un inconnu n'est pas un échec).", "Technical findings grouped by control (failures and unknowns; unknown is not a failure).") : L("Aucun constat technique groupé dans cette révision (module non inclus ou sans preuve).", "No grouped technical finding in this revision (module not included or without evidence)."),
-  geoControls, missingSources,
+  geoControls, evidence, missingSources,
   note: L("Page dérivée uniquement du snapshot canonique de cette révision : aucun indicateur inventé, les inconnus restent explicites.", "Page derived solely from the canonical snapshot of this revision: no invented indicator, unknowns stay explicit."),
  };
 }

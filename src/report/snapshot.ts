@@ -15,10 +15,13 @@ import type { ExecutivePage } from "./executive.js";
 import type { StudioAction, StudioRevision, StudioSection } from "./studio.js";
 import type { WhiteLabelBrand } from "../report-access/brand.js";
 
-export const SNAPSHOT_MODEL_VERSION = 2;
+/** U04.03 bumps the model: the executive page gained the evidence
+ * coverage/compliance block (separate percentages, explicit denominators,
+ * unknown/N/A counts, zero-denominator guards). */
+export const SNAPSHOT_MODEL_VERSION = 3;
 /** Rendering contract version: bump when an export layout changes the way
  * snapshot values are presented, so consumers can compare generations. */
-export const SNAPSHOT_RENDER_VERSION = 2;
+export const SNAPSHOT_RENDER_VERSION = 3;
 
 /** One normalized figure: a counted value derived from the revision, never a
  * computed estimate. Fixtures compare these across exports. */

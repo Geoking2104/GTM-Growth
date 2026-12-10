@@ -22,7 +22,11 @@ type TemplateFields=z.infer<typeof templateInput>;
 /** One planned action of the report's action plan (U04.01 keeps it verbatim in the snapshot). */
 export type StudioAction=z.infer<typeof action>;
 export type StudioTemplate=Omit<TemplateFields,"brand">&{id:string;revision:number;brand:WhiteLabelBrand|null};
-export type StudioSection={module:z.infer<typeof modules>;scope:string;status:"available"|"unavailable";columns:string[];rows:string[][];totalRows:number;note:string;auditRef?:{id:string;start:string;method:string}};
+/** U04.03 — structured technical control counts carried on the section so
+ * the snapshot projection can separate evidence coverage from compliance
+ * with explicit denominators (absent on revisions generated before U04.03). */
+export type StudioEvidence={pass:number;fail:number;unknown:number;notApplicable:number};
+export type StudioSection={module:z.infer<typeof modules>;scope:string;status:"available"|"unavailable";columns:string[];rows:string[][];totalRows:number;note:string;evidence?:StudioEvidence;auditRef?:{id:string;start:string;method:string}};
 export type StudioRevision={revision:number;createdAt:string;template:StudioTemplate;title:string;summary:string;actions:z.infer<typeof action>[];sections:StudioSection[];scopeFingerprint:string};
 export type StudioReport={id:string;revisions:StudioRevision[]};
 const id=z.string().uuid();
@@ -72,7 +76,9 @@ function collect(ctx:HandlerContext,t:StudioTemplate,source:"gsc"|"bing",propert
    const note=counts+" · "+s.processed+"/"+(s.processed+s.pending)+" "+L("pages traitées","pages processed")+" · "+(s.partial?L("Échantillon partiel","Partial sample"):L("Échantillon terminé","Sample finished"))+" · "+L("Recette personnalisée","Custom acceptance")+": "+s.customAcceptance.status+". "+L("Hors score GEO. Les constats statiques ne certifient ni accessibilité ni sécurité.","Separate from GEO. Static findings do not certify accessibility or security.");
    // Include one explicit summary row even when every measured check passes.
    const result=section(m,[a.start,a.method,a.createdAt].join(" · "),cols,t?[ [a.start,L("Synthèse technique","Technical summary"),counts,a.createdAt,""],...rows]:[],note);
-   return {...result,auditRef:{id:a.id,start:a.start,method:a.method}};
+   // U04.03 — structured counts so the snapshot separates evidence coverage
+   // from compliance with explicit denominators; never a recomputed guess.
+   return {...result,...(t?{evidence:{pass:t.counts.pass,fail:t.counts.fail,unknown:t.counts.unknown,notApplicable:t.counts["not-applicable"]}}:{}),auditRef:{id:a.id,start:a.start,method:a.method}};
   }
   const rows=(readDecision(tenant.id).overviews??[]).filter(r=>{try{const u=new URL(r.url);return tenant.domains.some(d=>u.hostname===d||u.hostname.endsWith("."+d));}catch{return false;}});
   return section(m,L("Instantanés de diagnostic autorisés","Authorised diagnosis snapshots"),["URL",L("Date","Date"),L("Préparation GEO","GEO readiness")],rows.map(r=>[copy(r.url),copy(r.at),val(r.score)]),L("Score historique du diagnostic ; pas une mesure de visibilité IA ni un score GEO v2 publié.","Historical diagnosis score; not AI visibility or a published GEO v2 score."));

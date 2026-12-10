@@ -4,6 +4,29 @@
 
 ### Added
 
+- Evidence coverage separated from compliance in Report Studio reports
+  (U04.03): the executive first page (U04.02) gains an evidence block
+  (EVIDENCE_MODEL_VERSION 1, SNAPSHOT_MODEL_VERSION 3) that keeps the two
+  figures apart, per control universe — the 42 approved GEO v2 controls
+  (fully unevidenced in a studio snapshot: coverage 0/42, compliance
+  unknown) and the technical audit, whose section now carries structured
+  pass/fail/unknown/N-A counts (additive on the stored revision; legacy
+  revisions are reported as unavailable, never recomputed). Compliance is
+  computed only among evidenced applicable controls, exactly matching
+  technicalCoverage: applicable = pass + fail + unknown (N/A excluded),
+  measured = pass + fail; coverage is the evidenced share of applicable
+  controls, compliance the pass share of measured controls. Every export
+  (HTML, PDF, Markdown) and the client portal show each percentage with
+  its explicit denominator plus the unknown and N/A counts; a zero
+  denominator leaves the percentage unknown — rendered as unknown, never
+  0 or 100 — so an incomplete audit can never read as full compliance, and
+  a 100% compliance over incomplete coverage is explicitly scoped to the
+  evidenced controls. The Markdown evidence lines add no table, so the
+  U04.01 fixtures still parse every pipe line back into exactly the
+  findings rows (the technical fixture now uses the empty-cell-safe
+  parse). Snapshot render version bumps to 3 (the export layout gained
+  the evidence block).
+
 - Executive first page for Report Studio reports (U04.02): the canonical
   snapshot (SNAPSHOT_MODEL_VERSION 2) now carries an executive page
   (src/report/executive.ts, EXECUTIVE_MODEL_VERSION 1) — a pure,
