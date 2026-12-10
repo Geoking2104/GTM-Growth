@@ -4,6 +4,26 @@
 
 ### Added
 
+- Timezone-resolved, durable scheduled reports with self-service unsubscribe
+  (U04.07): every J+14/J+28 follow-up schedule is now resolved in one
+  explicit IANA timezone (`timezone` on the invitation, default UTC keeps the
+  historical day boundary; each milestone falls due at local midnight of the
+  observed date in that zone, stored on the durable row). Every scheduled
+  mail carries the source-freshness disclosure (each data point carries its
+  own observation date, nothing is published live) and a one-click
+  self-service unsubscribe link whose token is an HMAC-bound pseudonymous
+  digest — no address in the URL, nothing enumerable (src/report-access/
+  follow-ups.ts). One verified click withdraws the recipient durably:
+  pending rows stop immediately, no later invitation re-schedules follow-ups
+  for a withdrawn address, and the withdrawal row is kept (no expiry). New
+  POST /api/report-access/follow-ups/unsubscribe route (same-origin, generic
+  errors); the verified-session plan now discloses the timezone, each
+  milestone's first-observation date, the withdrawal state and the
+  unsubscribe token; the recipient page shows the plan with a bilingual
+  unsubscribe card reachable directly from the mail link, and the SMTP
+  follow-up sender sets the List-Unsubscribe header. Sending stays bounded:
+  agency opt-in and REPORT_FOLLOW_UPS_ENABLED stay required, retries stay
+  capped at three attempts and 20 dispatches per pass.
 - Verified recipient access and client portfolio for agency share links
   (U04.06): every new share is bound to one recipient email address —
   validated, normalised, and stored only as a SHA-256 digest, so the raw

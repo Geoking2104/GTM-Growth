@@ -11,7 +11,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import type { FreeReport360 } from "../freeread/report360.js";
 import type { WhiteLabelBrand } from "./brand.js";
-import { sealAddress, openAddress, FOLLOWUP_MAX_ATTEMPTS, type DueFollowUp, type FollowUpChoice, type ScheduledMilestone } from "./follow-ups.js";
+import { sealAddress, openAddress, FOLLOWUP_MAX_ATTEMPTS, parseTimezone, zonedDueAt, type DueFollowUp, type FollowUpChoice, type ScheduledMilestone } from "./follow-ups.js";
 import { planFollowUps } from "../impact/follow-ups.js";
 
 export type ReportLanguage = "fr" | "en";
@@ -113,12 +113,20 @@ export class ReportAccessService {
       );
       CREATE UNIQUE INDEX IF NOT EXISTS follow_ups_once ON follow_ups(email_digest, url, milestone);
       CREATE INDEX IF NOT EXISTS follow_ups_due_idx ON follow_ups(status, due_at);
+      CREATE TABLE IF NOT EXISTS unsubscribes (
+        email_digest TEXT PRIMARY KEY,
+        created_at INTEGER NOT NULL
+      );
     `);
     // White-label branding column (additive migration for existing installs).
     const columns = this.db.prepare("PRAGMA table_info(invitations)").all() as { name: string }[];
     if (!columns.some(column => column.name === "brand")) this.db.exec("ALTER TABLE invitations ADD COLUMN brand TEXT");
     // Bounded resend counter (additive migration for existing installs).
     if (!columns.some(column => column.name === "resends")) this.db.exec("ALTER TABLE invitations ADD COLUMN resends INTEGER NOT NULL DEFAULT 0");
+    // U04.07 — timezone each schedule is resolved in (additive migration; rows
+    // written before the column stay UTC through COALESCE).
+    const followUpColumns = this.db.prepare("PRAGMA table_info(follow_ups)").all() as { name: string }[];
+    if (!followUpColumns.some(column => column.name === "timezone")) this.db.exec("ALTER TABLE follow_ups ADD COLUMN timezone TEXT");
     this.secret = options.secret;
     this.now = options.now ?? Date.now;
   }
@@ -134,11 +142,14 @@ export class ReportAccessService {
     this.db.prepare("DELETE FROM follow_ups WHERE created_at < ?").run(now - FOLLOWUP_RETENTION_MS);
   }
 
-  async invite(input: { email: unknown; url: string; language: ReportLanguage; ip: string; requestKey?: string; snapshotId?: string; brand?: WhiteLabelBrand | null; followUp?: FollowUpChoice | null }, reader: ReportReader, send: MailSender): Promise<{ id: string; expiresIn: number }> {
+  async invite(input: { email: unknown; url: string; language: ReportLanguage; ip: string; requestKey?: string; snapshotId?: string; brand?: WhiteLabelBrand | null; followUp?: FollowUpChoice | null; timezone?: unknown }, reader: ReportReader, send: MailSender): Promise<{ id: string; expiresIn: number }> {
     const email = normaliseReportEmail(input.email);
     if (!email) throw new ReportAccessError(400, "invalid_email");
     const followUp = input.followUp ?? "none";
     if (followUp !== "none" && followUp !== "auto") throw new ReportAccessError(400, "invalid_follow_up");
+    // U04.07 — one explicit IANA timezone per schedule; anything else refuses.
+    const timezone = parseTimezone(input.timezone);
+    if (timezone === null) throw new ReportAccessError(400, "invalid_timezone");
     const now = this.now();
     const emailDigest = this.digest(`email:${email}`);
     const ipDigest = this.digest(`ip:${input.ip}`);
@@ -193,36 +204,71 @@ export class ReportAccessService {
     }
     this.db.prepare("UPDATE invitation_requests SET state='sent' WHERE request_digest=?").run(requestDigest);
     // Agency explicitly opted into J+14/J+28 follow-ups: seal the recipient
-    // address and plan both milestones from the observed date. Nothing is
-    // scheduled when the choice stays "none" (the default).
-    if (followUp === "auto") this.scheduleFollowUps(email, emailDigest, input.language, input.brand ?? null, report, now);
+    // address and plan both milestones from the observed date, resolved in
+    // the chosen timezone. Nothing is scheduled when the choice stays "none"
+    // (the default), and a standing withdrawal always wins over a new opt-in.
+    if (followUp === "auto" && !this.unsubscribed(emailDigest)) this.scheduleFollowUps(email, emailDigest, input.language, input.brand ?? null, report, timezone, now);
     return { id, expiresIn: CODE_TTL_MS / 1000 };
   }
 
+  /** U04.07 — a durable recipient withdrawal blocks every later schedule. */
+  private unsubscribed(emailDigest: string): boolean {
+    return this.db.prepare("SELECT 1 FROM unsubscribes WHERE email_digest=?").get(emailDigest) !== undefined;
+  }
+
+  /** U04.07 — self-service unsubscribe token: a pseudonymous digest (HMAC of
+   * the address, never reversible) plus an HMAC bound to the secret, so the
+   * link carries no address and cannot be forged or enumerated. */
+  unsubscribeToken(email: string): string {
+    const digest = this.digest(`email:${email}`);
+    return `${digest}.${this.digest(`unsubscribe:${digest}`)}`;
+  }
+
+  /** One verified token withdraws the recipient durably: the withdrawal row
+   * stays forever and every pending schedule for that digest stops now. */
+  unsubscribeFollowUps(token: unknown): boolean {
+    if (typeof token !== "string" || token.length !== 129 || !/^[0-9a-f]{64}\.[0-9a-f]{64}$/.test(token)) return false;
+    const [digest, signature] = token.split(".");
+    const expected = this.digest(`unsubscribe:${digest}`);
+    if (!timingSafeEqual(Buffer.from(signature, "hex"), Buffer.from(expected, "hex"))) return false;
+    const now = this.now();
+    this.db.transaction(() => {
+      this.db.prepare("INSERT OR IGNORE INTO unsubscribes VALUES(?,?)").run(digest, now);
+      this.db.prepare("DELETE FROM follow_ups WHERE email_digest=? AND status='pending'").run(digest);
+    }).immediate();
+    return true;
+  }
+
   /** Idempotent per (recipient, page, milestone): a repeated identical
-   * invitation never doubles the plan. The address is stored sealed. */
-  private scheduleFollowUps(email: string, emailDigest: string, language: ReportLanguage, brand: WhiteLabelBrand | null, report: FreeReport360, now: number): void {
+   * invitation never doubles the plan. The address is stored sealed, the
+   * schedule resolved in the recipient's timezone (U04.07). */
+  private scheduleFollowUps(email: string, emailDigest: string, language: ReportLanguage, brand: WhiteLabelBrand | null, report: FreeReport360, timezone: string, now: number): void {
     const plan = planFollowUps(report.observedAt);
     if (!plan) return;
     const insert = this.db.prepare(`INSERT OR IGNORE INTO follow_ups
-      (id, email_digest, email_sealed, language, brand, url, observed_at, milestone, due_at, status, attempts, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?)`);
+      (id, email_digest, email_sealed, language, brand, url, observed_at, milestone, due_at, status, attempts, timezone, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`);
     for (const item of plan) {
+      const dueAt = zonedDueAt(report.observedAt, item.daysAfter, timezone) ?? Date.parse(item.dueAt);
       insert.run(randomUUID(), emailDigest, sealAddress(this.secret, email), language, brand ? JSON.stringify(brand) : null,
-        report.sourceUrl, report.observedAt, item.label.replace("+", ""), Date.parse(item.dueAt), now);
+        report.sourceUrl, report.observedAt, item.label.replace("+", ""), dueAt, timezone, now);
     }
   }
 
-  /** Due pending follow-ups, oldest first, decrypted inside the store. */
+  /** Due pending follow-ups, oldest first, decrypted inside the store. A
+   * standing withdrawal always excludes the digest (U04.07). */
   dueFollowUps(now: number, limit: number): DueFollowUp[] {
-    const rows = this.db.prepare(`SELECT * FROM follow_ups WHERE status='pending' AND due_at <= ? ORDER BY due_at, id LIMIT ?`)
-      .all(now, Math.max(1, Math.min(limit, 20))) as Array<RecordRow & { email_sealed: string; url: string; observed_at: string; milestone: string; due_at: number; attempts: number }>;
+    const rows = this.db.prepare(`SELECT * FROM follow_ups WHERE status='pending' AND due_at <= ?
+      AND email_digest NOT IN (SELECT email_digest FROM unsubscribes) ORDER BY due_at, id LIMIT ?`)
+      .all(now, Math.max(1, Math.min(limit, 20))) as Array<RecordRow & { email_sealed: string; url: string; observed_at: string; milestone: string; due_at: number; attempts: number; timezone: string | null }>;
     const due: DueFollowUp[] = [];
     for (const row of rows) {
       const email = openAddress(this.secret, row.email_sealed);
       if (!email) { this.db.prepare(`UPDATE follow_ups SET status='failed', error='unsealed', attempts=attempts+1 WHERE id=?`).run(row.id); continue; }
+      const timezone = row.timezone ?? "UTC";
       due.push({ id: row.id, email, language: row.language, brand: row.brand ? JSON.parse(row.brand) as WhiteLabelBrand : null,
-        url: row.url, observedAt: row.observed_at, milestone: row.milestone as ScheduledMilestone, dueAt: new Date(row.due_at).toISOString(), attempts: row.attempts });
+        url: row.url, observedAt: row.observed_at, milestone: row.milestone as ScheduledMilestone, dueAt: new Date(row.due_at).toISOString(), attempts: row.attempts,
+        timezone, unsubscribeToken: `${row.email_digest}.${this.digest(`unsubscribe:${row.email_digest}`)}` });
     }
     return due;
   }
@@ -245,8 +291,10 @@ export class ReportAccessService {
   }
 
   /** Follow-up plan for a verified session (recipient and page only; the
-   * address itself never leaves the store). */
-  authorisedFollowUps(id: unknown, token: unknown): { followUps: Array<{ milestone: string; dueAt: string; status: string; sentAt: number | null; attempts: number }> } {
+   * address itself never leaves the store). U04.07: the plan carries the
+   * timezone, each row's first-observation date (source freshness) and the
+   * self-service withdrawal state. */
+  authorisedFollowUps(id: unknown, token: unknown): { followUps: Array<{ milestone: string; dueAt: string; observedAt: string; status: string; sentAt: number | null; attempts: number }>; timezone: string; subscribed: boolean; unsubscribeToken: string | null } {
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/.test(id) || typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
       throw new ReportAccessError(401, "verification_required");
     }
@@ -257,10 +305,13 @@ export class ReportAccessService {
       .get(this.digest(`session:${token}`), id, now, now - RETENTION_MS) as { payload: string; email_digest: string } | undefined;
     if (!row) throw new ReportAccessError(401, "verification_required");
     const url = (JSON.parse(row.payload) as FreeReport360).sourceUrl;
-    const rows = this.db.prepare(`SELECT milestone, due_at, status, sent_at, attempts FROM follow_ups
+    const rows = this.db.prepare(`SELECT milestone, due_at, observed_at, status, sent_at, attempts, COALESCE(timezone,'UTC') AS timezone FROM follow_ups
       WHERE email_digest = ? AND url = ? ORDER BY due_at`).all(row.email_digest, url) as
-      Array<{ milestone: string; due_at: number; status: string; sent_at: number | null; attempts: number }>;
-    return { followUps: rows.map(r => ({ milestone: r.milestone, dueAt: new Date(r.due_at).toISOString(), status: r.status, sentAt: r.sent_at, attempts: r.attempts })) };
+      Array<{ milestone: string; due_at: number; observed_at: string; status: string; sent_at: number | null; attempts: number; timezone: string }>;
+    const subscribed = !this.unsubscribed(row.email_digest);
+    return { followUps: rows.map(r => ({ milestone: r.milestone, dueAt: new Date(r.due_at).toISOString(), observedAt: r.observed_at, status: r.status, sentAt: r.sent_at, attempts: r.attempts })),
+      timezone: rows[0]?.timezone ?? "UTC", subscribed,
+      unsubscribeToken: subscribed ? `${row.email_digest}.${this.digest(`unsubscribe:${row.email_digest}`)}` : null };
   }
 
   verify(input: { id: unknown; email: unknown; code: unknown }): { token: string; expiresIn: number } {

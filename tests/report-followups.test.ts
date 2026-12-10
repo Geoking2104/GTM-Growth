@@ -12,7 +12,7 @@ import { mountReportAccessApi } from "../src/report-access/router.js";
 import { renderReportPdf } from "../src/report-access/export.js";
 import { parseBrand } from "../src/report-access/brand.js";
 import { followUpSuggestionFor } from "../src/impact/follow-ups.js";
-import { parseFollowUpChoice, sealAddress, openAddress, followUpMailText, FOLLOWUP_REPORT_NOTE, dispatchDueFollowUps, type FollowUpMail } from "../src/report-access/follow-ups.js";
+import { parseFollowUpChoice, sealAddress, openAddress, followUpMailText, FOLLOWUP_REPORT_NOTE, FOLLOWUP_FRESHNESS_NOTE, parseTimezone, zonedDueAt, dispatchDueFollowUps, type FollowUpMail } from "../src/report-access/follow-ups.js";
 import { runDueJobs } from "../src/console/ops-scheduler.js";
 import type { TenantStore } from "../src/tenants/store.js";
 import type { FreeReport360 } from "../src/freeread/report360.js";
@@ -241,5 +241,140 @@ describe("scheduled J+14/J+28 follow-ups", () => {
     delete process.env.REPORT_FOLLOW_UPS_ENABLED;
     const idle = await runDueJobs({ tenantStore: { list: () => [] } as unknown as TenantStore, now: () => new Date(FIXED_NOW) });
     expect(idle.details.find(d => d.job === "report-follow-ups")).toBeUndefined();
+  });
+});
+
+describe("U04.07 — durable schedule: timezone, unsubscribe, freshness", () => {
+  it("accepts one explicit IANA timezone and refuses everything else", () => {
+    expect(parseTimezone(undefined)).toBe("UTC");
+    expect(parseTimezone(null)).toBe("UTC");
+    expect(parseTimezone("")).toBe("UTC");
+    expect(parseTimezone("Europe/Paris")).toBe("Europe/Paris");
+    expect(parseTimezone("America/New_York")).toBe("America/New_York");
+    expect(parseTimezone("Not a Zone")).toBeNull();
+    expect(parseTimezone("not/../../a/zone")).toBeNull();
+    expect(parseTimezone(42)).toBeNull();
+  });
+
+  it("resolves every milestone at local midnight in the recipient's timezone", () => {
+    // UTC keeps the historical day boundary exactly.
+    expect(new Date(zonedDueAt("2026-11-16T13:00:00Z", 14, "UTC")!).toISOString()).toBe("2026-11-30T00:00:00.000Z");
+    // Paris is UTC+1 in November: local midnight is one hour before UTC midnight.
+    expect(new Date(zonedDueAt("2026-11-16T13:00:00Z", 14, "Europe/Paris")!).toISOString()).toBe("2026-11-29T23:00:00.000Z");
+    // Same zone in June is UTC+2 (summer time): local midnight shifts accordingly.
+    expect(new Date(zonedDueAt("2026-06-01T10:00:00Z", 14, "Europe/Paris")!).toISOString()).toBe("2026-06-14T22:00:00.000Z");
+    // A winter schedule crossing into summer time keeps the local wall-clock date.
+    expect(new Date(zonedDueAt("2026-03-01T09:00:00Z", 28, "Europe/Paris")!).toISOString()).toBe("2026-03-28T23:00:00.000Z");
+    expect(zonedDueAt("not a date", 14, "UTC")).toBeNull();
+    expect(zonedDueAt("2026-11-16T13:00:00Z", 14, "Not a Zone")).toBeNull();
+  });
+
+  it("stores the timezone with the durable schedule and refuses an unknown zone", async () => {
+    const { service, raw } = newFileService();
+    await service.invite({ email: "client@example.org", url: report.sourceUrl, language: "fr", ip: "1.2.3.4", followUp: "auto", timezone: "Europe/Paris" }, async () => report, async () => {});
+    const rows = raw.prepare("SELECT milestone, due_at, timezone FROM follow_ups ORDER BY milestone").all() as Array<{ milestone: string; due_at: number; timezone: string }>;
+    expect(rows).toHaveLength(2);
+    expect(rows.every(r => r.timezone === "Europe/Paris")).toBe(true);
+    expect(new Date(rows[0].due_at).toISOString()).toBe("2026-11-29T23:00:00.000Z");
+    expect(new Date(rows[1].due_at).toISOString()).toBe("2026-12-13T23:00:00.000Z");
+    // An unknown zone is refused at the service boundary before anything is stored.
+    await expect(service.invite({ email: "client@example.org", url: report.sourceUrl, language: "fr", ip: "1.2.3.4", followUp: "auto", timezone: "Mars/Olympus" }, async () => report, async () => {})).rejects.toMatchObject({ code: "invalid_timezone" });
+    expect((raw.prepare("SELECT COUNT(*) AS c FROM follow_ups").get() as { c: number }).c).toBe(2);
+  });
+
+  it("withdraws the recipient durably: pending rows stop, later opt-ins never reschedule", async () => {
+    const { service, raw } = newFileService();
+    await service.invite({ email: "client@example.org", url: report.sourceUrl, language: "fr", ip: "1.2.3.4", followUp: "auto" }, async () => report, async () => {});
+    expect((raw.prepare("SELECT COUNT(*) AS c FROM follow_ups WHERE status='pending'").get() as { c: number }).c).toBe(2);
+    const token = service.unsubscribeToken("client@example.org");
+    // The token is pseudonymous: digest plus HMAC, no address inside.
+    expect(token).toMatch(/^[0-9a-f]{64}\.[0-9a-f]{64}$/);
+    expect(token).not.toContain("client@example.org");
+    expect(service.unsubscribeFollowUps(token)).toBe(true);
+    expect((raw.prepare("SELECT COUNT(*) AS c FROM follow_ups WHERE status='pending'").get() as { c: number }).c).toBe(0);
+    expect(raw.prepare("SELECT 1 FROM unsubscribes WHERE email_digest=?").get((token.split(".")[0]))).toBeTruthy();
+    // A new agency opt-in for the withdrawn address schedules nothing.
+    await service.invite({ email: "client@example.org", url: report.sourceUrl, language: "fr", ip: "1.2.3.4", followUp: "auto" }, async () => report, async () => {});
+    expect((raw.prepare("SELECT COUNT(*) AS c FROM follow_ups").get() as { c: number }).c).toBe(0);
+    // Nothing is due for a withdrawn recipient even if a row survived.
+    expect(service.dueFollowUps(Date.parse("2026-12-31T10:00:00Z"), 10)).toHaveLength(0);
+    // Forged or malformed tokens never unsubscribe anyone.
+    expect(service.unsubscribeFollowUps(`${token.split(".")[0]}.${"0".repeat(64)}`)).toBe(false);
+    expect(service.unsubscribeFollowUps(`${"a".repeat(64)}.${token.split(".")[1]}`)).toBe(false);
+    expect(service.unsubscribeFollowUps("nonsense")).toBe(false);
+    expect(raw.prepare("SELECT COUNT(*) AS c FROM unsubscribes").get()).toEqual({ c: 1 });
+  });
+
+  it("carries the freshness disclosure and the self-service unsubscribe link in every scheduled mail", async () => {
+    const { service } = newFileService();
+    await service.invite({ email: "client@example.org", url: report.sourceUrl, language: "fr", ip: "1.2.3.4", brand: parseBrand({ name: "Studio Némo" }), followUp: "auto" }, async () => report, async () => {});
+    const mails: FollowUpMail[] = [];
+    const result = await dispatchDueFollowUps({
+      store: service,
+      reader: async () => ({ observedAt: fresh.observedAt, sourceUrl: report.sourceUrl, blob: JSON.stringify(fresh) }),
+      send: async mail => { mails.push(mail); },
+      renderPdf: (rep, language, opts) => renderReportPdf(rep as FreeReport360, language, { brand: opts?.brand ?? null }),
+      suggestionFor: followUpSuggestionFor,
+      reportNote: FOLLOWUP_REPORT_NOTE,
+      publicOrigin: "https://agency.example.org",
+      now: () => new Date(FIXED_NOW),
+    });
+    expect(result.sent).toBe(1);
+    const mail = mails[0];
+    const token = service.unsubscribeToken("client@example.org");
+    expect(mail.unsubscribeUrl).toBe(`https://agency.example.org/report/?lang=fr&unsubscribe=${token}`);
+    const text = followUpMailText("fr", mail.brand, mail.milestone, mail.observedAt, mail.measuredAt, mail.url, mail.suggestion.fr, FOLLOWUP_REPORT_NOTE, mail.unsubscribeUrl);
+    expect(text.text).toContain(FOLLOWUP_FRESHNESS_NOTE.fr);
+    expect(text.text).toContain(mail.unsubscribeUrl);
+    expect(text.text).toContain("désinscription définitive");
+    expect(text.text).not.toContain("demandez à votre agence");
+    const en = followUpMailText("en", null, "J28", mail.observedAt, mail.measuredAt, mail.url, mail.suggestion.en, FOLLOWUP_REPORT_NOTE, mail.unsubscribeUrl);
+    expect(en.text).toContain(FOLLOWUP_FRESHNESS_NOTE.en);
+    // Without a link (legacy callers) the honest wording stays, freshness stays.
+    const legacy = followUpMailText("fr", null, "J14", mail.observedAt, mail.measuredAt, mail.url, mail.suggestion.fr, FOLLOWUP_REPORT_NOTE);
+    expect(legacy.text).toContain(FOLLOWUP_FRESHNESS_NOTE.fr);
+    expect(legacy.text).toContain("demandez à votre agence");
+  });
+
+  it("serves the plan with timezone, freshness dates and withdrawal state, then unsubscribes through the router", async () => {
+    const service = new ReportAccessService({ dbPath: ":memory:", secret: SECRET, now: () => FIXED_NOW });
+    stores.push(service);
+    let sent: ReportInvitation | undefined;
+    const app = express(); app.use(express.json());
+    mountReportAccessApi(app, { service, send: async data => { sent = data; }, reader: async () => report, publicOrigin: "http://localhost", validateUrl: async () => ({ ok: true, url: "https://example.com/" }) });
+    const server = app.listen(0, "127.0.0.1"); servers.push(server);
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/report-access`;
+    const headers = { Origin: "http://localhost", "Content-Type": "application/json" };
+    // An unknown timezone is refused on the route.
+    const badZone = await fetch(`${base}/invite`, { method: "POST", headers, body: JSON.stringify({ url: "https://example.com/", email: "client@example.org", language: "fr", followUp: "auto", timezone: "Mars/Olympus" }) });
+    expect(badZone.status).toBe(400);
+    expect(await badZone.json()).toMatchObject({ error: "invalid_timezone" });
+    const invite = await fetch(`${base}/invite`, { method: "POST", headers, body: JSON.stringify({ url: "https://example.com/", email: "client@example.org", language: "fr", followUp: "auto", timezone: "Europe/Paris" }) });
+    expect(invite.status).toBe(201);
+    const verify = await fetch(`${base}/verify`, { method: "POST", headers, body: JSON.stringify({ id: sent!.id, email: "client@example.org", code: sent!.code }) });
+    expect(verify.status).toBe(200);
+    const cookie = verify.headers.get("set-cookie")?.split(";")[0] ?? "";
+    const plan = await fetch(`${base}/follow-ups?id=${sent!.id}`, { headers: { Origin: "http://localhost", Cookie: cookie ?? "" } });
+    expect(plan.status).toBe(200);
+    const payload = await plan.json() as { followUps: Array<{ milestone: string; dueAt: string; observedAt: string; status: string }>; timezone: string; subscribed: boolean; unsubscribeToken: string | null };
+    expect(payload.timezone).toBe("Europe/Paris");
+    expect(payload.subscribed).toBe(true);
+    expect(payload.unsubscribeToken).toMatch(/^[0-9a-f]{64}\.[0-9a-f]{64}$/);
+    expect(payload.followUps[0].observedAt).toBe("2026-11-16T13:00:00Z");
+    expect(JSON.stringify(payload)).not.toContain("@");
+    // Cross-origin withdrawals are refused; a valid token unsubscribes in one call.
+    const cross = await fetch(`${base}/follow-ups/unsubscribe`, { method: "POST", headers: { Origin: "https://attacker.example", "Content-Type": "application/json" }, body: JSON.stringify({ token: payload.unsubscribeToken }) });
+    expect(cross.status).toBe(403);
+    const invalid = await fetch(`${base}/follow-ups/unsubscribe`, { method: "POST", headers, body: JSON.stringify({ token: "nonsense" }) });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ error: "invalid_unsubscribe_token" });
+    const done = await fetch(`${base}/follow-ups/unsubscribe`, { method: "POST", headers, body: JSON.stringify({ token: payload.unsubscribeToken }) });
+    expect(done.status).toBe(200);
+    expect(await done.json()).toMatchObject({ ok: true, unsubscribed: true });
+    const after = await fetch(`${base}/follow-ups?id=${sent!.id}`, { headers: { Origin: "http://localhost", Cookie: cookie ?? "" } });
+    const planAfter = await after.json() as { subscribed: boolean; unsubscribeToken: string | null };
+    expect(planAfter.subscribed).toBe(false);
+    expect(planAfter.unsubscribeToken).toBeNull();
   });
 });
