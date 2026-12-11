@@ -43,6 +43,11 @@ export interface DecisionState {
   studioReports?: import("../report/studio.js").StudioReport[];
   siteAuditJobs?: import("./site-audit-pro.js").SiteAuditJob[];
   freeRankHistory?: import("./free-rank-history.js").RankHistorySnapshot[];
+  /** G01.05 — Dated authorized backlink samples, bounded page-level
+   * verifications and local CRM prospect drafts. */
+  freeBacklinkHistory?: import("./free-backlink-history.js").BacklinkSnapshot[];
+  backlinkVerifications?: import("./free-backlink-history.js").LinkVerification[];
+  backlinkProspectDrafts?: import("./free-backlink-history.js").BacklinkProspectDraft[];
   growthMemory?: { revision: number; memory: import("./free-seo.js").GrowthMemory; updatedAt: string };
   version: number; reviews: Review[]; audits: any[]; evidence: IntentEvidence[]; pins: IntentPin[];
   auditLog: Array<{ at: string; actor: string; action: string; target: string }>;

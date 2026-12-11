@@ -11,6 +11,11 @@ const page = z.string().url().max(2048).refine(v=>{const u=new URL(v);return ["h
 const edge = z.object({from:host,to:host,sourceUrl:page.optional(),targetUrl:page.optional(),anchor:z.string().max(300).optional(),rel:z.string().max(100).optional()}).strict();
 const sample = z.object({observedOn:day,source:z.enum(["tenant-export","common-crawl-graph"]),reference:z.string().trim().min(1).max(200),authorised:z.literal(true),edges:z.array(edge).min(1).max(1000)}).strict();
 type Sample=z.infer<typeof sample>;
+/** Shared strict parsing for one authorized import sample, used by the
+ * analysis route and the G01.05 history save route. */
+export function parseBacklinkSample(raw: unknown): Sample {
+  return sample.parse(raw);
+}
 function within(h:string,domains:Set<string>){return [...domains].some(d=>h===d||h.endsWith("."+d));}
 export function analyseBacklinks(input:Sample,own:Set<string>,rivals:Set<string>){
   const unique=new Map<string,z.infer<typeof edge>>();
