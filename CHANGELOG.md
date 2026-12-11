@@ -4,6 +4,33 @@
 
 ### Added
 
+- Versioned control qualification registry (G02.01): every one of the 42
+  approved GEO v2 controls and 64 technical SEO checks is now qualified
+  against a versioned registry (src/geo/score/v2/control-registry.ts,
+  version control-qualification-1) with a deterministic three-valued rule —
+  applicable, not_applicable or unknown — over the closed-world fact
+  vocabulary of the existing applicability engine, extended with ten new
+  facts (url_is_https, images/forms/iframes availability, declared hreflang
+  alternates and fetched alternate pages, articles, JSON-LD scripts,
+  declared script/stylesheet resources, link graph). The artifact pattern is
+  explicit: accessibility controls (R01, L01, J01) stay applicable when an
+  artifact is missing (a measured failure, never an exemption) while the
+  analysis controls over that artifact (R02-R05, D02, L02-L06, J02-J06)
+  are not applicable without it; technical not-applicable qualification
+  reconciles with the static engine's own not-applicable semantics (HSTS on
+  plain HTTP, images, forms, iframes, articles, JSON-LD scripts, declared
+  resources, hreflang alternates and the multi-page link graph); rendering
+  controls (P01-P04, computed contrast, keyboard, render parity, local
+  browser performance) require a verified domain and a recorded render
+  (G02.03). PR #146's reconciled criteria (shared 20-60 title rule, R02
+  explicit vs generic * allowance, R05 fallback bots, B03 named criteria)
+  are quoted in the registry, never redefined, and the original approved
+  GEO v2 grid (v2.0.0, 42 controls / 100 points) and technical catalogue
+  (technical-static-4) remain the single sources of truth: the registry
+  validates loudly against both so any future control forces an explicit
+  qualification decision. Missing facts stay unknown — never a failure nor
+  an awarded point — and every qualification retains the exact deciding
+  facts as evidence (tests/geo-score-v2-control-registry.test.ts).
 - Competitor content/offer change monitoring (G01.07): registered competitor
   domains (project memory) can now be watched on one to three exact https
   pages with a user-controlled 1..90 day cadence

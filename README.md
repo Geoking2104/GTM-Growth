@@ -32,7 +32,7 @@ approval.
 
 ## Local-first Growth Intelligence
 
-The independent [Technical SEO health](docs/technical/TECHNICAL-SEO-HEALTH.md) pilot adds 64 versioned checks, static accessibility/security screening, observed hreflang, link graph, document performance and image checks, and comparable-sample release gates. An isolated offline operator worker compares raw/desktop/mobile DOM fields without importing them into production scores. Browser-only observations remain unknown until instrumented; GEO v2 is unchanged.
+The independent [Technical SEO health](docs/technical/TECHNICAL-SEO-HEALTH.md) pilot adds 64 versioned checks, static accessibility/security screening, observed hreflang, link graph, document performance and image checks, and comparable-sample release gates. An isolated offline operator worker compares raw/desktop/mobile DOM fields without importing them into production scores. Browser-only observations remain unknown until instrumented; GEO v2 is unchanged. A versioned control qualification registry (G02.01) binds all 42 GEO v2 controls and 64 technical checks to deterministic applicable/not-applicable/unknown rules, keeps the exact deciding facts as evidence and quotes the PR #146 reconciled criteria; the approved GEO weights are untouched.
 
 **No paid third-party data API or mandatory proprietary SaaS is required for the new research, agent or report workflows.** Use authorised first-party evidence, local imports and local computation. Optional Google/Bing sources are not open-source software; they are optional sources of the customer's own data. Self-hosting, compute and optional provider usage may still incur costs. Existing commercial connectors remain separate, explicitly configured legacy options.
 
