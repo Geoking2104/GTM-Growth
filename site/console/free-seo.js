@@ -1,6 +1,7 @@
 import { renderFreeBacklinks, renderBacklinkHistory } from "./free-backlinks.js";
 import { renderFreePrompts } from "./free-prompts.js";
 import { renderRankHistory, renderCompetitorRankHistory, renderTrendHeatmap } from "./free-rank-history.js";
+import { renderCompetitorMonitor } from "./free-competitor-monitor.js";
 import { renderSiteAuditPro } from "./site-audit-pro.js";
 import { el } from "./render.js";
 import { LANG } from "./i18n.js";
@@ -34,7 +35,7 @@ export function renderFreeSeo({api,state}) {
     if(d.clusters?.length){const groups=el("details","decision-details");groups.append(el("summary","",L("Groupes lexicaux et pages cibles","Lexical clusters and target pages")+" ("+d.clusters.length+")"));for(const g of d.clusters){groups.append(el("strong","",g.label),el("p","c-note",g.queries.join(" · ")),el("p","c-note",g.pages.join(" · ")||L("Aucune page observée","No observed page")));}output.append(groups);}
     for(const row of d.rows){const item=el("article","free-seo-observation");item.append(el("strong","",row.query),el("p","c-note",L("Meilleure position observée par page : ","Best observed page position: ")+(row.bestObservedPagePosition??"—")));if(row.multiplePages)item.append(el("p","c-note",L("Plusieurs pages : cannibalisation à vérifier, non démontrée.","Multiple pages: review potential cannibalization, not proof.")));for(const o of row.observations)item.append(el("p","c-note",(o.page||"—")+" · "+L("Clics ","Clicks ")+(o.clicks??"—")+" · "+L("Impressions ","Impressions ")+(o.impressions??"—")));output.append(item);}
   }catch(e){message.textContent=e.message;}finally{search.disabled=false;}};
-  root.append(renderRankImport(api,state),renderRankHistory(api),renderCompetitorRankHistory(api),renderTrendHeatmap(api),renderFreeBacklinks({api,state}),renderBacklinkHistory({api,state}),renderFreePrompts({api,state}),renderSiteAuditPro({api,state}));
+  root.append(renderRankImport(api,state),renderRankHistory(api),renderCompetitorRankHistory(api),renderTrendHeatmap(api),renderCompetitorMonitor({api,state}),renderFreeBacklinks({api,state}),renderBacklinkHistory({api,state}),renderFreePrompts({api,state}),renderSiteAuditPro({api,state}));
   return root;
 }
 

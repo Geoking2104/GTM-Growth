@@ -48,6 +48,12 @@ export interface DecisionState {
   freeBacklinkHistory?: import("./free-backlink-history.js").BacklinkSnapshot[];
   backlinkVerifications?: import("./free-backlink-history.js").LinkVerification[];
   backlinkProspectDrafts?: import("./free-backlink-history.js").BacklinkProspectDraft[];
+  /** G01.07 — Competitor content/offer change monitoring: user-configured
+   * monitors over registered competitor domains, dated authorized bounded-fetch
+   * snapshots and deduplicated change alerts. */
+  freeCompetitorMonitors?: import("./free-competitor-monitor.js").CompetitorMonitor[];
+  freeCompetitorMonitorSnapshots?: import("./free-competitor-monitor.js").MonitorSnapshot[];
+  freeCompetitorMonitorAlerts?: import("./free-competitor-monitor.js").MonitorAlert[];
   growthMemory?: { revision: number; memory: import("./free-seo.js").GrowthMemory; updatedAt: string };
   version: number; reviews: Review[]; audits: any[]; evidence: IntentEvidence[]; pins: IntentPin[];
   auditLog: Array<{ at: string; actor: string; action: string; target: string }>;
