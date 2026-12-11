@@ -4,6 +4,35 @@
 
 ### Added
 
+- Backlink history, bounded authorized verification, gap analysis and CRM
+  prospect drafts (G01.05): the authorized link samples analysed by the free
+  backlinks panel can now be kept as dated snapshots
+  (src/console/free-backlink-history.ts) and compared over time. The
+  read-only /api/console/decision/free-backlink-history route (members
+  included) groups the saved samples into matched method cohorts — a
+  tenant-export sample is never compared with a common-crawl-graph sample —
+  and accepts strict source and referring-host filters (unknown fields
+  rejected). Every host series keeps one point per observation date with its
+  own-directed and competitor-directed edge counts, and the evidence kind of
+  the own links: `host-graph-edge`, `page-evidence`, or
+  `confirmed-editorial` only when a recorded bounded authorized
+  verification covers the observed page pair. Verifications
+  (/decision/free-backlink-history/verify, admins, explicit confirmation)
+  are human attestations bounded to one page pair of a saved sample with
+  page evidence: a host-graph edge can never be confirmed as an editorial
+  link, and only pairs whose target is the tenant's own domain qualify.
+  Omitted dates are reported as omissions, never as proof of absence, and
+  the gap analysis lists only hosts that link to a registered competitor in
+  the submitted samples without any own-directed link there
+  (status `own-link-not-in-sample`, first/last observation dates and sample
+  counts kept). CRM prospect drafts are local decision-store records built
+  from that gap evidence (bounded capacity, idempotent, explicit
+  confirmation) and can be materialized once into the existing native CRM
+  contact record; no email, no remote write and no autonomous outreach.
+  Versioned method `backlink-history-v1`, provenance `tenant-import`,
+  coverage `submitted-edges-only`, third-party cost 0 USD; no second
+  research store and no new data vendor (tests/free-backlink-history.test.ts,
+  tests/free-backlink-history-ui.test.ts, site/console/free-backlinks.js).
 - Competitor rank and positioning history over matched cohorts (G01.04): the
   dated SERP snapshots already stored by the free rank history are now
   compared across their recorded dimensions. The read-only
