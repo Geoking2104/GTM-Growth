@@ -4,6 +4,33 @@
 
 ### Added
 
+- Competitor content/offer change monitoring (G01.07): registered competitor
+  domains (project memory) can now be watched on one to three exact https
+  pages with a user-controlled 1..90 day cadence
+  (src/console/free-competitor-monitor.ts, method competitor-monitor-v1,
+  declared bot GTMGrowthGEO). Every check is one bounded, user-triggered and
+  explicitly authorized fetch of a single page (10 s timeout, 2 MB cap,
+  redirects must stay on the monitored domain): the competitor's robots.txt
+  is fetched first and evaluated for our declared agent with RFC 9309
+  longest-match semantics — a blocked path is never fetched, an unreachable
+  robots.txt (server error or off-domain redirect) is treated conservatively
+  and the page is not fetched either, while a missing (4xx) robots.txt
+  leaves the path allowed. A snapshot only keeps the observed page content
+  (title, meta description, headings, offer fragments around observed
+  prices or promo keywords) and alerts are structured before/after diff
+  evidence deduplicated by change fingerprint with an occurrence counter;
+  a fetch failure (http status, non-HTML, off-host redirect, network
+  error) is never turned into a snapshot, an alert or a content change, and
+  no market volume, CPC or difficulty is ever invented. The cadence is
+  enforced per page with the next eligible date disclosed, no run happens
+  without explicit confirmation and authorization, there is no autonomous
+  background crawling, and the bounded snapshot (60) and alert (200)
+  capacities evict oldest-first with the eviction disclosed. Routes:
+  read-only /api/console/decision/free-competitor-monitor (members, strict
+  domain/page filters, unknown fields rejected), plus /configure, /run and
+  /delete for admins (tests/free-competitor-monitor.test.ts,
+  tests/free-competitor-monitor-ui.test.ts,
+  site/console/free-competitor-monitor.js).
 - Trend detection, geographic/offer segmentation and opportunity heatmaps
   (G01.06): the dated SERP samples already kept by the imported rank history
   (G01.04) are now compared over time without any second research store

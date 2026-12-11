@@ -8,6 +8,7 @@ import { freePromptRoutes } from "./free-prompt-research.js";
 import { freeRankHistoryRoutes } from "./free-rank-history.js";
 import { competitorRankHistoryRoutes } from "./competitor-rank-history.js";
 import { freeTrendHeatmapRoutes } from "./free-trend-heatmap.js";
+import { freeCompetitorMonitorRoutes } from "./free-competitor-monitor.js";
 import { siteAuditProRoutes } from "./site-audit-pro.js";
 import { tokens } from "./keywords.js";
 import type { ConsoleRoute, HandlerContext } from "./util.js";
@@ -89,6 +90,7 @@ export const freeSeoRoutes: ConsoleRoute[] = [
   ...freeRankHistoryRoutes,
   ...competitorRankHistoryRoutes,
   ...freeTrendHeatmapRoutes,
+  ...freeCompetitorMonitorRoutes,
   {path:"/decision/growth-memory",needsUrl:false,handler:async ctx=>projectMemory(ctx)},
   {path:"/decision/growth-memory/save",needsUrl:false,adminOnly:true,handler:async ctx=>saveProjectMemory(ctx)},
   {path:"/decision/free-rank-comparison",needsUrl:false,handler:async ctx=>compareImportedRanks(ctx)},
