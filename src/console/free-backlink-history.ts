@@ -299,14 +299,15 @@ export function backlinkHistory(ctx: HandlerContext, deps: BacklinkHistoryDeps =
   const { tenant } = decisionPrincipal(ctx);
   const read = deps.readState ?? ((tenantId: string) => readDecision(tenantId));
   const scoped = scopedState(tenant, read(tenant.id));
-  const snapshots = (scoped.state.freeBacklinkHistory ?? []).filter((s: BacklinkSnapshot) => s.scope === scoped.scope);
+  const snapshots: BacklinkSnapshot[] = (scoped.state.freeBacklinkHistory ?? []).filter((s: BacklinkSnapshot) => s.scope === scoped.scope);
+  const verifications: LinkVerification[] = scoped.state.backlinkVerifications ?? [];
+  const drafts: BacklinkProspectDraft[] = (scoped.state.backlinkProspectDrafts ?? []).filter((d: BacklinkProspectDraft) => d.scope === scoped.scope);
   const report = buildBacklinkHistory(
     snapshots, scoped.own, scoped.rivals,
-    scoped.state.backlinkVerifications ?? [],
+    verifications,
     parseBacklinkHistoryFilters(ctx.body),
   );
-  report.drafts = (scoped.state.backlinkProspectDrafts ?? [])
-    .filter((d: BacklinkProspectDraft) => d.scope === scoped.scope)
+  report.drafts = drafts
     .map((d: BacklinkProspectDraft): BacklinkDraftView => ({ id: d.id, domain: d.domain, status: d.status, createdAt: d.createdAt, competitors: d.competitors, firstSeen: d.firstSeen, lastSeen: d.lastSeen, rationale: d.rationale, ...(d.profileId ? { profileId: d.profileId } : {}) }))
     .sort((a, b) => a.domain.localeCompare(b.domain));
   return report;
@@ -359,7 +360,8 @@ export function verifyBacklinkLink(ctx: HandlerContext, deps: BacklinkHistoryDep
   const read = deps.readState ?? ((tenantId: string) => readDecision(tenantId));
   const scoped = scopedState(tenant, read(tenant.id));
   const sampleId = idOf(input, "sampleId");
-  const snapshot = (scoped.state.freeBacklinkHistory ?? []).find((s: BacklinkSnapshot) => s.id === sampleId && s.scope === scoped.scope);
+  const snapshots: BacklinkSnapshot[] = scoped.state.freeBacklinkHistory ?? [];
+  const snapshot = snapshots.find(s => s.id === sampleId && s.scope === scoped.scope);
   if (!snapshot) throw new Error("BACKLINK_SAMPLE_NOT_FOUND");
   const host = new URL(sourceUrl).hostname;
   const edge = snapshot.sample.rows.find(r => r.from === host && r.sourceUrl === sourceUrl && r.targetUrl === targetUrl);
@@ -386,7 +388,7 @@ export function createProspectDraft(ctx: HandlerContext, deps: BacklinkHistoryDe
   const domain = domainOf(input);
   const read = deps.readState ?? ((tenantId: string) => readDecision(tenantId));
   const scoped = scopedState(tenant, read(tenant.id));
-  const snapshots = (scoped.state.freeBacklinkHistory ?? []).filter((s: BacklinkSnapshot) => s.scope === scoped.scope);
+  const snapshots: BacklinkSnapshot[] = (scoped.state.freeBacklinkHistory ?? []).filter((s: BacklinkSnapshot) => s.scope === scoped.scope);
   const seenIn = snapshots.filter(s => s.sample.prospects.some(p => p.domain === domain));
   if (!seenIn.length) throw new Error("BACKLINK_PROSPECT_NOT_IN_SAMPLE");
   const competitors = [...new Set(seenIn.flatMap(s => s.sample.prospects.find(p => p.domain === domain)!.competitors))].sort();
