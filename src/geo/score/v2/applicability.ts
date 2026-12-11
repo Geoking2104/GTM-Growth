@@ -7,7 +7,10 @@
  */
 export type ApplicabilityFact = "verified_domain" | "html_available" | "robots_available" |
   "llms_available" | "schema_available" | "rendered_dom_available" |
-  "site_is_local" | "site_is_ecommerce" | "site_is_saas" | "site_is_publisher";
+  "site_is_local" | "site_is_ecommerce" | "site_is_saas" | "site_is_publisher" |
+  "url_is_https" | "images_available" | "forms_available" | "iframes_available" |
+  "hreflang_available" | "alternate_pages_available" | "articles_available" |
+  "jsonld_scripts_available" | "declared_resources_available" | "link_graph_available";
 
 export type ApplicabilityRule =
   | { op: "fact"; name: ApplicabilityFact; value: boolean }
