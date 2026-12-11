@@ -114,7 +114,8 @@ it("sends only the selected filters", async () => {
   const panel = renderBacklinkHistory({ api, state: { me: { role: "tenant-admin" } } });
   document.body.append(panel);
   const source = panel.querySelector("select")! as HTMLSelectElement;
-  source.value = "common-crawl-graph";
+  // linkedom exposes a getter-only value on select elements, so the filter is set as an own property.
+  Object.defineProperty(source, "value", { value: "common-crawl-graph", configurable: true });
   const host = [...panel.querySelectorAll("input")].find(i => i.placeholder === "Hôte référent")! as HTMLInputElement;
   host.value = "press.com";
   byText(panel, "button", "Lire l’historique")!.click();
