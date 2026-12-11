@@ -94,7 +94,7 @@ it.each(["fr", "en"] as const)("renders the history with edge kinds and gaps kep
   expect(panel.textContent).toContain((lang === "fr" ? "Méthode : " : "Method: ") + "tenant-export");
   expect(panel.textContent).toContain("2026-12-01 (3) · 2026-12-08 (2)");
   expect(panel.textContent).toContain(lang === "fr" ? "paire d’URL (preuve page)" : "URL pair (page evidence)");
-  expect(panel.textContent).toContain(lang === "fr" ? "arête de graphe d’hôtes n'est pas un lien éditorial confirmé" : "not a confirmed editorial link");
+  expect(panel.textContent).toContain(lang === "fr" ? "arête de graphe d'hôtes n'est pas un lien éditorial confirmé" : "not a confirmed editorial link");
   expect(panel.textContent).toContain("blog.com");
   expect(panel.textContent).toContain(lang === "fr" ? "Écarts à vérifier (prospects)" : "Gaps to review (prospects)");
   expect(panel.textContent).toContain(lang === "fr" ? "pas une preuve d’absence" : "not proof of absence");
