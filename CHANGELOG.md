@@ -4,6 +4,27 @@
 
 ### Added
 
+- Trend detection, geographic/offer segmentation and opportunity heatmaps
+  (G01.06): the dated SERP samples already kept by the imported rank history
+  (G01.04) are now compared over time without any second research store
+  (src/console/free-trend-heatmap.ts, method trend-heatmap-v1). The read-only
+  /api/console/decision/free-rank-trends route (members included) accepts the
+  same strict engine/market/locale/device/depth filters plus a window size
+  (1..6): trends are computed only between two equal-size windows inside one
+  matched cohort — never across cohorts — and every window keeps its
+  observation dates with per-date sample sizes. Keywords are segmented by
+  the versioned G01.02 intent table (intent-rules-fr-en-v1) as the offer
+  dimension and by market and locale as the geographic dimension; segments
+  tally one disclosed contribution per matched cohort so incompatible
+  cohorts are never blended. The opportunity heatmap (heatmap-rules-v1,
+  market x locale x intent) grades cells only from observed positions and
+  trend tallies: a level other than insufficient-sample is claimed solely
+  with at least 3 compared queries, and `priority` additionally requires
+  more improving than declining queries with at least half of the compared
+  queries beyond position 10 in the recent window. A query missing from a
+  window stays non-compared (absence is never proof of absence) and no
+  search volume, CPC or keyword difficulty is invented or estimated
+  anywhere in the answer.
 - Backlink history, bounded authorized verification, gap analysis and CRM
   prospect drafts (G01.05): the authorized link samples analysed by the free
   backlinks panel can now be kept as dated snapshots
