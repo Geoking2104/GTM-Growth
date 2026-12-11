@@ -4,6 +4,18 @@
 
 ### Added
 
+- Durable multipage Site Audit Pro jobs (G02.02): the crawl frontier is now
+  persisted entry by entry (pending/active/done) in the decision store, so a
+  restart or retry loses nothing and never processes a page twice. A step
+  claims a bounded batch (at most five entries per call, one-page default kept
+  until load qualification) under one tenant-wide lease, commits each entry
+  exactly once under its lease token, reconciles expired leases with at most
+  two claim attempts per entry and refuses stale duplicate commits. Sitemap
+  URLs and sitemap indexes (.xml) expand recursively within explicit bounds
+  (ten files per job, depth three, 256 KB per file, one thousand parsed
+  locations), administrators can cancel a running audit with late commits
+  discarded, and tenant quotas stay bounded: five retained jobs, three active
+  jobs and one hundred pages per job.
 - Versioned control qualification registry (G02.01): every one of the 42
   approved GEO v2 controls and 64 technical SEO checks is now qualified
   against a versioned registry (src/geo/score/v2/control-registry.ts,
