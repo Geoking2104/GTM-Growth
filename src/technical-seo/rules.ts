@@ -1,12 +1,17 @@
 import {HtmlDoc,type HtmlNode} from "../geo/html.js";
 
 /** Independent technical SEO catalogue. No points enter the approved GEO grid. */
-export const TECHNICAL_RULE_VERSION="technical-static-4";
+export const TECHNICAL_RULE_VERSION="technical-static-5";
 export type Verdict="pass"|"fail"|"unknown"|"not-applicable";
+/** G02.04 — explicit measurement provenance: what the static crawl can measure itself
+ * (static), what only an isolated browser render can measure (browser), what
+ * requires another authorised instrument such as TLS or cookie inspection (instrument),
+ * and what requires an independent validator or manual editorial review (manual). */
+export type MeasurementClass="static"|"browser"|"instrument"|"manual";
 export type RuleCategory="core"|"accessibility"|"security"|"html"|"images"|"international"|"rendering"|"performance"|"links"|"trust";
 type Input={url:string;html:string;headers:Record<string,string>;doc:HtmlDoc;nodes:HtmlNode[]};
 type Observation={status:Verdict;count?:number};
-type Rule={id:string;category:RuleCategory;severity:"critical"|"warning";en:string;fr:string;fixEn:string;fixFr:string;run:(i:Input)=>Observation};
+type Rule={id:string;category:RuleCategory;severity:"critical"|"warning";en:string;fr:string;fixEn:string;fixFr:string;measurement:MeasurementClass;run:(i:Input)=>Observation};
 export type TechnicalFinding={id:string;status:Verdict;count?:number};
 const test=(ok:boolean,count?:number):Observation=>({status:ok?"pass":"fail",...(count===undefined?{}:{count})});
 const unknown=():Observation=>({status:"unknown"});
@@ -28,7 +33,7 @@ function explicitLabel(i:Input,n:HtmlNode){
  for(let p=n.parent;p;p=p.parent)if(p.tag==="label"&&i.doc.textOf(p).trim())return true;
  return false;
 }
-const rule=(id:string,category:RuleCategory,severity:Rule["severity"],en:string,fr:string,fixEn:string,fixFr:string,run:Rule["run"]):Rule=>({id,category,severity,en,fr,fixEn,fixFr,run});
+const rule=(id:string,category:RuleCategory,severity:Rule["severity"],en:string,fr:string,fixEn:string,fixFr:string,run:Rule["run"],measurement:MeasurementClass="static"):Rule=>({id,category,severity,en,fr,fixEn,fixFr,measurement,run});
 const rules:Rule[]=[
  rule("core.title.single","core","critical","One nonempty title","Un titre unique renseigné","Keep one descriptive title in head.","Conserver un titre descriptif dans head.",i=>test(i.doc.all("title").length===1&&!!i.doc.title(),i.doc.all("title").length)),
  rule("core.description.single","core","warning","One nonempty description","Une description unique renseignée","Provide one descriptive metadata value.","Renseigner une seule méta-description.",i=>test(meta(i,"description").length===1&&!!attr(meta(i,"description")[0],"content").trim(),meta(i,"description").length)),
@@ -41,8 +46,8 @@ const rules:Rule[]=[
  rule("a11y.button.name","accessibility","warning","Buttons have a static name signal","Signal de nom statique des boutons","Provide an accessible button name and verify the computed name.","Donner un nom accessible au bouton et vérifier son nom calculé.",i=>count(i.doc.all("button"),n=>!named(i,n))),
  rule("a11y.iframe.title","accessibility","warning","Frames have titles","Titres des cadres","Provide a descriptive iframe title.","Donner un titre descriptif aux iframes.",i=>count(i.doc.all("iframe"),n=>!attr(n,"title").trim())),
  rule("a11y.main.landmark","accessibility","warning","One main landmark signal","Un repère principal","Use one main content landmark; verify the accessibility tree.","Utiliser un repère principal et vérifier l'arbre d'accessibilité.",i=>test(i.nodes.filter(n=>n.tag==="main"||attr(n,"role").toLowerCase()==="main").length===1)),
- rule("a11y.contrast","accessibility","warning","Computed colour contrast","Contraste calculé","Measure computed contrast in an isolated browser.","Mesurer le contraste dans un navigateur isolé.",unknown),
- rule("a11y.keyboard","accessibility","warning","Keyboard and focus behaviour","Navigation clavier et focus","Test interactive keyboard behaviour and focus order.","Tester au clavier les interactions et l'ordre du focus.",unknown),
+ rule("a11y.contrast","accessibility","warning","Computed colour contrast","Contraste calculé","Measure computed contrast in an isolated browser.","Mesurer le contraste dans un navigateur isolé.",unknown,"browser"),
+ rule("a11y.keyboard","accessibility","warning","Keyboard and focus behaviour","Navigation clavier et focus","Test interactive keyboard behaviour and focus order.","Tester au clavier les interactions et l'ordre du focus.",unknown,"browser"),
  rule("security.https","security","critical","HTTPS response URL","URL de réponse HTTPS","Serve the page over valid HTTPS.","Servir la page en HTTPS valide.",i=>test(new URL(i.url).protocol==="https:")),
  rule("security.hsts","security","warning","Positive HSTS max-age","HSTS avec max-age positif","Review HSTS for an HTTPS deployment; enable after validating subdomain requirements.","Vérifier HSTS et les sous-domaines avant activation.",i=>{if(new URL(i.url).protocol!=="https:")return na();const m=/(?:^|;)\s*max-age\s*=\s*(\d+)/i.exec(header(i,"strict-transport-security"));return test(!!m&&Number(m[1])>0);}),
  rule("security.csp","security","warning","Enforcing CSP header present","En-tête CSP actif présent","Review a restrictive CSP; do not treat header presence as security proof.","Vérifier une CSP restrictive, pas seulement sa présence.",i=>test(!!header(i,"content-security-policy"))),
@@ -51,8 +56,8 @@ const rules:Rule[]=[
  rule("security.frame-policy","security","warning","Frame protection signal","Signal de protection des cadres","Review frame-ancestors or X-Frame-Options against allowed embeds.","Vérifier frame-ancestors ou X-Frame-Options selon les intégrations.",i=>test(/(?:^|;)\s*frame-ancestors\s+\S/i.test(header(i,"content-security-policy"))||/^(deny|sameorigin)$/i.test(header(i,"x-frame-options")))),
  rule("security.mixed-resource","security","warning","No explicit HTTP resource references","Aucune ressource HTTP explicite","Use HTTPS resources and verify the browser network trace.","Utiliser HTTPS et vérifier les requêtes navigateur.",i=>count(i.nodes.filter(n=>["img","script","iframe","video","audio","source","embed"].includes(n.tag)&&present(n,"src")||n.tag==="link"&&rel(n,"stylesheet")),n=>/^http:/i.test(attr(n,n.tag==="link"?"href":"src").trim()))),
  rule("security.insecure-form","security","critical","No explicit HTTP form destination","Aucune destination HTTP de formulaire","Submit forms over HTTPS and verify runtime destinations.","Envoyer les formulaires en HTTPS et vérifier leur destination réelle.",i=>count(i.doc.all("form"),n=>/^http:/i.test(attr(n,"action").trim()))),
- rule("security.tls-expiry","security","warning","TLS certificate expiry","Expiration du certificat TLS","Collect certificate dates using an authorised TLS instrument.","Collecter les dates du certificat avec un instrument TLS autorisé.",unknown),
- rule("security.cookies","security","warning","Cookie security attributes","Attributs de sécurité des cookies","Inspect individual Set-Cookie fields and session context; never retain values.","Examiner les attributs des cookies sans conserver leurs valeurs.",unknown),
+ rule("security.tls-expiry","security","warning","TLS certificate expiry","Expiration du certificat TLS","Collect certificate dates using an authorised TLS instrument.","Collecter les dates du certificat avec un instrument TLS autorisé.",unknown,"instrument"),
+ rule("security.cookies","security","warning","Cookie security attributes","Attributs de sécurité des cookies","Inspect individual Set-Cookie fields and session context; never retain values.","Examiner les attributs des cookies sans conserver leurs valeurs.",unknown,"instrument"),
  rule("html.doctype","html","warning","HTML5 doctype present","Doctype HTML5 présent","Declare the HTML5 doctype.","Déclarer le doctype HTML5.",i=>test(/^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype\s+html\s*>/i.test(i.html))),
  rule("html.charset","html","warning","Character encoding declared","Encodage déclaré","Declare UTF-8 in the response or early document head.","Déclarer UTF-8 dans la réponse ou l'en-tête du document.",i=>test(/charset\s*=/i.test(header(i,"content-type"))||i.doc.all("meta").some(n=>!!attr(n,"charset").trim()))),
  rule("images.dimensions","images","warning","Image dimension attributes","Dimensions des images","Declare intrinsic dimensions or reserve space in CSS; verify layout.","Déclarer les dimensions ou réserver l'espace CSS puis vérifier le rendu.",i=>count(i.doc.all("img"),n=>!(/^[1-9]\d*$/.test(attr(n,"width"))&&/^[1-9]\d*$/.test(attr(n,"height"))))),
@@ -83,19 +88,28 @@ const rules:Rule[]=[
  rule("trust.contact-link","trust","warning","Contact destination signal","Signal de contact","Review a reachable contact destination and actual business details.","Vérifier une destination de contact et les coordonnées réelles.",i=>test(i.doc.all("a").some(n=>{const h=attr(n,"href");if(/^mailto:|^tel:/i.test(h))return true;try{return /(?:^|\/)(?:contact|contact-us|nous-contacter)(?:\/|\.html?$|$)/i.test(new URL(h,i.url).pathname);}catch{return false;}}))),
  rule("trust.about-link","trust","warning","About destination signal","Signal de présentation","Review an identifiable business/about page; existence and accuracy require verification.","Vérifier la page de présentation et l'exactitude des informations.",i=>test(i.doc.all("a").some(n=>{try{return /(?:^|\/)(?:about|about-us|a-propos|qui-sommes-nous)(?:\/|\.html?$|$)/i.test(new URL(attr(n,"href"),i.url).pathname);}catch{return false;}}))),
  rule("trust.privacy-link","trust","warning","Privacy destination signal","Signal de politique de confidentialité","Verify the relevant privacy notice and actual processing; link presence is not compliance.","Vérifier la notice et les traitements ; un lien ne prouve pas la conformité.",i=>test(i.doc.all("a").some(n=>{try{return /(?:^|\/)(?:privacy|privacy-policy|confidentialite|politique-de-confidentialite)(?:\/|\.html?$|$)/i.test(new URL(attr(n,"href"),i.url).pathname);}catch{return false;}}))),
- rule("trust.editorial-review","trust","warning","Verified expertise and editorial review","Expertise et revue éditoriale vérifiées","Manually verify credentials, sources and editorial responsibility.","Vérifier manuellement qualifications, sources et responsabilité éditoriale.",unknown),
+ rule("trust.editorial-review","trust","warning","Verified expertise and editorial review","Expertise et revue éditoriale vérifiées","Manually verify credentials, sources and editorial responsibility.","Vérifier manuellement qualifications, sources et responsabilité éditoriale.",unknown,"manual"),
  rule("html.head.single","html","warning","One explicit head element","Un élément head explicite","Review document structure with an HTML validator.","Vérifier la structure avec un validateur HTML.",i=>test(i.doc.all("head").length===1,i.doc.all("head").length)),
  rule("html.body.single","html","warning","One explicit body element","Un élément body explicite","Review explicit document body structure.","Vérifier la structure explicite du corps.",i=>test(i.doc.all("body").length===1,i.doc.all("body").length)),
  rule("html.root.single","html","warning","One explicit html element","Un élément html explicite","Review document root structure.","Vérifier la structure racine.",i=>test(i.doc.all("html").length===1,i.doc.all("html").length)),
  rule("html.title.in-head","html","warning","Title declarations within head","Titres déclarés dans head","Move title declarations to the document head.","Déplacer les titres dans head.",i=>count(i.doc.all("title"),n=>n.parent?.tag!=="head")),
  rule("html.description.in-head","html","warning","Description declarations within head","Descriptions déclarées dans head","Keep description metadata in the document head.","Conserver la méta-description dans head.",i=>count(meta(i,"description"),n=>n.parent?.tag!=="head")),
  rule("html.jsonld.syntax","html","warning","JSON-LD parseability","JSON-LD analysable","Correct invalid JSON syntax; validate schema separately.","Corriger le JSON invalide ; vérifier le schéma séparément.",i=>count(i.doc.all("script").filter(n=>attr(n,"type").toLowerCase()==="application/ld+json"),n=>{try{JSON.parse(n.children.map(v=>v.text).join(""));return false;}catch{return true;}})),
- rule("html.full-validation","html","warning","Full HTML standards validation","Validation HTML normative complète","Run an independent standards-aware validator; the lightweight parser is not one.","Utiliser un validateur normatif ; le parseur léger ne suffit pas.",unknown),
- rule("rendering.mobile-parity","rendering","warning","Desktop/mobile parity","Parité ordinateur/mobile","Compare two isolated renders with recorded viewports.","Comparer deux rendus isolés avec leurs dimensions.",unknown),
- rule("rendering.dom-parity","rendering","warning","Raw/rendered DOM parity","Parité HTML/DOM rendu","Compare title, canonical, content and links in an isolated render.","Comparer titre, canonical, contenu et liens après rendu isolé.",unknown),
- rule("performance.local-cwv","performance","warning","Local browser performance","Performance navigateur locale","Run a local browser measurement; distinguish lab metrics from field data.","Mesurer localement et distinguer laboratoire et données terrain.",unknown)
+ rule("html.full-validation","html","warning","Full HTML standards validation","Validation HTML normative complète","Run an independent standards-aware validator; the lightweight parser is not one.","Utiliser un validateur normatif ; le parseur léger ne suffit pas.",unknown,"manual"),
+ rule("rendering.mobile-parity","rendering","warning","Desktop/mobile parity","Parité ordinateur/mobile","Compare two isolated renders with recorded viewports.","Comparer deux rendus isolés avec leurs dimensions.",unknown,"browser"),
+ rule("rendering.dom-parity","rendering","warning","Raw/rendered DOM parity","Parité HTML/DOM rendu","Compare title, canonical, content and links in an isolated render.","Comparer titre, canonical, contenu et liens après rendu isolé.",unknown,"browser"),
+ rule("performance.local-cwv","performance","warning","Local browser performance","Performance navigateur locale","Run a local browser measurement; distinguish lab metrics from field data.","Mesurer localement et distinguer laboratoire et données terrain.",unknown,"browser")
 ];
 export const technicalRules=()=>rules.map(({run: _run,...metadata})=>metadata);
+const measurementOf=new Map(rules.map(r=>[r.id,r.measurement] as const));
+/** G02.04 — coverage split by measurement class so a static crawl can never present
+ * browser or instrument observations as measured: those remain unknown here by design. */
+export function technicalMeasurements(findings:TechnicalFinding[]){
+ const empty=()=>({total:0,measured:0,unknown:0,notApplicable:0});
+ const classes={static:empty(),browser:empty(),instrument:empty(),manual:empty()};
+ for(const f of findings){const m=measurementOf.get(f.id);if(!m)continue;const c=classes[m];c.total++;if(f.status==="pass"||f.status==="fail")c.measured++;else if(f.status==="unknown")c.unknown++;else c.notApplicable++;}
+ return {scope:"static-crawl-cannot-measure-browser-controls",...classes};
+}
 export const unknownTechnicalFindings=():TechnicalFinding[]=>rules.map(r=>({id:r.id,status:"unknown"}));
 /** No raw HTML, response headers, cookie values, URLs from resource attributes or secrets persisted. */
 export function assessTechnicalPage(url:string,html:string,headers:Record<string,string>):TechnicalFinding[]{

@@ -6,7 +6,8 @@
  * not_applicable / unknown) over the closed-world fact vocabulary of
  * applicability.ts. The registry is data: it never changes a measurement, a
  * threshold or a weight — the approved GEO grid (v2.0.0, 100 points) and the
- * technical catalogue (technical-static-4) stay the single sources of truth,
+ * technical catalogue (technical-static-5, measurement classes added by G02.04)
+ * stay the single sources of truth,
  * and PR #146's reconciled criteria are quoted, not redefined. A missing fact
  * is never turned into a failure (or an awarded point): it stays unknown.
  */

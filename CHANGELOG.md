@@ -4,6 +4,30 @@
 
 ### Added
 
+- Explicit measurement classes, sample-scoped orphan detection and document
+  performance summaries (G02.04): the technical SEO catalogue
+  (technical-static-5) now classifies every one of its 64 rule contracts by
+  measurement provenance — 55 static (measured from the fetched document and
+  response headers), 5 browser (computed contrast, keyboard/focus, raw and
+  desktop/mobile render parity, local browser performance), 2 instrument (TLS
+  certificate expiry, cookie attributes) and 2 manual (full standards
+  validation, verified editorial review). The class is part of the versioned
+  rule metadata and of every sample summary (`technical.measurements`), so a
+  static crawl can never present browser, instrument or manual observations as
+  measured — they stay unknown and are counted separately instead of diluting
+  the coverage number. Potential orphan detection is explicitly bounded to the
+  observed sample: `orphanDetection` lists observed HTML pages other than the
+  entry point with zero observed inbound links, stays provisional while any
+  frontier entry is unsettled, the crawl is capped, a page was not fetched as
+  HTML or a query-string destination was excluded from the crawl, and its fixed
+  limits state that a candidate is never an orphan claim. Each sample summary
+  also gains `documentPerformance` (median and maximum decoded HTML bytes and
+  one fetch timing per page, scope `document-download-only`): crawl-download
+  observations, never browser, lab or field Core Web Vitals, with a missing
+  timing never counted as zero. Per-page findings, link-graph semantics and
+  the release gate are unchanged; older samples retain their original method
+  and are not comparable under the new catalogue version.
+
 - Isolated desktop/mobile verified-domain rendering (G02.03): the one-shot
   GEO renderer now runs three bounded Playwright passes over the same
   fail-closed egress proxy — raw without JavaScript, desktop (1366×768) and
