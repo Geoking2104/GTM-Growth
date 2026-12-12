@@ -20,7 +20,9 @@ COPY package.json ./
 COPY --from=builder /app/dist ./dist
 COPY site/console/customer-journey-model.js ./site/console/customer-journey-model.js
 RUN node --version && node -e "require('better-sqlite3')(':memory:').close()"
-RUN useradd -m -U -s /usr/sbin/nologin geo
+RUN useradd -m -U -s /usr/sbin/nologin --uid 10001 geo \
+  # First use of the evidence volume inherits this ownership (Docker volume copy).
+  && mkdir -p /evidence && chown geo:geo /evidence
 USER geo
 ENV NODE_ENV=production
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
