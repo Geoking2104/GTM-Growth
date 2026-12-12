@@ -160,7 +160,7 @@ export interface LedgerEntry { calls: number; usdMicros: number }
 export function ledgerFor(tenantId: string, engine: CohortEngine, day: string): LedgerEntry {
   validateTenant(tenantId);
   ensureSchema();
-  const row = database().prepare("SELECT calls, usd_micros FROM engine_budget_ledger WHERE tenant_id = ? AND engine = ? AND day = ?").get(tenantId, engine, day) as LedgerEntry | undefined;
+  const row = database().prepare("SELECT calls, usd_micros FROM engine_budget_ledger WHERE tenant_id = ? AND engine = ? AND day = ?").get(tenantId, engine, day) as { calls: number; usd_micros: number } | undefined;
   return { calls: row?.calls ?? 0, usdMicros: row?.usd_micros ?? 0 };
 }
 
