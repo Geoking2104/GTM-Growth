@@ -8,7 +8,8 @@ import { extractInternationalEvidence,resolveInternationalFindings,type Internat
 import { extractLinkEvidence,linkGraph,orphanReport,resolveLinkFindings,type LinkEvidence } from "../technical-seo/link-graph.js";
 import { documentMeasurement,documentPerformanceSummary,type DocumentMeasurement } from "../technical-seo/performance.js";
 import {customRulesSchema,customFindings,customAcceptance,type CustomRule,type CustomFinding} from "../technical-seo/custom.js";
-import { evaluateTechnicalGate,TECHNICAL_METHOD,type TechnicalSample } from "../technical-seo/gate.js";
+import { evaluateTechnicalGate,TECHNICAL_METHOD } from "../technical-seo/gate.js";
+import { evaluateReleaseRegression,sampleIncompatibilities,pageCohort,type RegressionSample } from "../technical-seo/regression.js";
 import { DomainVerificationRegistry } from "../geo/rendering/domain-registry.js";
 import { authorizeVerifiedAuditTarget } from "../geo/rendering/verified-domain.js";
 import { createPublicFetcher } from "../http/public-fetch.js";
@@ -97,6 +98,8 @@ export function createSiteAudit(ctx:HandlerContext,dep:Deps=defaults){
   s.siteAuditJobs=[...jobs,job];logDecision(s,actor,"site-audit-created",job.id);return summarizeSiteAudit(job);});
 }
 export function evaluatedPages(job:SiteAuditJob){return job.method===TECHNICAL_METHOD?resolveLinkFindings({...job,queue:unsettledUrls(job),pages:resolveInternationalFindings(job.pages)}):job.pages;}
+/** G02.05 — regression samples carry the audited start URL so domain comparability is explicit. */
+const asRegressionSample=(j:SiteAuditJob):RegressionSample=>({method:j.method,scope:j.scope,createdAt:j.createdAt,queue:unsettledUrls(j),pages:evaluatedPages(j),capped:j.capped,start:j.start});
 export function summarizeSiteAudit(raw:unknown){
  const job=normalizeSiteAuditJob(raw);
  const evaluated=evaluatedPages(job);
@@ -287,10 +290,14 @@ export function cancelSiteAudit(ctx:HandlerContext){
 }
 export function compareSiteAudits(ctx:HandlerContext,dep:Deps=defaults){
  const input=z.object({previous:z.string().uuid(),current:z.string().uuid()}).strict().parse(ctx.body),a=find(ctx,input.previous,dep),b=find(ctx,input.current,dep);
- if(a.scope!==b.scope||a.createdAt>=b.createdAt||a.cancelled||b.cancelled||unsettledUrls(a).length||unsettledUrls(b).length)return {status:"not-comparable",changes:[]};
+ /** G02.05 — an opaque refusal is never acceptable: state every incompatibility explicitly. */
+ const incompatibilities=[...(a.scope!==b.scope?["scope"]:[]),...(a.createdAt>=b.createdAt?["order"]:[]),...(a.cancelled?["previous-cancelled"]:[]),...(b.cancelled?["current-cancelled"]:[]),...(unsettledUrls(a).length||unsettledUrls(b).length?["unsettled-queue"]:[])];
+ if(incompatibilities.length)return {status:"not-comparable",incompatibilities,changes:[]};
+ const cohort=pageCohort(asRegressionSample(a),asRegressionSample(b));
  const changes=a.pages.flatMap(old=>{const now=b.pages.find(p=>p.url===old.url);if(old.outcome!=="html"||now?.outcome!=="html")return [];
  return [{url:old.url,resolved:old.issues.filter(i=>!now.issues.includes(i)),newIssues:now.issues.filter(i=>!old.issues.includes(i))}];});
- return {status:"compared-matched-html-pages",matched:changes.length,previousPages:a.pages.length,currentPages:b.pages.length,changes};
+ /** Failed or vanished pages are listed explicitly, never silently resolved. */
+ return {status:"compared-matched-html-pages",matched:changes.length,previousPages:a.pages.length,currentPages:b.pages.length,cohort:{matched:cohort.matched.length,failedPrevious:cohort.failedPrevious,failedCurrent:cohort.failedCurrent,missingFromCurrent:cohort.missingFromCurrent,addedInCurrent:cohort.addedInCurrent},changes};
 }
 export function deleteSiteAudit(ctx:HandlerContext){
  const {tenant,actor}=decisionPrincipal(ctx,true),{id}=z.object({id:z.string().uuid(),confirmed:z.literal(true)}).strict().parse(ctx.body);
@@ -309,16 +316,33 @@ export function siteTechnicalFindings(ctx:HandlerContext,dep:Deps=defaults){
 export function siteTechnicalGate(ctx:HandlerContext,dep:Deps=defaults){
  const i=z.object({previous:z.string().uuid(),current:z.string().uuid(),required:z.array(z.string().max(80)).min(1).max(64).refine(a=>new Set(a).size===a.length),minimumCoverage:z.number().min(0).max(100).default(80)}).strict().parse(ctx.body);
  const previous=find(ctx,i.previous,dep),current=find(ctx,i.current,dep);
- if(previous.cancelled||current.cancelled)return {status:"not-comparable",coverage:null,findings:[],custom:customAcceptance(current.customRules??[],current.pages,true)};
- const asSample=(j:SiteAuditJob):TechnicalSample=>({method:j.method,scope:j.scope,createdAt:j.createdAt,queue:unsettledUrls(j),pages:evaluatedPages(j),capped:j.capped});
- const result=evaluateTechnicalGate(asSample(previous),asSample(current),i.required,i.minimumCoverage);
+ if(previous.cancelled||current.cancelled)return {status:"not-comparable",incompatibilities:[...(previous.cancelled?["previous-cancelled"]:[]),...(current.cancelled?["current-cancelled"]:[])],coverage:null,findings:[],custom:customAcceptance(current.customRules??[],current.pages,true)};
+ const a=asRegressionSample(previous),b=asRegressionSample(current);
+ const result=evaluateTechnicalGate(a,b,i.required,i.minimumCoverage);
+ /** G02.05 — explicit incompatibility: never an opaque refusal. */
+ const incompatibilities=result.status==="not-comparable"?[...sampleIncompatibilities(a,b),...(previous.scope!==current.scope?["scope"]:[])]:[];
  const custom=customAcceptance(current.customRules??[],current.pages,current.capped||unsettledUrls(current).length>0||current.pages.some(p=>p.outcome!=="html"||p.linksCapped));
+ return {...result,incompatibilities,status:result.status==="passed"&&custom.status==="blocked"?"blocked":result.status,custom};
+}
+/** G02.05 — strict before/after release regression: same verified domain, exact page
+ * cohort, method and control version, or the pair is explicitly incompatible. A page
+ * that failed, was blocked or vanished after the release is reported and blocks; it is
+ * never scored as passing or as a fix. */
+export function siteReleaseRegression(ctx:HandlerContext,dep:Deps=defaults){
+ const i=z.object({previous:z.string().uuid(),current:z.string().uuid(),required:z.array(z.string().max(80)).min(1).max(64).refine(v=>new Set(v).size===v.length),minimumCoverage:z.number().min(0).max(100).default(80)}).strict().parse(ctx.body);
+ const previous=find(ctx,i.previous,dep),current=find(ctx,i.current,dep);
+ const cancelled=[...(previous.cancelled?["previous-cancelled"]:[]),...(current.cancelled?["current-cancelled"]:[])];
+ if(cancelled.length)return {status:"not-comparable",incompatibilities:cancelled,cohort:null,matched:0,coverage:null,findings:[],rules:[],custom:customAcceptance(current.customRules??[],current.pages,true)};
+ const result=evaluateReleaseRegression(asRegressionSample(previous),asRegressionSample(current),i.required,i.minimumCoverage);
+ const incomplete=current.capped||unsettledUrls(current).length>0||current.pages.some(p=>p.outcome!=="html"||p.linksCapped);
+ const custom=customAcceptance(current.customRules??[],current.pages,incomplete);
  return {...result,status:result.status==="passed"&&custom.status==="blocked"?"blocked":result.status,custom};
 }
 export const siteAuditProRoutes:ConsoleRoute[]=[
  {path:"/decision/site-audit/rules",needsUrl:false,handler:async ctx=>siteTechnicalRules(ctx)},
  {path:"/decision/site-audit/findings",needsUrl:false,handler:async ctx=>siteTechnicalFindings(ctx)},
  {path:"/decision/site-audit/gate",needsUrl:false,handler:async ctx=>siteTechnicalGate(ctx)},
+ {path:"/decision/site-audit/regression",needsUrl:false,handler:async ctx=>siteReleaseRegression(ctx)},
  {path:"/decision/site-audit/create",needsUrl:false,adminOnly:true,handler:async ctx=>createSiteAudit(ctx)},
  {path:"/decision/site-audit/step",needsUrl:false,adminOnly:true,handler:ctx=>stepSiteAudit(ctx)},
  {path:"/decision/site-audit/cancel",needsUrl:false,adminOnly:true,handler:async ctx=>cancelSiteAudit(ctx)},

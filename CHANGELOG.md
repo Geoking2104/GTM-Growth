@@ -4,6 +4,26 @@
 
 ### Added
 
+- Comparable release-regression and before/after audits (G02.05): a new strict
+  regression endpoint (`/decision/site-audit/regression`) scores a before/after
+  pair only when both samples share the same verified domain, the exact same
+  page cohort (identical URL sets — an added or missing page is an explicit
+  `page-cohort` incompatibility), the same measurement method and the same
+  control (rule catalogue) version, and both crawls are settled and not
+  cancelled. Every refusal lists machine-readable incompatibilities
+  (`previous-method`, `current-method`, `previous-control-version`,
+  `current-control-version`, `domain`, `order`, `unsettled-queue`,
+  `page-cohort`, `previous-cancelled`, `current-cancelled`, `scope`) instead of
+  failing silently. A page that failed, was blocked or is no longer HTML after
+  the release stays in the cohort as a `missing-page` finding and blocks the
+  audit — it is never scored as passing, resolved or as a fix. Per required
+  rule the audit reports fixed, regressed, still-failing, still-passing,
+  unmeasured and not-applicable counts, so unmeasured (browser, instrument or
+  manual) rules can never pass on static evidence alone, and a capped or
+  link-capped sample never passes. The issue-level comparison and the
+  technical gate now return their explicit incompatibility reasons and cohort
+  evidence too; the gate's own decision semantics are unchanged.
+
 - Explicit measurement classes, sample-scoped orphan detection and document
   performance summaries (G02.04): the technical SEO catalogue
   (technical-static-5) now classifies every one of its 64 rule contracts by
