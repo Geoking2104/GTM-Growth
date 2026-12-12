@@ -4,6 +4,28 @@
 
 ### Added
 
+- Prompt portfolio linked to offers, questions, locale, intent and objective
+  (G03.01): tenant-scoped prompt cohorts in the shared operations store bind a
+  user-declared offer (the request's own words, else verbatim the tenant's
+  growth-profile offer, never guessed), buyer questions, a validated locale, a
+  search intent from the reviewed G01.02 vocabulary and a measurement
+  objective (visibility, recommendation, comparison, explanation, local).
+  The user edits cohorts end to end through administrator routes: declared
+  fields, questions and prompts — add, edit, remove, delete. Prompts come
+  from three origins with a structural, caller-proof label: a versioned
+  template bank (`prompt-templates-v1`, one deterministic template per
+  objective and language, same cohort same prompts, questions that cannot fit
+  are skipped never re-meaning), bounded local generation
+  (`prompt-variants-v1`, at most four deterministic paraphrase stems per
+  question, no model, no network) — both always labeled hypotheses — and the
+  user's own manual prompts, never labeled. Identity is the normalized text;
+  duplicates are refused structurally, the first entry wins and later
+  duplicates are reported, never merged. The portfolio collects nothing: no
+  engine is called, no prompt is run, and every answer repeats that collection
+  is the separate authorized, budgeted step of G03.02. Bounds: 20 cohorts,
+  50 questions and 200 prompts per cohort, per write 50 questions or 100
+  prompts; cohorts are isolated per tenant.
+
 - Remediation draft workflows for robots, metadata, schema, llms.txt and CMS
   content (G02.06): a new `remediation-draft-v1` contract and read-only
   `/apply/remediation` console route turn each domain into a bounded,
