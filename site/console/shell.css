@@ -201,6 +201,8 @@ a.app-side-foot { text-decoration: none; color: inherit; margin-top: auto; }
 .ai-import summary { cursor: pointer; font-weight: 600; }
 .ai-import textarea { width: 100%; font-family: monospace; }
 .ai-import button { margin: .5rem .5rem 0 0; }
+.ai-outreach textarea { width: 100%; }
+.ai-outreach button { margin: .5rem .5rem 0 0; }
 .ai-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
 .ai-metric, .ai-chart { background: #fff; border: 1px solid #e0e5ee; border-radius: 9px; padding: 1rem; min-width: 0; }
 .ai-metric strong { display: block; font-size: 1.8rem; margin: .4rem 0; }

@@ -179,7 +179,7 @@ function reviewPage(box, report, scope, page, options) {
 }
 
 export function renderCitationProspects(report, options) {
-  const panel = el("details", "ai-import");
+  const panel = el("details", "ai-chart ai-answer ai-outreach");
   panel.append(el("summary", "", L("Prospection sur les pages citées", "Cited page outreach")),
     note(L("Travail local temporaire. Téléchargez la fiche avant de modifier le classement, de changer de filtre ou de quitter. Aucun envoi automatique.",
       "Temporary local work. Download the worksheet before reranking, changing filters or leaving. Nothing is sent automatically.")));
