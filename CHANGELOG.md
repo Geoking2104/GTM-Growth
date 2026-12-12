@@ -4,6 +4,36 @@
 
 ### Added
 
+- Answer history with versioned metrics (G03.03): durable, tenant-scoped
+  history of answer metrics recorded per dataset, per measurement origin and
+  per brand, with everything versioned — the metric definitions
+  (`answer-metrics-v1`) and the deterministic local judge
+  (`answer-judge-v1`). Five metrics with explicit denominators, never bare
+  percentages: mention rate (responses mentioning the brand over responses),
+  citation rate (citation-backed mentions over mentions — a mention is
+  backed only when a citation span covers the brand's first occurrence,
+  never a bare URL list), share of voice (brand mention pairs over all
+  response×brand mention pairs), recommendation prominence (mean earliness
+  of the brand's first occurrence) and sentiment (positive/negative/mixed/
+  unknown counts with a net score; ambiguous and multi-brand sentences are
+  skipped exactly like the G01 heuristic, now versioned). A zero
+  denominator yields a null value, never a guessed rate. Sample confidence
+  is versioned and honest: insufficient below one response, low below ten,
+  medium below thirty, high from thirty — a small cohort run is reported as
+  a small sample. Origins stay distinct: metrics are computed per
+  (engine, mode) measurement context and never pooled across engines,
+  across API/consumer modes, or with measurement-less imports; the trend
+  endpoint refuses to mix origins and states the refusal. Cohort runs
+  (G03.02) record their history at publication time with the stable cohort
+  metadata snapshot; any dataset can be recorded through the console, and
+  recording is idempotent — the same dataset, origin and brand always
+  update the same entry. Four tenant-scoped `/answer-history/*` console
+  routes (record is administrator-only, writes gated) expose recording,
+  listing, per-dataset entries and same-origin trends; retention is
+  bounded (200 entries per tenant, most recent kept). The judge stays a
+  local, unvalidated heuristic: no model call, no network, nothing
+  invented.
+
 - Native engine connector qualification and scheduled collection (G03.02): a
   versioned registry (`engine-connectors-v1`) declares three engines (Claude,
   Mistral, Grok) with their official API endpoints only, and every

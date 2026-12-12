@@ -15,6 +15,7 @@ import { collectProvider, providerConfig } from "./ai-visibility-providers.js";
 import { resolveAIAccount, type AICredential } from "./ai-connections.js";
 import { normalizeImport } from "./ai-visibility.js";
 import { insertDataset } from "./ai-visibility-store.js";
+import { recordAnswerHistory } from "./answer-history.js";
 import { getPromptCohort } from "./prompt-portfolio-store.js";
 import {
   COLLECTION_NOTE,
@@ -186,6 +187,7 @@ export async function runCohortCollection(
     try {
       const dataset = normalizeImport({ brands, responses: succeeded.map((entry) => entry.observation) }, "collected");
       insertDataset(tenantId, dataset, `cohort-run:${runId}`);
+      recordAnswerHistory(tenantId, dataset.id, { cohort: metadata }); // G03.03: versioned metrics per origin and brand
       datasetId = dataset.id;
     } catch {
       state = "publication-error";
