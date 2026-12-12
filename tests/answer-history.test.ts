@@ -195,7 +195,7 @@ describe("cohort run hook (G03.03)", () => {
     expect(entry.metrics.mentionRate).toEqual({ value: 1, numerator: 3, denominator: 3 });
     expect(entry.metrics.citationRate).toEqual({ value: 1, numerator: 3, denominator: 3 }); // every first occurrence is span-covered
     expect(entry.metrics.recommendationProminence).toEqual({ value: 1, numerator: 3, denominator: 3 }); // the brand opens every answer
-    expect(entry.metrics.sentiment).toEqual({ positive: 3, negative: 0, mixed: 0, unknown: 0, net: 1 });
+    expect(entry.metrics.sentiment).toEqual({ positive: 2, negative: 0, mixed: 0, unknown: 1, net: 2 / 3 }); // "CRM pas cher ?" carries "pas": ambiguous sentence, skipped by the judge
     expect(entry.confidence).toMatchObject({ level: "low", responses: 3 }); // three answers stay a low-confidence sample
     expect(entry.metricsVersion).toBe("answer-metrics-v1");
     expect(entry.judgeVersion).toBe("answer-judge-v1");
