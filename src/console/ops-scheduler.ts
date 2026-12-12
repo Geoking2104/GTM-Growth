@@ -17,6 +17,7 @@ import { followUpSuggestionFor } from "../impact/follow-ups.js";
 import type { FreeReport360 } from "../freeread/report360.js";
 import { runFreeRead } from "../freeread/index.js";
 import { fetchPublicPage } from "../http/public-fetch.js";
+import { runDueCohortCollections } from "./cohort-schedule.js";
 
 export interface SchedulerOptions { cloud?: import("../billing/access.js").CloudAccess; intervalMinutes?: number; tenantStore?: TenantStore; transport?: typeof fetch; now?: () => Date; reportFollowUps?: { store: FollowUpStore; sender: FollowUpSender; reader: FollowUpReader; limit?: number; publicOrigin?: string } }
 let timer: NodeJS.Timeout | null = null;
@@ -95,6 +96,18 @@ export async function runDueJobs(options: SchedulerOptions = {}): Promise<{ tena
           }
         }
       }
+    }
+    // G03.02 scheduled cohort collections through qualified engine connectors:
+    // bounded windows, budget-ledger accounting, bounded retries. A no-op for
+    // tenants without schedules; never throws (each run records its own state).
+    try {
+      const cohortRuns = await runDueCohortCollections(tenant.id, { transport: options.transport, now });
+      for (const run of cohortRuns) {
+        jobs++;
+        details.push({ tenant: tenant.id, job: `cohort:${run.engine}`, status: `${run.state}:${run.succeeded}/${run.plannedCalls}` });
+      }
+    } catch (error) {
+      details.push({ tenant: tenant.id, job: "cohort-collection", status: `error:${(error as Error).message.slice(0, 80)}` });
     }
   }
   // R9 scheduled follow-ups pass (outside the tenant loop: report-access

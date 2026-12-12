@@ -1,8 +1,39 @@
+successfully downloaded text file (SHA: 632a62cf6fd1de45df7742cbb3e6c2087f50ac5b)
+---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+
+- Native engine connector qualification and scheduled collection (G03.02): a
+  versioned registry (`engine-connectors-v1`) declares three engines (Claude,
+  Mistral, Grok) with their official API endpoints only, and every
+  qualification records its terms basis structurally (`official-api`,
+  `consumerUiScraping: false` — consumer-UI scraping does not exist in this
+  path). Qualifying an engine is fail-closed with explicit bounds: 1–5 calls
+  per run, 1–4800 calls per UTC day, a declared cost estimate per call under
+  a daily cost ceiling that must cover at least one call, 1–3 attempts with
+  1000–60000 ms linear backoff. Scheduled collection is deny-by-default in
+  order: qualified engine, configured credential (existing sealed AI account
+  or server key), declared brands (1–5), then both daily budgets; the budget
+  ledger counts every attempted call and its estimated cost per UTC day,
+  re-checked before each retry, and an exhausted budget refuses execution,
+  never bypassed or reset. Each run plans a bounded rotating window of the
+  cohort's prompts (never the same prompt twice in one run), retries only the
+  failed prompts within the policy, publishes the successful answers through
+  the existing visibility pipeline (`provenance: "collected"`), and records
+  a run with the stable cohort metadata snapshot (50 kept per tenant). Run
+  states are explicit: completed, partial, failed, blocked (nothing
+  attempted: qualification, credential, brands or budget refused) and
+  publication-error. Nine tenant-scoped `/engine-connectors/*` console routes
+  (writes administrator-only) expose the registry, qualifications,
+  schedules, runs and history; the operations scheduler runs every enabled,
+  due schedule once per pass, and a schedule on a deleted cohort becomes an
+  error detail, never a crash. No connector is mandatory: the platform stays
+  fully usable through imports and local analysis with zero qualified
+  connectors, and every answer repeats the terms basis and that no paid API
+  is required.
 
 - Prompt portfolio linked to offers, questions, locale, intent and objective
   (G03.01): tenant-scoped prompt cohorts in the shared operations store bind a
