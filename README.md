@@ -1,5 +1,3 @@
-successfully downloaded text file (SHA: 67b5e5b16508d197164de7d9b24a8b244df99036)
----
 # GTM Growth
 
 **The open-source Growth Operating System.** Understand where customers

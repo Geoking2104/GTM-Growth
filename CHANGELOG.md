@@ -1,5 +1,3 @@
-successfully downloaded text file (SHA: 632a62cf6fd1de45df7742cbb3e6c2087f50ac5b)
----
 # Changelog
 
 ## [Unreleased]
