@@ -4,6 +4,30 @@
 
 ### Added
 
+- Remediation draft workflows for robots, metadata, schema, llms.txt and CMS
+  content (G02.06): a new `remediation-draft-v1` contract and read-only
+  `/apply/remediation` console route turn each domain into a bounded,
+  fail-closed dry-run plan. Every draft carries a unified before/after diff
+  over one scoped target (the exact `/robots.txt` or `/llms.txt` origin file,
+  the title/description block or JSON-LD script of one exact HTTPS page, or a
+  bounded WordPress REST post), observed and proposed SHA-256 hashes, a
+  15-minute validity window, manual review notes (explicitly blocked robots
+  bots are reported, never overridden; proposed title and description lengths
+  are checked against the report rule) and explicit drift-guard evidence:
+  llms.txt drafts regenerate from the discovered sitemap and list the stale
+  and never-linked pages, while every other domain pins the observed content
+  hash for the compare-and-swap check the execution engine already enforces.
+  Holding a draft never authorizes a write: the permission policy is
+  deny-by-default (tenant, authenticated actor, editor role or higher, and a
+  currently verified exact-host domain grant), the response always states
+  `directPublication: "never without separate authorization"`, and the
+  readback (`verified`/`to_verify`/`uncertain`) and rollback
+  (`already-restored`/`restorable`/`conflict`) acceptance verdicts mirror the
+  Apply Mode engine, which stays the only publication path with its scoped
+  adapter, encrypted pre-write backup, post-write readback and
+  second-approval rollback. The CMS-content draft is the unified view of an
+  existing verified `apply-post-v1` proposal.
+
 - Comparable release-regression and before/after audits (G02.05): a new strict
   regression endpoint (`/decision/site-audit/regression`) scores a before/after
   pair only when both samples share the same verified domain, the exact same

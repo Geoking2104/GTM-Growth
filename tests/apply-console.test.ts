@@ -83,6 +83,76 @@ describe("Apply Mode — authenticated tenant preview route", () => {
   });
 });
 
+describe("Apply Mode — G02.06 remediation draft route", () => {
+  const robotsBody = "User-agent: *\nAllow: /\n";
+  const fetcher = vi.fn<Fetcher>(async url => ({ url, status: 200, ok: true, headers: {}, body: robotsBody }));
+  const route = createApplyPreviewRoutes(fetcher).find(candidate => candidate.path === "/apply/remediation")!;
+  afterEach(() => fetcher.mockClear());
+
+  it("drafts a robots remediation and never enables writes", async () => {
+    const ctx = context();
+    ctx.body = { url: "https://example.com", domain: "robots", mode: "dry-run" };
+    const response = await route.handler(ctx) as {
+      draft: { domain: string; target: { url: string }; mode: string };
+      writesEnabled: boolean; acceptance: { directPublication: string };
+    };
+    expect(response.draft.domain).toBe("robots");
+    expect(response.draft.target.url).toBe("https://example.com/robots.txt");
+    expect(response.draft.mode).toBe("dry-run");
+    expect(response.writesEnabled).toBe(false);
+    expect(response.acceptance.directPublication).toBe("never without separate authorization");
+    expect(fetcher.mock.calls[0][0]).toBe("https://example.com/robots.txt");
+  });
+
+  it("refuses foreign domains, mutation flags and the cms-content shortcut before any fetch", async () => {
+    const foreign = context("https://globex.com");
+    foreign.body = { url: "https://globex.com", domain: "robots", mode: "dry-run" };
+    await expect(route.handler(foreign)).rejects.toThrow("not registered");
+    expect(fetcher).not.toHaveBeenCalled();
+    const mutant = context();
+    mutant.body = { url: "https://example.com", domain: "robots", confirm: true };
+    await expect(route.handler(mutant)).rejects.toThrow();
+    const cms = context();
+    cms.body = { url: "https://example.com", domain: "cms-content" };
+    await expect(route.handler(cms)).rejects.toThrow("/apply/wordpress-post");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("drafts metadata and schema remediations from the observed page", async () => {
+    const page = '<html><head><title>Short</title></head><body></body></html>';
+    fetcher.mockImplementation(async url => ({
+      url, status: 200, ok: true, headers: {},
+      body: url.endsWith("/pricing") || url.endsWith("/about") ? page : robotsBody,
+    }));
+    const meta = context("https://example.com/pricing");
+    meta.body = { url: "https://example.com/pricing", domain: "metadata",
+      title: "Example pricing and product answers for teams",
+      description: "Pricing and product answers. ".repeat(6).slice(0, 155) };
+    const metaResponse = await route.handler(meta) as { draft: { domain: string; target: { path: string } } };
+    expect(metaResponse.draft.domain).toBe("metadata");
+    expect(metaResponse.draft.target.path).toBe("/pricing");
+    const schema = context("https://example.com/about");
+    schema.body = { url: "https://example.com/about", domain: "schema", schemaKind: "organization", name: "Example" };
+    const schemaResponse = await route.handler(schema) as { draft: { after: string } };
+    expect(schemaResponse.draft.after).toContain('"@type": "Organization"');
+  });
+
+  it("drafts an llms.txt remediation from the discovered sitemap", async () => {
+    const urlset = '<?xml version="1.0"?><urlset><url><loc>https://example.com/pricing</loc></url></urlset>';
+    fetcher.mockImplementation(async url => url === "https://example.com/sitemap.xml"
+      ? { url, status: 200, ok: true, headers: {}, body: urlset }
+      : { url, status: 404, ok: false, headers: {}, body: "" });
+    const ctx = context();
+    ctx.body = { url: "https://example.com", domain: "llms-txt", mode: "dry-run" };
+    const response = await route.handler(ctx) as {
+      draft: { driftGuard: { inSync: boolean | null }; manualReview: string[]; after: string };
+    };
+    expect(response.draft.driftGuard.inSync).toBe(false);
+    expect(response.draft.manualReview).toContain("No llms.txt was observed; the draft creates one from the sitemap.");
+    expect(response.draft.after).toContain("https://example.com/pricing");
+  });
+});
+
 class ElementStub {
   children: ElementStub[] = [];
   textContent = "";
