@@ -267,7 +267,7 @@ describe("cohort collection runner (G03.02)", () => {
 
     const history = await map.get("/engine-connectors/runs")!.handler(ctx({ body: { limit: 10 } })) as { runs: Array<{ cohortName: string; engine: string }> };
     expect(history.runs).toHaveLength(1);
-    expect(history.runs[0]).toMatchObject({ cohortName: "CRM PME", engine: "mistral" });
+    expect(history.runs[0]).toMatchObject({ engine: "mistral", cohort: { cohortName: "CRM PME" } });
 
     const other = ctx({ tenancy: { tenant: { id: "blogilvista", domains: ["blogilvista.fr"] } } });
     const otherHistory = await map.get("/engine-connectors/runs")!.handler(other) as { runs: unknown[] };

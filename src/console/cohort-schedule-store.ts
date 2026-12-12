@@ -24,7 +24,7 @@ type Row = { payload: string; created_at: string };
 
 function ensureSchema(): void {
   database().exec(`CREATE TABLE IF NOT EXISTS engine_qualifications (tenant_id TEXT NOT NULL, engine TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, engine));
-                   CREATE TABLE IF NOT EXISTS cohort_schedules (tenant_id TEXT NOT NULL, cohort_id TEXT NOT NULL, engine TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, cohort_id, engine));
+                   CREATE TABLE IF NOT EXISTS cohort_schedules (tenant_id TEXT NOT NULL, cohort_id TEXT NOT NULL, engine TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, cohort_id, engine));
                    CREATE TABLE IF NOT EXISTS engine_budget_ledger (tenant_id TEXT NOT NULL, engine TEXT NOT NULL, day TEXT NOT NULL, calls INTEGER NOT NULL, usd_micros INTEGER NOT NULL, PRIMARY KEY (tenant_id, engine, day));
                    CREATE TABLE IF NOT EXISTS cohort_collection_runs (tenant_id TEXT NOT NULL, id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, id));`);
 }
@@ -109,8 +109,8 @@ export function saveSchedule(tenantId: string, input: { cohortId: string; engine
     createdAt: existing?.createdAt ?? now(),
     updatedAt: now(),
   };
-  database().prepare("INSERT INTO cohort_schedules (tenant_id, cohort_id, engine, payload) VALUES (?, ?, ?, ?) ON CONFLICT (tenant_id, cohort_id, engine) DO UPDATE SET payload = excluded.payload")
-    .run(tenantId, cohortId, input.engine, JSON.stringify(schedule));
+  database().prepare("INSERT INTO cohort_schedules (tenant_id, cohort_id, engine, created_at, payload) VALUES (?, ?, ?, ?, ?) ON CONFLICT (tenant_id, cohort_id, engine) DO UPDATE SET payload = excluded.payload")
+    .run(tenantId, cohortId, input.engine, schedule.createdAt, JSON.stringify(schedule));
   return schedule;
 }
 
