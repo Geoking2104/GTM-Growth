@@ -1,5 +1,6 @@
 /* Imported observations: no sample values and no implicit AI provider calls. */
 import { renderDataGuide } from "./data-guidance.js";
+import { renderCitationProspects } from "./citation-outreach.js";
 import { el } from "./render.js";
 import { LANG } from "./i18n.js";
 import { entityCell, visibilityChart, metricIcon } from "./visuals.js";
@@ -168,6 +169,7 @@ export function renderAiVisibility({ api, me, initialFilters = {} }) {
     for (const row of data.responses) { const seen = new Set(); for (const url of row.citations || []) { try { seen.add(new URL(url).hostname); } catch { /* invalid URLs never become links */ } } for (const domain of seen) domains.set(domain, (domains.get(domain) || 0) + 1); }
     if (!domains.size) citations.append(el("p", "c-note", L("Aucune citation renseignée.", "No citations supplied.")));
     for (const [domain, count] of [...domains].sort((a, b) => b[1] - a[1])) { const row = el("div", "ai-bar-row"); const b = button(domain, () => { output.querySelectorAll("[data-response-id]").forEach((node) => { node.hidden = !JSON.parse(node.dataset.domains || "[]").includes(domain); }); selectedDay.textContent = `${domain} · ${count} ${L("réponse(s)", "answer(s)")}`; }); b.className = "ai-chart-link"; const track = el("span", "ai-bar-track"), fill = el("i", "ai-bar-fill"); fill.style.width = `${data.total ? count / data.total * 100 : 0}%`; track.append(fill); row.append(b, track, el("strong", "", String(count))); citations.append(row); } output.append(citations);
+    if (data.responses.length) output.append(renderCitationProspects(data, { api, datasets, current }));
     if (gaps && Array.isArray(gaps.categories) && gaps.totals && typeof gaps.evaluated === "boolean") {
       const CATEGORY_LABELS = { own: L("Site propre", "Own site"), competitor: L("Concurrents", "Competitors"), reddit: "Reddit", youtube: "YouTube", linkedin: "LinkedIn", wikipedia: "Wikipedia", web: L("Web autre", "Other web") };
       const analysis = el("section", "ai-chart"); analysis.append(el("h3", "", L("Écarts de citations", "Citation gaps")), el("p", "c-note", gaps.evaluated ? L("Écarts calculés uniquement à partir des citations stockées de ce panel.", gaps.note || "Gaps computed only from this panel’s stored citations.") : L("Déclarez le site de la marque pour évaluer les écarts.", gaps.note || "Declare the brand website to assess citation gaps.")));

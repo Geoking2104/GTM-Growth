@@ -21,6 +21,27 @@ Confirm the selected workspace, exact authorised domain or property, language, o
 
 Require the explicitly authorised tenant. Read retained runs only; separate collection modes, models and dates. Distinguish readiness from visibility, and unknown from absence.
 
+### Editorial opportunities
+
+When recommendations are the objective, use the console's Cited page outreach
+worksheet or the same procedure on authorised answer exports.
+
+1. Select exact buying prompts (best category for a use case, alternatives,
+   brand versus competitor). Label proposed prompts as hypotheses.
+2. Retain every cited URL, prompt, source, measurement context and date.
+   Rank each page by distinct buying prompts in one context. Repeated runs
+   of the same question count once.
+3. Check live, independent lists, reviews and guides. Exclude homepages,
+   closed directories and vendor blogs. Verify competitor inclusion and brand
+   absence on the page itself. Mark unverified pages as pending.
+4. Record the named editor and exact section with evidence. Draft a short
+   pitch, paste-ready paragraph and brief follow-up using confirmed positioning,
+   price and differentiators. Respect opt-outs and require separate approval
+   for each contact, reciprocal mention or disclosed fee.
+5. After live verification, rerun identical prompts weekly. Compare matched
+   answers and separate page citations, brand mentions and human-reviewed
+   recommendations. Document missing coverage and avoid causal attribution.
+
 ## Deliverable
 
 Observed visibility and citations. Include source, scope, observation date, coverage, unknowns, actionable next steps and validation. Respond in the user's language. No paid third-party API, no automated outreach, no external write without the existing human approval. Do not present hypotheses as measured data. 
