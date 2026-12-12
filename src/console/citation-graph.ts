@@ -302,7 +302,7 @@ export function citationGainLoss(from: CitationDataset, to: CitationDataset, opt
   const fromInventory = fromInventories[0];
   const toInventory = toInventories[0];
   if (originKey(fromInventory.origin) !== originKey(toInventory.origin)) incompatibilities.push("Origines différentes (moteur ou mode) : jamais de mise en commun.");
-  if (incompatibilities.length) return { comparable: false, incompatibilities, origin: fromInventory.origin, ...base };
+  if (incompatibilities.length) return { ...base, comparable: false, incompatibilities, origin: fromInventory.origin };
 
   const ownHosts = (options.ownHosts ?? []).map((host) => hostOf(host)).filter((host): host is string => host !== null);
   const reviewsByHost = new Map((options.reviews ?? []).map((review) => [review.host, review]));
