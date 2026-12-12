@@ -40,6 +40,12 @@ Potential orphan detection is explicitly bounded to the observed sample: `orphan
 
 The sample summary additionally exposes `documentPerformance`: median and maximum decoded HTML byte counts and one fetch timing per page (`document-download-only`). These are crawl-download observations, never browser, lab or field Core Web Vitals; a missing fetch timing is never counted as zero. Older samples retain their original method and cannot pass a gate under the new method version.
 
+## Comparable release regression (G02.05)
+
+Release-regression evidence is only scored on a strictly comparable pair. The `/decision/site-audit/regression` endpoint compares two completed audits of the same verified domain with the exact same page cohort (identical URL sets; an added or missing page is an explicit `page-cohort` incompatibility), the same measurement method and the same control (rule catalogue) version, with both crawls settled and neither cancelled. Any refusal lists machine-readable incompatibilities (`previous-method`, `current-control-version`, `domain`, `order`, `unsettled-queue`, `page-cohort`, `previous-cancelled`, `current-cancelled`) instead of failing silently; the issue-level comparison and the technical gate state their own reasons explicitly as well.
+
+A page that failed, was blocked or is no longer HTML after the release stays in the cohort as a `missing-page` finding and blocks the audit: it is never scored as passing, resolved or as a fix. Per required rule the audit reports fixed, regressed, still-failing, still-passing, unmeasured and not-applicable counts; unmeasured rules (browser, instrument or manual) keep coverage separate and can never pass on static evidence alone. A capped or link-capped sample is a bounded sample and can never pass.
+
 ## Production release scope
 
 The static verified crawl, 64 rule contracts, 34 specialist workflows, visual custom rule editor and technical Report Studio module are the release candidate. Browser-specific rules remain unknown in the retained crawl. The isolated offline renderer is operator-only and is not activated on OVH. A production browser queue, axe-core, real CWV and full normative HTML validation require separate instrument, license, VPS isolation and trusted-ingestion acceptance. No Docker socket or credentials are exposed to browser execution.
