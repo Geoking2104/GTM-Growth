@@ -6,6 +6,10 @@ import { applyPrincipalFromSession } from "../apply/principal.js";
 import type { ApplyRegistry } from "../apply/registry.js";
 import { createPostApplyProposal, renderPost, type PostRestType } from "../apply/post-proposal.js";
 import { executeApprovedProposal, rollbackProposal, type ApplyWriter } from "../apply/execution.js";
+import { draftRobotsRemediation, draftLlmsTxtRemediation, draftMetadataRemediation, draftSchemaRemediation, remediationAcceptance, type RemediationDraft } from "../apply/remediation.js";
+import { collectSitemapEntries } from "../geo/site.js";
+import { fetchPublicPage } from "../http/public-fetch.js";
+import type { SchemaOptions } from "../geo/generate/schema.js";
 import { createWordpressRestWriter } from "../apply/writers/wordpress-rest.js";
 import { wpConfigFromEnv } from "./content-ops.js";
 import { normalizeHost } from "../tenants/store.js";
@@ -49,6 +53,95 @@ export function createApplyPreviewRoutes(fetcher?: Fetcher): ConsoleRoute[] {
         writesEnabled: false,
         requiresSeparateDomainVerificationAndApproval: true,
       };
+    },
+  }, {
+    /** G02.06 — read-only remediation drafts for robots, llms.txt, metadata and schema. */
+    path: "/apply/remediation",
+    needsUrl: false,
+    handler: async ({ body, user, tenancy }) => {
+      const tenant = tenancy?.tenant;
+      if (!tenant || tenant.status !== "active" || !user?.sub)
+        throw new TenantAccessError("An active authenticated tenant is required for remediation drafts");
+      if (body.confirm !== undefined || body.apply !== undefined ||
+          (body.mode !== undefined && body.mode !== "dry-run"))
+        throw new Error("Remediation drafts are dry-run plans; writes require the separate Apply Mode approval pipeline");
+      if (body.domain === "cms-content")
+        throw new Error("The cms-content draft is the /apply/wordpress-post proposal; approve and execute it through the existing pipeline");
+      if (body.domain !== "robots" && body.domain !== "llms-txt" &&
+          body.domain !== "metadata" && body.domain !== "schema")
+        throw new Error("A remediation domain robots|llms-txt|metadata|schema is required");
+      if (typeof body.url !== "string" || !body.url.trim() || body.url.length > 2048)
+        throw new Error("A bounded HTTPS website URL is required");
+      let site: URL;
+      try { site = new URL(/^https?:\/\//i.test(body.url) ? body.url : `https://${body.url}`); }
+      catch { throw new Error("Invalid remediation draft target URL"); }
+      if (site.protocol !== "https:" || site.port || site.username || site.password ||
+          site.hash || site.search)
+        throw new Error("Remediation drafts require a public HTTPS URL without credentials or parameters");
+      const hostname = canonicalVerifiedHostname(site.hostname);
+      // Registration is checked before any network request; a draft grants NO write privileges.
+      if (!tenant.domains.includes(normalizeHost(hostname)))
+        throw new TenantAccessError("Remediation draft target is not registered to this tenant");
+      const fetchPage = fetcher ?? fetchPublicPage;
+      const respond = (draft: RemediationDraft) => ({
+        draft, acceptance: remediationAcceptance(draft),
+        actionsAvailable: ["preview"], writesEnabled: false,
+        requiresSeparateDomainVerificationAndApproval: true,
+      });
+      if (body.domain === "robots") {
+        const target = new URL("/robots.txt", site.origin).href;
+        const response = await fetchPage(target, { accept: "text/plain", timeoutMs: 12_000 });
+        if (response.url !== target || (response.status !== 200 && response.status !== 404))
+          throw new Error(`Cannot safely draft robots.txt (HTTP ${response.status} or unexpected redirect)`);
+        return respond(draftRobotsRemediation({
+          tenantId: tenant.id, siteUrl: site.origin,
+          observedStatus: response.status as 200 | 404,
+          before: response.status === 200 ? response.body ?? "" : "",
+        }));
+      }
+      if (body.domain === "llms-txt") {
+        const target = new URL("/llms.txt", site.origin).href;
+        const [response, sitemap] = await Promise.all([
+          fetchPage(target, { accept: "text/plain,*/*", timeoutMs: 12_000 }),
+          collectSitemapEntries({ url: site.origin, fetcher: fetchPage, timeoutMs: 12_000, maxSitemaps: 10 }),
+        ]);
+        if (response.url !== target || (response.status !== 200 && response.status !== 404))
+          throw new Error(`Cannot safely draft llms.txt (HTTP ${response.status} or unexpected redirect)`);
+        return respond(draftLlmsTxtRemediation({
+          tenantId: tenant.id, siteUrl: site.origin,
+          observedStatus: response.status as 200 | 404,
+          before: response.status === 200 ? response.body ?? "" : "",
+          entries: sitemap.entries,
+          siteName: typeof body.siteName === "string" && body.siteName.trim() ? body.siteName.slice(0, 80) : undefined,
+        }));
+      }
+      const pageTarget = site.href;
+      const response = await fetchPage(pageTarget, { accept: "text/html,*/*", timeoutMs: 12_000 });
+      if (response.url !== pageTarget || response.status !== 200)
+        throw new Error(`Cannot safely draft from this page (HTTP ${response.status} or unexpected redirect)`);
+      const pageHtml = response.body ?? "";
+      if (body.domain === "metadata") {
+        if (typeof body.title !== "string" || !body.title.trim() || body.title.length > 300 ||
+            typeof body.description !== "string" || !body.description.trim() || body.description.length > 500)
+          throw new Error("A bounded proposed title (1-300 characters) and description (1-500 characters) are required");
+        return respond(draftMetadataRemediation({
+          tenantId: tenant.id, pageUrl: pageTarget, pageHtml,
+          title: body.title, description: body.description,
+        }));
+      }
+      const kind = body.schemaKind;
+      if (kind !== "website" && kind !== "organization" && kind !== "faq" &&
+          kind !== "article" && kind !== "product" && kind !== "localbusiness")
+        throw new Error("A bounded schema kind is required: website|organization|faq|article|product|localbusiness");
+      if (typeof body.name !== "string" || !body.name.trim() || body.name.length > 200)
+        throw new Error("A bounded schema name (1-200 characters) is required");
+      const options: SchemaOptions = {
+        kind, name: body.name, url: pageTarget,
+        description: typeof body.description === "string" && body.description.trim() ? body.description.slice(0, 500) : undefined,
+        faqs: Array.isArray(body.faqs) ? body.faqs.slice(0, 10)
+          .map(f => ({ question: String(f?.question ?? "").slice(0, 300), answer: String(f?.answer ?? "").slice(0, 500) })) : undefined,
+      };
+      return respond(draftSchemaRemediation({ tenantId: tenant.id, pageUrl: pageTarget, pageHtml, options }));
     },
   }];
 }
