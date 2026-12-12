@@ -4,6 +4,22 @@
 
 ### Added
 
+- Isolated desktop/mobile verified-domain rendering (G02.03): the one-shot
+  GEO renderer now runs three bounded Playwright passes over the same
+  fail-closed egress proxy — raw without JavaScript, desktop (1366×768) and
+  mobile (390×844, touch), matching the offline render comparison viewports —
+  with the exact-verified-host route policy, final-URL re-authorization and
+  per-phase bounds (512-character titles, five-million-character body text,
+  five-MiB rendered documents) on every pass. The resulting evidence record
+  (geo-v2-render-v2, method geo-isolated-render-2) exposes bounded fields
+  only — per-phase status, final URL, title, body text length, blocked request
+  count, HTML hash and raw→desktop / desktop→mobile title/text deltas, never
+  full HTML — and is appended to a dedicated append-only render evidence store
+  (src/geo/rendering/render-evidence-store.ts) on its own Compose volume,
+  separate from the production data volume and never read by production
+  scoring, with deterministic shape validation and bounded retention (twenty
+  runs per tenant and hostname by default). Domain verification, egress
+  restrictions and container resource caps are unchanged.
 - Durable multipage Site Audit Pro jobs (G02.02): the crawl frontier is now
   persisted entry by entry (pending/active/done) in the decision store, so a
   restart or retry loses nothing and never processes a page twice. A step
