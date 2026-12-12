@@ -120,7 +120,8 @@ describe("prompt cohort store (G03.01)", () => {
     expect(() => editCohortPrompt("acme", cohort.id, "missing", "texte")).toThrow(/introuvable/);
     expect(removeCohortPrompt("acme", cohort.id, added.added[1].id)).toBe(true);
     expect(removeCohortPrompt("acme", cohort.id, added.added[1].id)).toBe(false);
-    expect(getPromptCohort("acme", cohort.id).prompts).toHaveLength(1);
+    expect(removeCohortPrompt("acme", cohort.id, first.id)).toBe(true); // an edited prompt stays removable
+    expect(getPromptCohort("acme", cohort.id).prompts).toHaveLength(0);
   });
 
   it("bounds questions, prompts and text lengths", () => {

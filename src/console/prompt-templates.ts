@@ -10,6 +10,9 @@
  * cohort always produces the same prompts, and the bank version travels with
  * every result. Manual prompts are the user's own words and are never
  * relabeled here. */
+export type PromptOrigin = "manual" | "template" | "local-generation";
+export const PROMPT_ORIGINS: readonly PromptOrigin[] = ["manual", "template", "local-generation"];
+
 /** Search intents reuse the reviewed G01.02 segmentation vocabulary
  * (navigational, transactional, comparison, discovery, uncertain). */
 export const COHORT_INTENTS: readonly string[] = ["navigational", "transactional", "comparison", "discovery", "uncertain"];

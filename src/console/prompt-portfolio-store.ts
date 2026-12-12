@@ -301,7 +301,7 @@ export function editCohortPrompt(tenantId: string, id: string, promptId: string,
   const norm = normalizePromptText(clean);
   if (prompts.some((p) => p.norm === norm && p.id !== promptId)) throw new Error("Un prompt identique existe déjà dans la cohorte.");
   const updated: StoredPrompt = { ...prompt, text: clean, norm, editedAt: now() };
-  db.prepare("UPDATE prompt_cohort_prompts SET payload = ? WHERE tenant_id = ? AND cohort_id = ? AND norm = ?").run(JSON.stringify(updated), tenantId, id, prompt.norm);
+  db.prepare("UPDATE prompt_cohort_prompts SET norm = ?, payload = ? WHERE tenant_id = ? AND cohort_id = ? AND norm = ?").run(updated.norm, JSON.stringify(updated), tenantId, id, prompt.norm);
   writeMeta(tenantId, { ...meta, updatedAt: now() });
   return updated;
 }
