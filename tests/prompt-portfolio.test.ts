@@ -85,7 +85,7 @@ describe("prompt cohort store (G03.01)", () => {
     expect(prompts.added).toHaveLength(1);
     const dup = addCohortPrompts("acme", cohort.id, [{ text: "quel   CRM choisir ?", origin: "manual" }]);
     expect(dup.added).toHaveLength(0);
-    expect(dup.duplicates).toEqual([{ text: "quel   CRM choisir ?", origin: "template" }]); // first origin kept, never merged
+    expect(dup.duplicates).toEqual([{ text: "quel CRM choisir ?", origin: "template" }]); // cleaned text, first origin kept, never merged
   });
 
   it("labels the hypothesis structurally from the origin, never from the caller", () => {
