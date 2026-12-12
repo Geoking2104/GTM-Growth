@@ -32,7 +32,7 @@ describe("G02.01 control qualification registry", () => {
     const report = qualifyControls(ALL_FACTS);
     expect(report.version).toBe(CONTROL_QUALIFICATION_VERSION);
     expect(report.version).toBe("control-qualification-1");
-    expect(report.sources).toEqual({ geoGrid: "v2.0.0", technicalRules: "technical-static-4" });
+    expect(report.sources).toEqual({ geoGrid: "v2.0.0", technicalRules: "technical-static-5" });
     expect(report.counts).toEqual({ geo: 42, technical: 64 });
   });
 

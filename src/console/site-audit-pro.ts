@@ -3,10 +3,10 @@ import { randomUUID } from "node:crypto";
 import { decisionPrincipal, ownedPage, fingerprint } from "./decision-context.js";
 import { readDecision, changeDecision, logDecision, type DecisionState } from "./decision-store.js";
 import { analysePage } from "./crawler.js";
-import { assessTechnicalPage,technicalRules,technicalCoverage,unknownTechnicalFindings,type TechnicalFinding } from "../technical-seo/rules.js";
+import { assessTechnicalPage,technicalRules,technicalCoverage,technicalMeasurements,unknownTechnicalFindings,type TechnicalFinding } from "../technical-seo/rules.js";
 import { extractInternationalEvidence,resolveInternationalFindings,type InternationalEvidence } from "../technical-seo/international.js";
-import { extractLinkEvidence,linkGraph,resolveLinkFindings,type LinkEvidence } from "../technical-seo/link-graph.js";
-import { documentMeasurement,type DocumentMeasurement } from "../technical-seo/performance.js";
+import { extractLinkEvidence,linkGraph,orphanReport,resolveLinkFindings,type LinkEvidence } from "../technical-seo/link-graph.js";
+import { documentMeasurement,documentPerformanceSummary,type DocumentMeasurement } from "../technical-seo/performance.js";
 import {customRulesSchema,customFindings,customAcceptance,type CustomRule,type CustomFinding} from "../technical-seo/custom.js";
 import { evaluateTechnicalGate,TECHNICAL_METHOD,type TechnicalSample } from "../technical-seo/gate.js";
 import { DomainVerificationRegistry } from "../geo/rendering/domain-registry.js";
@@ -104,14 +104,20 @@ export function summarizeSiteAudit(raw:unknown){
  for(const page of job.pages.filter(p=>p.outcome==="html"))for(const target of page.links)if(target!==page.url)internal.set(target,(internal.get(target)??0)+1);
  const unsettled=job.frontier.filter(e=>e.state!=="done");
  const incomplete=unsettled.length>0||job.capped||job.cancelled||job.pages.some(p=>p.outcome!=="html"||p.linksCapped);
+ const graph=job.method===TECHNICAL_METHOD?linkGraph({...job,queue:unsettled.map(e=>e.url)}):null;
+ const findings=job.method===TECHNICAL_METHOD?evaluated.flatMap(p=>p.technical??unknownTechnicalFindings()):[];
  return {id:job.id,start:job.start,method:job.method,scope:job.scope,createdAt:job.createdAt,maxPages:job.maxPages,processed:job.pages.length,pending:job.frontier.filter(e=>e.state==="pending").length,active:job.frontier.filter(e=>e.state==="active").length,complete:!unsettled.length,partial:incomplete,capped:job.capped,cancelled:job.cancelled,nextAt:job.nextAt,
   pages:evaluated.map(p=>{const {international:_international,linkEvidence:_linkEvidence,...safe}=p;return {...safe,incomingObserved:internal.get(p.url)??0};}),
   edges:job.pages.flatMap(p=>p.links.map(target=>({from:p.url,to:target}))),
   orphanCandidates:job.seeds.filter(url=>job.pages.some(p=>p.url===url&&p.outcome==="html")&&!internal.has(url)),
+  /** G02.04 — potential orphans stay sample-scoped; never an orphan claim beyond the observed sample. */
+  orphanDetection:graph?orphanReport(graph):null,
   coverage:"observed-html-links-only",customAcceptance:customAcceptance(job.customRules??[],job.pages,incomplete),
   sitemaps:{files:job.sitemaps.length,expanded:job.sitemaps.filter(s=>s.status==="expanded").length,urls:job.sitemaps.reduce((n,s)=>n+s.urls,0)},
-  linkGraph:job.method===TECHNICAL_METHOD?linkGraph({...job,queue:unsettled.map(e=>e.url)}):null,
-  technical:job.method===TECHNICAL_METHOD?technicalCoverage(evaluated.flatMap(p=>p.technical??unknownTechnicalFindings())):null};
+  /** G02.04 — document downloads only; browser and field CWV stay explicitly out of scope. */
+  documentPerformance:job.method===TECHNICAL_METHOD?documentPerformanceSummary(job.pages):null,
+  linkGraph:graph,
+  technical:job.method===TECHNICAL_METHOD?{...technicalCoverage(findings),measurements:technicalMeasurements(findings)}:null};
 }
 function find(ctx:HandlerContext,id:string,dep:Deps){
  const {tenant}=decisionPrincipal(ctx);

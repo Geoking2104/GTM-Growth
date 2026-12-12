@@ -48,6 +48,13 @@ export function linkGraph(sample:Sample){
  const complete=!sample.capped&&!sample.queue.length&&pages.every(p=>p.outcome==="html"&&!p.linksCapped&&p.linkEvidence?.complete===true);
  return {scope:"observed-exact-origin-html-links",complete,observedPages:html.length,reachablePages:depth.size,rows:pages.map(p=>({url:p.url,depth:depth.get(p.url)??null,incoming:inbound.get(p.url)?.size??0,outgoing:p.outcome==="html"?p.links.length:null,seedOnly:sample.seeds.includes(p.url)&&!depth.has(p.url),orphanCandidate:p.outcome==="html"&&p.url!==sample.start&&!inbound.has(p.url),genericAnchors:p.linkEvidence?.genericAnchors??null,noFollowAnchors:p.linkEvidence?.noFollowAnchors??null}))};
 }
+/** G02.04 — potential orphans, explicitly bounded to the observed sample: a candidate is
+ * never an orphan claim, and an incomplete sample keeps the report provisional. */
+export type OrphanReport={candidates:string[];provisional:boolean;sampleComplete:boolean;scope:"potential-orphans-within-observed-sample";limits:string[]};
+export const ORPHAN_REPORT_LIMITS=["A candidate is not an orphan: pages outside the crawl budget, still pending, blocked or not fetched as HTML may link to it","Coverage is observed exact-origin HTML links only; query-string destinations are excluded from the crawl"];
+export function orphanReport(graph:ReturnType<typeof linkGraph>):OrphanReport{
+ return {candidates:graph.rows.filter(r=>r.orphanCandidate).map(r=>r.url).sort(),provisional:!graph.complete,sampleComplete:graph.complete,scope:"potential-orphans-within-observed-sample",limits:ORPHAN_REPORT_LIMITS};
+}
 export function resolveLinkFindings<T extends Page>(sample:Omit<Sample,"pages">&{pages:T[]}):T[]{
  const graph=linkGraph(sample),byUrl=new Map(graph.rows.map(r=>[r.url,r]));
  return sample.pages.map(p=>{

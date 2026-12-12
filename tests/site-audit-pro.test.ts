@@ -18,7 +18,12 @@ it("persists a bounded frontier, resumes one page at a time and excludes unowned
  const first=await stepSiteAudit(ctx({id:job.id}),dep);expect(first.pending).toBe(2);expect(first.edges).toEqual([{from:"https://example.com/",to:"https://example.com/page"}]);
  await expect(stepSiteAudit(ctx({id:job.id}),dep)).rejects.toThrow("AUDIT_BUSY_OR_COOLDOWN");now+=3000;
  const next=await stepSiteAudit(ctx({id:job.id}),dep);expect(next.orphanCandidates).toEqual(["https://example.com/orphan"]);
- now+=3000;expect((await stepSiteAudit(ctx({id:job.id}),dep)).complete).toBe(true);
+ expect(next.orphanDetection).toMatchObject({scope:"potential-orphans-within-observed-sample",provisional:true,sampleComplete:false,candidates:["https://example.com/orphan"]});
+ now+=3000;const done=await stepSiteAudit(ctx({id:job.id}),dep);expect(done.complete).toBe(true);
+ // A query-string destination keeps the observed-link sample deliberately incomplete: still provisional, never an orphan claim.
+ expect(done.orphanDetection).toMatchObject({provisional:true,candidates:["https://example.com/orphan"]});
+ expect(done.technical.measurements).toMatchObject({browser:{total:15,unknown:15},instrument:{total:6,unknown:6}});
+ expect(done.documentPerformance).toMatchObject({measuredPages:3,scope:"document-download-only"});
  expect(siteAuditList(ctx({},"other"),dep)).toEqual([]);expect(dep.fetch.mock.calls.every(([url])=>url.startsWith("https://example.com/"))).toBe(true);
 });
 it("does not fetch blocked paths and requires verified domains",async()=>{
