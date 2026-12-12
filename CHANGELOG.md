@@ -4,6 +4,24 @@
 
 ### Added
 
+- Citation graph with source reviews (G03.04): a versioned
+  (`citation-graph-v1`) citation-source and gap graph built on demand from
+  stored datasets. Only actual cited URLs and their observation timestamps
+  are retained — never an invented citation. Hosts are classified
+  structurally: own comes from the tenant's declared domains (subdomains
+  included, the own status can never be declared in a review), competitor
+  only from an explicit user review, everything else is third-party; a
+  quality label (authoritative, mixed, low-quality) exists only where a
+  user reviewed the host. A brand mention without a covering citation span
+  is a reported gap — found by the versioned G03.03 judge, bounded at 50
+  reported gaps with the honest total — never a fabricated citation. One
+  inventory per measurement origin, never pooled; citation gain/loss
+  between two datasets follows matched-comparison discipline — same brand
+  panel, forward chronology, one origin each — and every refusal is
+  stated. Source reviews are tenant-scoped, idempotent per host (the same
+  host updates in place) and bounded (500 kept per tenant); five
+  tenant-scoped `/citation-graph/*` and `/citation-review/*` console
+  routes expose it, writes administrator-only.
 - Answer history with versioned metrics (G03.03): durable, tenant-scoped
   history of answer metrics recorded per dataset, per measurement origin and
   per brand, with everything versioned — the metric definitions
