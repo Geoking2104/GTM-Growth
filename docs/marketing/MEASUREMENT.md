@@ -86,3 +86,9 @@ GTM-side erasure are separate responsibilities.
 
 Do not publish a readiness score without the owner's explicit consent. Domain
 verification and permission to disclose a score are different decisions.
+
+## Editorial placements
+
+Use the [citation outreach workflow](CITATION-OUTREACH.md) to review cited
+pages by distinct buying prompts. Separate the page's actual content from
+brand mentions in answers and human-reviewed recommendations.

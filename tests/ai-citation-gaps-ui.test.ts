@@ -34,6 +34,13 @@ it.each(["fr", "en"])("renders the citation gaps section with evidence links in 
   const api = vi.fn(async (route: string) => route === "/ai-visibility/datasets" ? { datasets: [{ id: "d1", createdAt: "2026-01-01", count: 1 }] } : route === "/ai-visibility/report" ? report : route === "/ai-visibility/share-of-voice" ? views : route === "/ai-visibility/citation-gaps" ? gaps : {});
   const root = renderAiVisibility({ api, me: { role: "tenant-admin" } }); document.body.append(root);
   await vi.waitFor(() => expect([...root.querySelectorAll("h3")].some(h => h.textContent === (lang === "fr" ? "Écarts de citations" : "Citation gaps"))).toBe(true));
+  const worksheet = [...root.querySelectorAll("details")].find(d => d.querySelector("summary")?.textContent ===
+    (lang === "fr" ? "Prospection sur les pages citées" : "Cited page outreach"))!;
+  expect(worksheet.querySelector("textarea")?.value).toBe(answer.prompt);
+  const reads = api.mock.calls.length;
+  worksheet.querySelector("button")!.click();
+  expect(worksheet.textContent).toContain(lang === "fr" ? "0 pages à examiner" : "0 pages to review");
+  expect(api.mock.calls.length).toBe(reads);
   const section = [...root.querySelectorAll<HTMLElement>("section")].find(s => s.querySelector("h3")?.textContent === (lang === "fr" ? "Écarts de citations" : "Citation gaps"))!;
   expect(section.textContent).toContain(lang === "fr" ? "citations stockées" : "not engine market share");
   expect(section.textContent).toContain("3 ");
