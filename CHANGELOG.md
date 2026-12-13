@@ -4,6 +4,20 @@
 
 ### Added
 
+- Brand factual accuracy review and product-grounded content opportunities
+  (G03.06): a versioned (`answer-accuracy-v1`) review of what measured
+  answers say about a brand, compared only with the tenant's own confirmed,
+  sourced product facts. A claim is a verbatim brand-mention sentence under
+  the `answer-judge-v1` judge, extracted per measurement origin; the user
+  reviews it as consistent, contradicted or unverifiable against named
+  confirmed facts, idempotently per claim — a false positive can always be
+  corrected. Accuracy metrics carry explicit numerators and denominators and
+  are computed per origin, never pooled. Content opportunities are
+  evidence-backed only — a contradicted claim, or a confirmed fact not
+  observed in the measured answers (an honest absence of measurement, never
+  a proof of absence) — and an editorial brief exists only as a draft until
+  an explicit approval, grounded on verbatim claims and confirmed facts
+  only.
 - Answer comparisons across market, language, engine and matched periods
   (G03.05): a versioned (`answer-compare-v1`) matched-comparison engine over
   the tenant's stored datasets. Each side is an exact measurement context
