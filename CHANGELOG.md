@@ -4,6 +4,20 @@
 
 ### Added
 
+- AEO-content preparation (G04.02): a versioned (`aeo-content-v1`)
+  preparation reusing the AEO Writer's open-source generators to prepare
+  FAQs, comparison pages, product content, structured data and internal
+  links from a prompt the stored visibility panel actually observed — a
+  prompt the panel never observed is an explicit refusal, never an invented
+  FAQ. The only supported claims are the named confirmed product facts
+  (G03.06), kept verbatim with their source pages as the draft's sources
+  and internal links (one link per evidence page), and every generated
+  question no fact supports is flagged unsupported with a null answer —
+  never an invented one; the schema.org FAQPage structured data carries
+  supported answers only. A draft stays editable while it is a draft
+  (corrected in place, idempotently per id), and an explicit approval
+  freezes it — an approved draft is never overwritten, and nothing is
+  published from here.
 - Editorial inventory and lifecycle (G04.01): a versioned
   (`editorial-lifecycle-v1`) inventory of content items carried through the
   explicit stages gap → brief → draft → review → publication → verification
