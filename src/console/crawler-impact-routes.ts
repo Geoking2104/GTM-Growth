@@ -86,10 +86,10 @@ export function crawlerImpactRoutes(): ConsoleRoute[] {
       const tenant = tenantOf(ctx);
       const publicationId = str(ctx.body.publicationId as string);
       if (!publicationId) throw new Error("Identifiant de publication requis.");
-      const publication = getPublication(tenant.id, publicationId);
-      if (!publication) throw new Error("Publication introuvable.");
       const datasetId = str(ctx.body.datasetId as string);
       if (!datasetId) throw new Error("id de jeu de données requis.");
+      const publication = getPublication(tenant.id, publicationId);
+      if (!publication) throw new Error("Publication introuvable.");
       const dataset = getDataset<ImpactDataset>(tenant.id, datasetId);
       if (!dataset) throw new Error("Jeu de données introuvable.");
       const timeline = impactTimeline(dataset, publication, { windowDays: ctx.body.windowDays, engine: ctx.body.engine, mode: ctx.body.mode });
