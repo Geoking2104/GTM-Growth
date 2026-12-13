@@ -4,6 +4,20 @@
 
 ### Added
 
+- Authorized crawler-log monitoring and editorial impact timeline
+  (G03.07): a versioned (`crawler-impact-v1`) monitoring of AI crawler
+  activity from the tenant's own authorized server-log imports only — each
+  entry keeps its verbatim bot identity evidence (user-agent string,
+  declared bot label, access date, accessed URL), entries are idempotent per
+  exact evidence tuple, and an observed access is never a proof of
+  indexing. A declared publication event, linked only to an approved
+  G03.06 brief, anchors the editorial impact timeline: the measured answer
+  observations before and after it, over explicit equal-length,
+  non-overlapping UTC day windows and one measurement origin, with the
+  versioned G03.03 metric definitions and their explicit numerators and
+  denominators per side — and the reported difference is a measured
+  difference between two windows, never a causal claim; an empty side is an
+  explicit refusal, never an implied zero.
 - Brand factual accuracy review and product-grounded content opportunities
   (G03.06): a versioned (`answer-accuracy-v1`) review of what measured
   answers say about a brand, compared only with the tenant's own confirmed,
