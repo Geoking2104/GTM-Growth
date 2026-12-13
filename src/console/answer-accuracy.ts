@@ -346,7 +346,8 @@ export function contentOpportunities(claims: Claim[], reviews: ClaimReview[], fa
     const measuredClaims = claims.filter((claim) => claim.brand === fact.brand).length;
     opportunities.push({ type: "unrepresented-fact", brand: fact.brand, factId: fact.id, fact: fact.fact, sourceUrl: fact.sourceUrl, measuredClaims });
   }
-  return opportunities.sort((a, b) => a.type.localeCompare(b.type) || (a.claimKey ?? a.factId).localeCompare(b.claimKey ?? b.factId));
+  const sortKey = (item: ContentOpportunity): string => item.type === "contradicted-claim" ? item.claimKey : item.factId;
+  return opportunities.sort((a, b) => a.type.localeCompare(b.type) || sortKey(a).localeCompare(sortKey(b)));
 }
 
 export type BriefStatus = "draft" | "approved" | "rejected";
