@@ -4,6 +4,19 @@
 
 ### Added
 
+- Editorial inventory and lifecycle (G04.01): a versioned
+  (`editorial-lifecycle-v1`) inventory of content items carried through the
+  explicit stages gap → brief → draft → review → publication → verification
+  → refresh, one adjacent transition at a time — skips, returns and
+  standstills are explicit refusals, and only a refresh may re-run in place.
+  Every stage of every item stays linked to evidence only: named confirmed
+  product facts (G03.06), a target page, an explicit action and a declared
+  owner; the brief-to-review stages anchor only on an approved G03.06 brief
+  and the publication-to-refresh stages only on a declared G03.07
+  publication, both verified live in their stores — never inferred, never a
+  silent default. A stage moves only through an explicit transition, a
+  correction in place keeps the audit trail intact, and the per-stage
+  summary is a versioned count, never a completion rate.
 - Authorized crawler-log monitoring and editorial impact timeline
   (G03.07): a versioned (`crawler-impact-v1`) monitoring of AI crawler
   activity from the tenant's own authorized server-log imports only — each
