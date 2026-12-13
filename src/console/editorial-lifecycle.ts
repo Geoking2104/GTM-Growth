@@ -66,6 +66,7 @@ export function validateEditorialItem(input: { id?: unknown; brand?: unknown; st
   if (!brand || brand.length > EDITORIAL_OWNER_MAX || /[\u0000-\u001f\u007f]/.test(brand)) throw new Error(`Marque d'item requise (${EDITORIAL_OWNER_MAX} caractères maximum).`);
   const stage = input.stage;
   if (typeof stage !== "string" || !(EDITORIAL_STAGES as readonly string[]).includes(stage)) throw new Error(`Stade requis parmi : ${EDITORIAL_STAGES.join(", ")}.`);
+  const stageOf = stage as EditorialStage;
   const factIds = [...new Set((Array.isArray(input.factIds) ? input.factIds : []).map((id) => trimmed(id)).filter(Boolean))];
   if (factIds.length > EDITORIAL_FACTS_MAX) throw new Error(`Au plus ${EDITORIAL_FACTS_MAX} faits produit par item.`);
   if (factIds.some((id) => !SLUG.test(id))) throw new Error("Identifiants de faits invalides (slug attendu).");
@@ -86,7 +87,7 @@ export function validateEditorialItem(input: { id?: unknown; brand?: unknown; st
   const note = trimmed(input.note).replace(/\s+/g, " ");
   if (note.length > EDITORIAL_NOTE_MAX) throw new Error(`Note trop longue (${EDITORIAL_NOTE_MAX} caractères maximum).`);
   if (!ISO.test(updatedAt) || !Number.isFinite(Date.parse(updatedAt))) throw new Error("Horodatage ISO requis.");
-  return { id, brand, stage, factIds, targetUrl: parsed.href, briefId: briefId || null, publicationId: publicationId || null, action, owner, note: note || null, stageHistory: [{ stage, at: updatedAt }], updatedAt };
+  return { id, brand, stage: stageOf, factIds, targetUrl: parsed.href, briefId: briefId || null, publicationId: publicationId || null, action, owner, note: note || null, stageHistory: [{ stage: stageOf, at: updatedAt }], updatedAt };
 }
 
 /** The stages whose evidence is an approved brief (G03.06), and those whose
