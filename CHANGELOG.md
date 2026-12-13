@@ -4,6 +4,17 @@
 
 ### Added
 
+- Answer comparisons across market, language, engine and matched periods
+  (G03.05): a versioned (`answer-compare-v1`) matched-comparison engine over
+  the tenant's stored datasets. Each side is an exact measurement context
+  (engine, mode, language, market — a specified dimension never pools an
+  unspecified one) over an explicit 1–366-day window; the sides differ on
+  the declared axis only, share one brand panel and matched windows, and
+  every incompatibility is an explicit, ordered refusal — incompatible
+  cohorts are never pooled. Metric values are the versioned G03.03
+  definitions with their explicit numerators and denominators, and the
+  results describe the measured segments only, never globally
+  representative AI search.
 - Citation graph with source reviews (G03.04): a versioned
   (`citation-graph-v1`) citation-source and gap graph built on demand from
   stored datasets. Only actual cited URLs and their observation timestamps
