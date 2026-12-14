@@ -4,6 +4,27 @@
 
 ### Added
 
+- Journey connector adapters: Shopify, PrestaShop, WooCommerce, HubSpot and
+  Pipedrive (G05.03): a versioned (`journey-adapters-v1`) adapter registry over
+  the G05.01 journey event schema. Each adapter is a declared read contract —
+  pagination model, page size, scopes, read operations, an internal call
+  budget and retry bound, and an explicit record-to-kind mapping (order or
+  deal_won → purchase, subscription → retention, checkout or contact_form →
+  form, lead → acquisition, call → call) — and this module performs no network
+  I/O at all. A real import requires an adapter qualified by a real authorized
+  sandbox or a consenting pilot, evidenced in writing (pending is never
+  qualified, each adapter qualifies on its own); a connection binds the
+  adapter to a declared authorized event source of the matching channel and
+  keeps only an opaque operator-side credential reference — never the secret.
+  Import runs are bounded fail-closed: pages are capped by the declared call
+  budget and page size (an over-budget run is a refusal, never a silent
+  clamp), retries are capped by the declared bound, runs are idempotent per
+  id, adapter events carry the dedup key `<adapter>:<external id>` and
+  duplicates are reported, never merged; the resume cursor is derived only
+  from provided records. Revocation is durable and dated (no further import
+  ever), and connection deletion is a real, tested deletion that removes the
+  connection, its credential reference and every import run. External writes
+  are off by default, and no route ever fetches, sends or publishes anything.
 - Contact timeline and lawful identity resolution (G05.02): a versioned
   (`journey-identity-v1`) identity layer over the G05.01 journey events. A
   contact identity is never stitched heuristically: every binding is an
