@@ -4,6 +4,20 @@
 
 ### Added
 
+- Social listening and performance analysis (G04.05): a versioned (`social-listening-v1`) workspace
+  over the tenant's authorized social accounts. A listening source is a declared account
+  (linkedin, x, instagram, facebook, tiktok or youtube) with the platform terms explicitly
+  accepted and a declared permission level (owner, admin or export) — a source without
+  the explicit acceptance is never saved. Every mention is a dated observation imported
+  from that source only: a future timestamp is an explicit refusal, absent engagement
+  metrics (likes, comments, shares, views) stay null — never invented zeros — and
+  imports arrive in bounded all-or-nothing batches (1 to 200), idempotent per id. The
+  freshness of each source stays explicit (current within the versioned 45-day
+  threshold, stale beyond, unknown when empty) and performance analysis aggregates only
+  what was observed within an explicit dated window (≤ 366 days) — no sentiment, no rate,
+  no invented metric. Bounded retention (100 sources, 5000 mentions per tenant),
+  versioned counters only, and no autonomous unsolicited contact: nothing posts,
+  messages or publishes from this module.
 - Local multi-location workspace (G04.04): a versioned (`local-workspace-v1`) workspace over
   the tenant's Google Business Profile locations — every profile is verified live against
   a website the tenant owns (a foreign domain is an explicit refusal, never a saved
