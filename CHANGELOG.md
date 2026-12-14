@@ -4,6 +4,17 @@
 
 ### Added
 
+- Digital PR and citation prospecting linked to CRM (G04.06): a versioned (`digital-pr-v1`)
+  pipeline over the tenant's press and citation opportunities. Every prospect is an
+  evidence-backed candidate: a public HTTP(S) proof page, the declared CRM contact it
+  is linked to (a prospect without a CRM link is never saved) and the written relevance
+  and rationale. A pitch draft exists only after an explicit confirmation (strictly
+  `confirmed: true`), the anti-spam cadence allows at most one pitch per prospect —
+  ever — and a withdrawn pitch keeps the slot consumed. Revocation is durable and
+  traced (who, when, why): a revoked prospect never receives a pitch again and cannot
+  be re-registered. Versioned counters only, bounded retention (1000 prospects,
+  1000 pitches per tenant), and no autonomous unsolicited outreach: nothing is ever
+  sent from this module.
 - Social listening and performance analysis (G04.05): a versioned (`social-listening-v1`) workspace
   over the tenant's authorized social accounts. A listening source is a declared account
   (linkedin, x, instagram, facebook, tiktok or youtube) with the platform terms explicitly
