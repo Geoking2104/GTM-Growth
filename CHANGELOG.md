@@ -4,6 +4,16 @@
 
 ### Added
 
+- Journey campaigns: lifecycle campaign drafts and supervised
+  execution through authorized adapters (G05.07): a versioned
+  (`journey-campaigns-v1`) workspace over the G05.01 journey events.
+  Every draft targets a declared lifecycle segment rule, a qualified
+  non-revoked adapter connection and an explicit consent reference;
+  the audience is reduced step by step — consent, unsubscribe,
+  suppression, recipient bound — with every exclusion reported; test
+  mode always comes first, execution is supervised by an
+  administrator, and nothing is ever sent from there — no autonomous
+  bulk outreach exists.
 - Journey CLV: customer lifetime value, repeat purchase and retention
   analytics (G05.06): a versioned (`journey-clv-v1`) report over the
   G05.01 journey events. The cohort and the horizon are declared
