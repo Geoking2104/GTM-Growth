@@ -4,6 +4,15 @@
 
 ### Added
 
+- Connector admin: a reusable admin view over the declared
+  connector contracts (G09.02): a versioned (`connector-admin-v1`)
+  panel per connector, built only from the tenant's own stores —
+  connections with their durable revocation state, the latest declared
+  qualification, the health of the observed imports (runs, mapped
+  records, reported duplicates), the freshness of the last import
+  against a threshold declared per connector (current, stale or
+  unknown, never guessed) and the day's calls against the declared
+  quota, reported explicitly and never clamped.
 - Connector SDK: each adapter's connector contract declared
   explicitly (G09.01): a versioned (`connector-sdk-v1`) workspace where a
   connector narrows its adapter's declared bounds — read and write
