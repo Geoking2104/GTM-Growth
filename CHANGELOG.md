@@ -4,6 +4,25 @@
 
 ### Added
 
+- Contact timeline and lawful identity resolution (G05.02): a versioned
+  (`journey-identity-v1`) identity layer over the G05.01 journey events. A
+  contact identity is never stitched heuristically: every binding is an
+  explicit identity link with a documented basis (account-login,
+  purchase-order, form-submission, crm-record or operator-declared) and a
+  required written evidence. Anonymous contact keys stay anonymous absent
+  such a link; contradictory links are reported as a conflict with every
+  candidate listed, the identity stays unresolved and nothing is ever
+  auto-merged — an operator resolves it by revoking the wrong link.
+  Revocation is durable and dated, and falls back to anonymous. Erasing a
+  contact is a real, tested erasure: the contact row and every link of the
+  contact are deleted (never a soft-delete flag) and the identity is
+  scrubbed from the events bound by its still-active keys — the events keep
+  their other facts with no identity left behind. The session/contact
+  timeline is assembled only from the tenant's own observed events,
+  sessionized on source and 30-minute gaps, with all five journey stages
+  (discovery, interest, consideration, conversion, retention) always
+  present: an absent stage says zero, never unknown, and attribution is
+  never treated as proof of causation.
 - Shared journey event schema (G05.01): a versioned (`journey-events-v1`) event
   schema for the customer journey — acquisition, landing, content, form, call,
   purchase and retention events. Every event comes from a declared authorized
