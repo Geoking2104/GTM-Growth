@@ -75,8 +75,8 @@ export function connectorSdkRoutes(): ConsoleRoute[] {
       const requestedCalls = ctx.body.requestedCalls;
       if (typeof requestedCalls !== "number" || !Number.isSafeInteger(requestedCalls) || requestedCalls < 1) throw new Error("Appels demandés requis (entier 1 au minimum).");
       const usage: ConnectorQuotaUsage = {
-        callsToday: ctx.body.callsToday,
-        costUnitsThisMonth: ctx.body.costUnitsThisMonth,
+        callsToday: ctx.body.callsToday as number,
+        costUnitsThisMonth: ctx.body.costUnitsThisMonth as number,
       };
       const verdict = checkConnectorQuota(declaration, usage, requestedCalls);
       return { verdict, note: CONNECTOR_SDK_NOTE };
