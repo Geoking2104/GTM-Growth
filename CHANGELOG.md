@@ -4,6 +4,15 @@
 
 ### Added
 
+- Connector SDK: each adapter's connector contract declared
+  explicitly (G09.01): a versioned (`connector-sdk-v1`) workspace where a
+  connector narrows its adapter's declared bounds — read and write
+  operations (writes declared, never executed), scopes, mapping into
+  the journey event schema, pagination and cursor, quotas and costs,
+  retry and idempotency (the proven adapter:externalId scheme), opaque
+  operator-side credential references (never a stored secret),
+  retention and disconnect behavior — and every over-budget run or
+  quota breach is an explicit refusal, never a silent clamp.
 - Journey campaigns: lifecycle campaign drafts and supervised
   execution through authorized adapters (G05.07): a versioned
   (`journey-campaigns-v1`) workspace over the G05.01 journey events.
