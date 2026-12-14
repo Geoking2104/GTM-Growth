@@ -96,7 +96,18 @@ const calendarDate = (value: unknown, label: string): string => {
   return value;
 };
 
-export function validateMention(input: { id?: unknown; platform?: unknown; author?: unknown; excerpt?: unknown; url?: unknown; keyword?: unknown; observedAt?: unknown; metrics?: { likes?: unknown; comments?: unknown; shares?: unknown; views?: unknown } }, source: ListeningSource, importedBy: string, at: string): ListeningMention {
+export interface MentionInput {
+  id?: unknown;
+  platform?: unknown;
+  author?: unknown;
+  excerpt?: unknown;
+  url?: unknown;
+  keyword?: unknown;
+  observedAt?: unknown;
+  metrics?: { likes?: unknown; comments?: unknown; shares?: unknown; views?: unknown };
+}
+
+export function validateMention(input: MentionInput, source: ListeningSource, importedBy: string, at: string): ListeningMention {
   const id = shortId(input?.id, 'Identifiant de mention requis');
   const platform = text(input?.platform) as ListeningPlatform;
   if (platform !== source.platform) throw new Error("Plateforme incohérente avec la source d'écoute.");
@@ -112,7 +123,9 @@ export function validateMention(input: { id?: unknown; platform?: unknown; autho
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || !parsed.hostname) throw new Error('URL publique HTTP(S) requise.');
     href = parsed.href;
   }
-  const observedAt = timestamp(input?.observedAt);
+  const observedRaw = input?.observedAt;
+  if (typeof observedRaw !== 'string') throw new Error('Horodatage d\'observation ISO (UTC) requis.');
+  const observedAt = timestamp(observedRaw);
   if (Date.parse(observedAt) > Date.parse(at) + 60_000) throw new Error('Observation future refusée : une mention est datée de son observation source, jamais de maintenant.');
   const metrics: MentionMetrics = {
     likes: metric(input?.metrics?.likes),
@@ -127,7 +140,7 @@ export function validateMention(input: { id?: unknown; platform?: unknown; autho
  * whole batch, never a silent partial import. */
 export function validateMentionBatch(input: unknown, source: ListeningSource, importedBy: string, at: string): ListeningMention[] {
   if (!Array.isArray(input) || input.length < 1 || input.length > LISTENING_BATCH_MAX) throw new Error(`Un lot de mentions requis (1 à ${LISTENING_BATCH_MAX} observations).`);
-  return (input as Array<Record<string, unknown>>).map(item => validateMention(item, source, importedBy, at));
+  return (input as MentionInput[]).map(item => validateMention(item, source, importedBy, at));
 }
 
 export type FreshnessStatus = 'current' | 'stale' | 'unknown';
