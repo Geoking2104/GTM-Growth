@@ -4,6 +4,14 @@
 
 ### Added
 
+- Journey CLV: customer lifetime value, repeat purchase and retention
+  analytics (G05.06): a versioned (`journey-clv-v1`) report over the
+  G05.01 journey events. The cohort and the horizon are declared
+  explicitly (never a silent default), the value actually observed and
+  the value modeled to the horizon stay separated, missing data (an
+  absent contact, an unelapsed horizon, a purchase without its amount)
+  remains unknown instead of zero, and the sources and coverage are
+  always shown.
 - Journey revenue analytics: currency-aware totals, refunds and
   cancellations, date windows, attribution policy (G05.05): a versioned
   (`journey-revenue-v1`) revenue report over the G05.01 journey events.
