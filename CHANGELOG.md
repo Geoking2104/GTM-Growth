@@ -4,6 +4,20 @@
 
 ### Added
 
+- Journey revenue analytics: currency-aware totals, refunds and
+  cancellations, date windows, attribution policy (G05.05): a versioned
+  (`journey-revenue-v1`) revenue report over the G05.01 journey events.
+  Every total is summed per currency and never across currencies; refunds
+  and cancellations are explicit declared adjustments bounded by the
+  purchase they reference (a refund never exceeds it, a cancellation
+  reprises it exactly, and their sum never does); the evaluation window is
+  declared per report and never future-dated; the attribution policy is
+  declared (purchase-source, contact-first-source or contact-last-source)
+  and never a silent default, with unattributable purchases reported as
+  unassigned traffic instead of guessed; truncation is shown (a window
+  starting before the stored history, an adjustment whose purchase is gone
+  or out of the window is not applied, never dropped); and no GA4 join is
+  performed — a join happens only when implemented and proven.
 - Journey segment rules: lead qualification, lifecycle segments, pipeline
   and customer cohorts (G05.04): a versioned (`journey-segments-v1`) explicit
   rule registry over the G05.01 journey events and G05.02 identity links.
