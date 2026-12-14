@@ -4,6 +4,18 @@
 
 ### Added
 
+- Journey segment rules: lead qualification, lifecycle segments, pipeline
+  and customer cohorts (G05.04): a versioned (`journey-segments-v1`) explicit
+  rule registry over the G05.01 journey events and G05.02 identity links.
+  Every rule is user-editable — saved idempotently per id, corrected in
+  place, really deletable — with an explicit basis and conditions from a
+  closed whitelist of observed facts only (event-kind counts, purchase
+  totals per currency, identity resolution, recency windows), so no
+  sensitive trait is ever inferred; evaluation reports members per rule,
+  at most one lifecycle and one pipeline stage per contact (latest
+  declared wins, null when none), and always shows the sources and the
+  coverage, counting events without a contact key instead of silently
+  dropping them.
 - Journey connector adapters: Shopify, PrestaShop, WooCommerce, HubSpot and
   Pipedrive (G05.03): a versioned (`journey-adapters-v1`) adapter registry over
   the G05.01 journey event schema. Each adapter is a declared read contract —
