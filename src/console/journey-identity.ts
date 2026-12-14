@@ -197,7 +197,7 @@ export function buildTimeline(events: JourneyEvent[], links: JourneyIdentityLink
     current.push(event);
   }
   flush();
-  const stages = Object.fromEntries(JOURNEY_STAGES.map((stage) => [stage, { count: 0, eventIds: [] }])) as Record<JourneyStage, { count: number; eventIds: string[] }>;
+  const stages = Object.fromEntries(JOURNEY_STAGES.map((stage) => [stage, { count: 0, eventIds: [] as string[] }])) as Record<JourneyStage, { count: number; eventIds: string[] }>;
   for (const event of own) {
     const bucket = stages[JOURNEY_STAGE_BY_KIND[event.kind]];
     bucket.count += 1;
