@@ -4,6 +4,22 @@
 
 ### Added
 
+- Shared journey event schema (G05.01): a versioned (`journey-events-v1`) event
+  schema for the customer journey — acquisition, landing, content, form, call,
+  purchase and retention events. Every event comes from a declared authorized
+  source (web, form, call, ecommerce, crm or import; idempotent per id), carries
+  an explicit consent reference (an event without it is never recorded) and is
+  dated by its source in ISO UTC — a future timestamp is an explicit refusal.
+  The event page, when present, is a public HTTP(S) URL of the tenant's own
+  site (a foreign or credentials-carrying URL is refused), an absent identity
+  stays absent, and amounts are purchase facts only: a 3-letter currency and a
+  non-negative integer in minor units, never an invented value. Imports arrive
+  in bounded all-or-nothing batches (1 to 200) with intra-batch deduplication
+  refused; across imports the same event id corrects in place and the same
+  (source, dedup key) pair is reported as a duplicate, never merged. Versioned
+  per-kind counters only, bounded retention (100 sources, 20000 events per
+  tenant), and no unrelated cross-site tracking: nothing is ever fetched, sent
+  or published from this module.
 - Digital PR and citation prospecting linked to CRM (G04.06): a versioned (`digital-pr-v1`)
   pipeline over the tenant's press and citation opportunities. Every prospect is an
   evidence-backed candidate: a public HTTP(S) proof page, the declared CRM contact it

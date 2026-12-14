@@ -95,6 +95,7 @@ import { campaignActionsRoutes } from './campaign-actions-routes.js';
 import { localWorkspaceRoutes } from './local-workspace-routes.js';
 import { socialListeningRoutes } from './social-listening-routes.js';
 import { digitalPrRoutes } from './digital-pr-routes.js';
+import { journeyEventsRoutes } from './journey-events-routes.js';
 
 import { str, num, type Body, type ConsoleRoute } from "./util.js";
 export type { ConsoleRoute, Handler } from "./util.js";
@@ -474,7 +475,7 @@ export function discoverTenant(store: TenantStore, query: { email?: string; host
 
 export function allConsoleRoutes(visibilityJobs?: VisibilityJobStore | null, cloud?: CloudAccess): ConsoleRoute[] {
   const meterPartnerCost = cloud ? (tenantId: string, costUsd: number) => cloud!.meterPartnerCost(tenantId, costUsd) : undefined;
-  return [...phase1Routes, ...phase2Routes, ...phase3Routes, ...analyticsRoutes, ...gtmRoutes, ...aiVisibilityRoutes, ...aiProviderRoutes, ...aiConnectionRoutes, ...aiTrackerRoutes, ...competitionRoutes, ...operationsRoutes, ...(meterPartnerCost ? marketRoutes(marketDataConfig(), { meterPartnerCost }) : marketRoutes()), ...aiCrawlerRoutes(), ...actionRoutes(), ...unifiedActionRoutes(), ...aeoWriterRoutes(), ...visibilityScheduleRoutes(visibilityJobs), ...applyPreviewRoutes, ...applyWriteRoutes, ...localSeoRoutes, ...socialRoutes, ...crmRoutes, ...visualCatalogRoutes, ...dataAgentRoutes, ...journeyRoutes, ...commerceRoutes, ...decisionInboxRoutes, ...decisionIntentRoutes, ...freeSeoRoutes, ...studioRoutes, ...agencyShareRoutes, ...decisionEditorialRoutes, ...decisionPortfolioRoutes, ...measurementRoutes, ...scenarioRoutes, ...keywordSetRoutes(), ...promptPortfolioRoutes(), ...cohortScheduleRoutes(), ...answerHistoryRoutes(), ...citationInsightsRoutes(), ...answerCompareRoutes(), ...answerAccuracyRoutes(), ...crawlerImpactRoutes(), ...editorialLifecycleRoutes(), ...aeoContentRoutes(), ...campaignActionsRoutes(), ...localWorkspaceRoutes(), ...socialListeningRoutes(), ...digitalPrRoutes()];
+  return [...phase1Routes, ...phase2Routes, ...phase3Routes, ...analyticsRoutes, ...gtmRoutes, ...aiVisibilityRoutes, ...aiProviderRoutes, ...aiConnectionRoutes, ...aiTrackerRoutes, ...competitionRoutes, ...operationsRoutes, ...(meterPartnerCost ? marketRoutes(marketDataConfig(), { meterPartnerCost }) : marketRoutes()), ...aiCrawlerRoutes(), ...actionRoutes(), ...unifiedActionRoutes(), ...aeoWriterRoutes(), ...visibilityScheduleRoutes(visibilityJobs), ...applyPreviewRoutes, ...applyWriteRoutes, ...localSeoRoutes, ...socialRoutes, ...crmRoutes, ...visualCatalogRoutes, ...dataAgentRoutes, ...journeyRoutes, ...commerceRoutes, ...decisionInboxRoutes, ...decisionIntentRoutes, ...freeSeoRoutes, ...studioRoutes, ...agencyShareRoutes, ...decisionEditorialRoutes, ...decisionPortfolioRoutes, ...measurementRoutes, ...scenarioRoutes, ...keywordSetRoutes(), ...promptPortfolioRoutes(), ...cohortScheduleRoutes(), ...answerHistoryRoutes(), ...citationInsightsRoutes(), ...answerCompareRoutes(), ...answerAccuracyRoutes(), ...crawlerImpactRoutes(), ...editorialLifecycleRoutes(), ...aeoContentRoutes(), ...campaignActionsRoutes(), ...localWorkspaceRoutes(), ...socialListeningRoutes(), ...digitalPrRoutes(), ...journeyEventsRoutes()];
 }
 
 export function mountConsoleApi(app: Express, options: ConsoleOptions = {}): void {
