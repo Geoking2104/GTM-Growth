@@ -4,6 +4,22 @@
 
 ### Added
 
+- Local multi-location workspace (G04.04): a versioned (`local-workspace-v1`) workspace over
+  the tenant's Google Business Profile locations — every profile is verified live against
+  a website the tenant owns (a foreign domain is an explicit refusal, never a saved
+  profile), and the website is the per-location scope: performance, health and updates
+  attach to it and are never pooled across locations. Every performance record is a
+  dated authorized import (`gbp-export` or `manual-import`, ≤ 366 days) whose absent
+  metrics stay null — never invented zeros — and an import without a single observed
+  metric is a refusal; the current data is the latest import by period end, and listing
+  health reports it explicitly (current within the versioned 45-day threshold, stale
+  beyond, unknown when absent) with missing values reported missing — no invented
+  grade or score, and no fabricated local rank grid. A supervised update (name,
+  description, hours, categories, phone) is proposed on a verified location, then
+  explicitly approved or withdrawn by a tenant administrator — approval is single-use,
+  a decided update never rewrites silently, and nothing is published to any provider
+  from here. Bounded retention (200 locations, 500 imports, 500 updates per tenant),
+  idempotent per id, versioned counters only, never a rate.
 - Campaign actions backlog (G04.03): a versioned (`campaign-integration-v1`) integration of
   the Campaign Studio with the unified action registry (U03) — every plan node maps to
   one durable action state carrying its approval record and its conflict flag. The same
