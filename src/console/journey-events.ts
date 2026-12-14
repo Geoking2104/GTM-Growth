@@ -103,7 +103,7 @@ export interface JourneyEventInput {
   occurredAt?: unknown;
   consentRef?: unknown;
   dedupKey?: unknown;
-  amount?: { currency?: unknown; minorUnits?: unknown };
+  amount?: unknown;
   detail?: unknown;
 }
 
