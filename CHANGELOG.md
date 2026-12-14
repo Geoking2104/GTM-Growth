@@ -4,6 +4,16 @@
 
 ### Added
 
+- Campaign actions backlog (G04.03): a versioned (`campaign-integration-v1`) integration of
+  the Campaign Studio with the unified action registry (U03) — every plan node maps to
+  one durable action state carrying its approval record and its conflict flag. The same
+  logical work duplicated in two plans is flagged as a conflicting duplicate, never
+  silently merged, and it blocks approval until the duplicate is resolved in the plans;
+  an identical duplicate is still flagged, with an empty divergence list. Approving
+  requires a declared owner or responsible role in the plan and a tenant administrator;
+  the approval snapshots the title, channel, plan and owner with the approver and a
+  bounded note, idempotent per unified action ID, with bounded retention (200 per
+  tenant). The summary reports versioned counters only, never a completion rate.
 - AEO-content preparation (G04.02): a versioned (`aeo-content-v1`)
   preparation reusing the AEO Writer's open-source generators to prepare
   FAQs, comparison pages, product content, structured data and internal
