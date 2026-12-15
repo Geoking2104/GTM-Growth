@@ -4,6 +4,22 @@
 
 ### Added
 
+- Growth ROI Studio: conservative, base and optimistic scenario sets
+  (G07.02): a versioned (`roi-scenarios-v1`) set of exactly the three
+  named scenarios — conservative, base and optimistic, never a missing
+  or invented one — each validated against the declared monthly
+  contract, sharing one currency (never mixed) and one declared
+  horizon across the whole set. The summary reports the facts per
+  label (return on investment, payback month, net contribution),
+  never a winner and never a ranking; the zero-cost case reports the
+  return on investment as undefined, the zero-traffic case reports the
+  declared monthly loss and the negative-margin case stays negative,
+  never clamped. The rounding is deterministic so the monthly tables
+  and the totals add up exactly in every scenario, the adoption ramp
+  applies to each of them, and nothing is stored: saving versioned
+  scenario sets is G07.04. The public set route accepts only assumed
+  inputs; an observed value requires the authenticated data-backed
+  set route, signed by a human member of the tenant.
 - Growth ROI Studio: public scenario calculator and authenticated
   data-backed mode with editable inputs (G07.01): a versioned
   (`roi-scenarios-v1`) scenario contract — every editable input

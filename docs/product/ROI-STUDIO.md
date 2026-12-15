@@ -1,6 +1,6 @@
-# Growth ROI Studio (G07.01)
+# Growth ROI Studio (G07.01, G07.02)
 
-Product specification of the growth ROI layer: the first slice of the
+Product specification of the growth ROI layer: the first slices of the
 **G07 — Growth ROI Studio** group in the
 [GTM Growth master specification](GTM-GROWTH-MASTER-SPECIFICATION.md),
 over the tenant's own recorded data.
@@ -12,6 +12,14 @@ over the tenant's own recorded data.
 > value requires the authenticated mode backed by the tenant's own
 > data; the computation follows the declared monthly contract and no
 > projected result is ever represented as measured performance.
+
+> **G07.02 — Conservative, base and optimistic scenario sets.** A set
+> declares exactly the three named scenarios, each following the same
+> versioned contract, in one currency and one declared horizon shared
+> across the whole set — never mixed, never a missing or invented
+> scenario. The summary reports the facts per label, never a winner and
+> never a ranking, and no projected result is ever represented as
+> measured performance.
 
 ## What it is
 
@@ -51,6 +59,29 @@ deterministically to two decimals so the monthly table and the totals
 add up exactly — reproducible numbers, and the contract itself is
 carried with every computation.
 
+## Conservative, base and optimistic scenarios (G07.02)
+
+A **scenario set** declares exactly the three named scenarios —
+**conservative**, **base** and **optimistic** — never a missing one,
+never an invented one. Each scenario of the set is validated on its
+own against the declared monthly contract and carries its own
+declared inputs; the whole set shares **one currency** (never mixed)
+and **one horizon in months** shared by the three scenarios — an
+incoherent set is refused, never silently reconciled.
+
+The **set summary** reports the facts per label: the return on
+investment, the payback month and the net contribution of each of the
+three scenarios, as computed — never a winner, never a ranking and
+never a recommendation. The edge cases are computed as declared: at
+**zero cost** the return on investment of each scenario is undefined
+(null, never zero), at **zero traffic** the set reports the declared
+monthly loss with no payback month, and a **negative contribution
+margin** keeps every scenario negative, never clamped. The
+deterministic rounding applies to each scenario so its monthly table
+and its totals add up exactly, and the adoption ramp scales each
+scenario month by month. Nothing is stored: saving versioned scenario
+sets is G07.04.
+
 ## No projected performance
 
 A computed scenario is a projection of declared assumptions, never a
@@ -58,4 +89,5 @@ measurement: the note carried by every response states that no
 projected result is ever represented as measured performance. What the
 layer does with real observed results belongs to the G06 measurement
 chain, and importing validated GA4/CRM/commerce data with clear
-provenance belongs to the next G07 slices.
+provenance belongs to the next G07 slices, as does saving versioned
+scenarios and sets.

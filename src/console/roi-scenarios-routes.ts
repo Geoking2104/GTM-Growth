@@ -8,7 +8,7 @@
  * they never store anything. */
 import type { ConsoleRoute } from './util.js';
 import { decisionPrincipal } from './decision-context.js';
-import { ROI_SCENARIO_NOTE, computeRoi, validateRoiScenario } from './roi-scenarios.js';
+import { ROI_SCENARIO_NOTE, computeRoi, computeRoiSet, validateRoiScenario, validateRoiScenarioSet } from './roi-scenarios.js';
 
 export function roiScenariosRoutes(): ConsoleRoute[] {
   const at = () => new Date().toISOString();
@@ -28,6 +28,22 @@ export function roiScenariosRoutes(): ConsoleRoute[] {
       const { actor } = decisionPrincipal(ctx);
       const scenario = validateRoiScenario(ctx.body, 'data-backed', actor, at());
       return { scenario, computed: computeRoi(scenario), note: ROI_SCENARIO_NOTE };
+    } },
+
+    /** The declared conservative/base/optimistic set: the public set
+     * route accepts only assumed inputs, exactly like the single
+     * public scenario. */
+    { path: '/roi-scenarios/set-calculate-public', needsUrl: false, handler: async (ctx) => {
+      const set = validateRoiScenarioSet(ctx.body, 'public', null, at());
+      return { set, computed: computeRoiSet(set), note: ROI_SCENARIO_NOTE };
+    } },
+
+    /** The data-backed set: a current human workspace membership is
+     * required and the whole set is signed by the member. */
+    { path: '/roi-scenarios/set-calculate-backed', needsUrl: false, handler: async (ctx) => {
+      const { actor } = decisionPrincipal(ctx);
+      const set = validateRoiScenarioSet(ctx.body, 'data-backed', actor, at());
+      return { set, computed: computeRoiSet(set), note: ROI_SCENARIO_NOTE };
     } },
   ];
 }
