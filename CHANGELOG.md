@@ -4,6 +4,20 @@
 
 ### Added
 
+- Experiments: retain, revise, stop or roll back with learning in
+  Project Memory (G06.04): a versioned (`experiment-decisions-v1`)
+  decision per outcome — retain, revise, stop or roll-back, declared
+  explicitly with its written rationale and the learning recorded in
+  the project memory so that subsequent recommendations refer to a
+  recorded result. A decision is only taken by an administrator on an
+  approved experiment, against one of its declared measurement plans
+  (the plan that carried the measured result, never an invented one);
+  no decision is ever taken silently, no learning is ever invented and
+  no projected result is ever represented as measured performance. The
+  project memory is readable, optionally scoped to one experiment; an
+  experiment with no recorded decision says zero, never unknown.
+  Saving and deletion are administrator-only; a service account is
+  refused.
 - Experiments: measurement designs before/after, holdout or A/B with
   sample sizes, confounders and uncertainty (G06.03): a versioned
   (`experiment-measurement-v1`) plan per measurement — the design declared
