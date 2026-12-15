@@ -1,4 +1,4 @@
-# Experiments (G06.01, G06.02)
+# Experiments (G06.01, G06.02, G06.03)
 
 Product specification of the growth experiment layer: the first slices of
 the **G06 — Growth Experimentation Studio** group in the
@@ -15,6 +15,12 @@ built over the journey events (G05.01) of the tenant's own workspace.
 > Center.** One existing unified action per intervention, with the reviewed
 > change, its timestamp, the affected cohort and a durable execution
 > receipt; one durable action state, no parallel state, no bypass.
+>
+> **G06.03 — Measurement with before/after, holdout or A/B designs.** The
+> design is declared explicitly, with its exposure split where it needs one;
+> the required sample size is computed and reported, never guessed; the
+> confounders are declared; the observed result carries its uncertainty
+> bounds, and no projected result is ever represented as measured.
 
 ## What it is
 
@@ -66,11 +72,33 @@ version, a second declaration is refused, and a receipt is never invented
 or replaced. Linking, receipts and deletion are administrator-only; a
 service account is refused.
 
+## Measurement designs (G06.03)
+
+An approved experiment is measured through a **declared design**
+(`experiment-measurement-v1`): **before/after**, **holdout** or **A/B** —
+never an invented one. A holdout or A/B declares its **exposure split**
+(the percentage of the cohort exposed, 1 to 99); a before/after declares
+none, and an incoherent split is refused, never ignored.
+
+The **required sample size** is computed with the standard two-proportion
+normal approximation (two-sided 5 %, 80 % power, equal groups) from the
+declared baseline rate and minimum detectable effect, and reported next to
+the declared sample size with the method itself — never guessed. At least
+one **confounder** must be declared: what else could explain the movement.
+The KPI always comes from the experiment, never from the client.
+
+An observed **result** is reported exactly as declared with its
+**uncertainty bounds**, inside the experiment’s declared measurement
+window: the interval must bracket the observed value, a window outside the
+experiment’s is refused, and a result is an observation, never a
+conclusion. Plans, results and deletion are administrator-only; a service
+account is refused.
+
 ## No causal claim
 
 This layer records what was declared, what data was available, what was
 approved and what was reported as executed. It never compares two time
-periods and presents the difference as proof: measurement designs
-(before/after, holdout, A/B with sample sizes, confounders and
-uncertainty) arrive with G06.03, and no projected result is ever
-represented as measured performance.
+periods and presents the difference as proof: the G06.03 measurement
+designs declare how something is observed — sample sizes, confounders,
+uncertainty bounds — and no projected result is ever represented as
+measured performance.
