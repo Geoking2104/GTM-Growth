@@ -4,6 +4,16 @@
 
 ### Added
 
+- Connector acceptance: per-adapter acceptance evidence (G09.04):
+  a versioned (`connector-acceptance-v1`) record per adapter — the
+  written justification of a real authorized sandbox or a consenting
+  pilot (a qualified adapter required first), one fixture page mapped
+  in full through the adapter's own contract into the journey event
+  schema, the six negative permission checks each recorded as an
+  explicit refusal (a passed or missing check voids the acceptance)
+  and a write policy that must stay off, external writes remaining
+  disabled by default and never executed — with one computed panel
+  per adapter and a coverage verdict that never presumes acceptance.
 - Connector local path: an import/local path for every
   adapter-declared functionality without a mandatory paid provider
   (G09.03): a versioned (`connector-local-v1`) local path per adapter —
