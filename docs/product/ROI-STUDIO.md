@@ -1,4 +1,4 @@
-# Growth ROI Studio (G07.01, G07.02)
+# Growth ROI Studio (G07.01, G07.02, G07.03)
 
 Product specification of the growth ROI layer: the first slices of the
 **G07 — Growth ROI Studio** group in the
@@ -20,6 +20,13 @@ over the tenant's own recorded data.
 > scenario. The summary reports the facts per label, never a winner and
 > never a ranking, and no projected result is ever represented as
 > measured performance.
+
+> **G07.03 — Monthly and annual display of the computed scenario
+> and set.** The chart and the tables share the same calculation
+> contract: no figure is recomputed or invented in the display. Every
+> row is labeled with its period, monthly or annual, the cumulative
+> investment follows the declared costs, and no projected result is
+> ever represented as measured performance.
 
 ## What it is
 
@@ -81,6 +88,28 @@ deterministic rounding applies to each scenario so its monthly table
 and its totals add up exactly, and the adoption ramp scales each
 scenario month by month. Nothing is stored: saving versioned scenario
 sets is G07.04.
+
+## Monthly and annual display (G07.03)
+
+Every calculation answers with its **display**: the monthly table, the
+annual table and the headline facts, all carried from the shared
+computation (`roi-display-v1`) — the same contract, the same numbers,
+the same currency and the same horizon. A computation that is not the
+scenario's own is refused, never silently displayed.
+
+Every row is **labeled with its period**, monthly or annual, and
+bounded by the declared horizon. The monthly rows carry the computed
+figures unchanged — incremental conversions, revenue, contribution
+and net contribution — plus the **cumulative investment** of the
+declared costs up to each month and the cumulative net. The annual
+rows aggregate the monthly rows over twelve-month years: their sums
+add up to the monthly sums exactly and their cumulative figures are
+the ones of their last month, never extrapolated. The **return on
+investment** stays undefined at zero cost and the **payback month**
+is only ever the computed one. A set answers with one labeled display
+per named scenario — conservative, base and optimistic — never a
+winner and never a ranking. Nothing is stored: saving versioned
+scenarios and sets is G07.04.
 
 ## No projected performance
 

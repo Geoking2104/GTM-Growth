@@ -137,3 +137,54 @@ describe("roi scenario set routes (G07.02)", () => {
     expect(JSON.stringify(result.computed.summary).includes("winner")).toBe(false); // the facts, never a winner
   });
 });
+
+type DisplayRow = { period: string; label: string; fromMonth: number; toMonth: number; incrementalConversions: number; incrementalRevenue: number; incrementalContribution: number; netContribution: number; cumulativeInvestment: number; cumulativeNet: number };
+type Display = { note: string; periods: string[]; horizonMonths: number; monthly: DisplayRow[]; annual: DisplayRow[]; roi: number | null; paybackMonth: number | null; cumulativeInvestment: number; method: string };
+type SetDisplay = { note: string; currency: string; horizonMonths: number; scenarios: Array<{ kind: string; label: string; display: Display }> };
+
+describe("roi display routes (G07.03)", () => {
+  it("answers every single-scenario calculation with a display sharing the computed contract", async () => {
+    const map = routeMap();
+    const open = await map.get("/roi-scenarios/calculate-public")!.handler({ body: scenarioInput() } as unknown as HandlerContext) as { computed: Computed; display: Display };
+    expect(open.display.periods).toEqual(["mensuel", "annuel"]); // monthly and annual periods labeled
+    expect(open.display.monthly).toHaveLength(1);
+    expect(open.display.monthly[0]).toMatchObject({ period: "mensuel", label: "mois 1", incrementalConversions: 40, cumulativeInvestment: 500, cumulativeNet: 1900 });
+    expect(open.display.annual[0]).toMatchObject({ period: "annuel", label: "année 1", fromMonth: 1, toMonth: 1, incrementalConversions: 40, netContribution: 1900, cumulativeInvestment: 500 });
+    expect(open.display.roi).toBe(3.8); // carried from the computation, never recomputed
+    expect(open.display.paybackMonth).toBe(open.computed.paybackMonth);
+    expect(open.display.cumulativeInvestment).toBe(open.computed.totals.growthCost);
+    expect(open.display.method).toBe(open.computed.method); // chart and tables share the calculation contract
+    expect(open.display.note).toContain("roi-display-v1");
+    const backed = await map.get("/roi-scenarios/calculate-backed")!.handler(makeCtx({ body: scenarioInput() })) as { display: Display };
+    expect(backed.display.annual).toHaveLength(1);
+    expect(backed.display.roi).toBe(3.8);
+  });
+
+  it("answers the set routes with one labeled display per named kind", async () => {
+    const map = routeMap();
+    const result = await map.get("/roi-scenarios/set-calculate-public")!.handler({ body: setInput() } as unknown as HandlerContext) as { computed: { summary: SetSummary }; display: SetDisplay };
+    expect(result.display.scenarios.map(({ kind }) => kind)).toEqual(["conservative", "base", "optimistic"]);
+    expect(result.display.scenarios.map(({ label }) => label)).toEqual(["conservateur", "de base", "optimiste"]);
+    for (const { kind, display } of result.display.scenarios) {
+      expect(display.roi).toBe(result.computed.summary.byKind[kind].roi); // the same facts per label, never a second calculation
+      expect(display.paybackMonth).toBe(result.computed.summary.byKind[kind].paybackMonth);
+      expect(display.annual[0].label).toBe("année 1");
+      expect(display.annual[0].period).toBe("annuel");
+    }
+    expect(result.display.scenarios[1].display.roi).toBe(3.8); // the base kind, by its own label
+    expect(JSON.stringify(result.display).includes("winner")).toBe(false); // the facts, never a winner
+  });
+
+  it("keeps the display stateless and identical across repeated calculations", async () => {
+    const map = routeMap();
+    const body = scenarioInput({ horizonMonths: 6, rampMonths: 2, monthlyCost: input(750) });
+    const first = await map.get("/roi-scenarios/calculate-public")!.handler({ body } as unknown as HandlerContext) as { display: Display };
+    const second = await map.get("/roi-scenarios/calculate-public")!.handler({ body } as unknown as HandlerContext) as { display: Display };
+    expect(JSON.stringify(first.display)).toBe(JSON.stringify(second.display)); // reproducible numbers, nothing stored
+    expect(first.display.monthly).toHaveLength(6);
+    expect(first.display.annual).toHaveLength(1); // six declared months are one labeled year, bounded by the horizon
+    expect(first.display.annual[0]).toMatchObject({ label: "année 1", fromMonth: 1, toMonth: 6 });
+    expect(first.display.cumulativeInvestment).toBe(4500); // 6 × 750
+    expect(first.display.annual[0].cumulativeInvestment).toBe(4500);
+  });
+});
