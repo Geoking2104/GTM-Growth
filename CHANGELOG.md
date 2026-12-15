@@ -1023,6 +1023,11 @@
 
 ### Fixed
 
+- CLV report route test: the modeled value extrapolates the
+  observed purchase rate at the evaluation instant, so the end-to-end
+  report test now pins one fixed instant (2026-12-14T12:00:00Z) with
+  fake timers — otherwise its expectation drifted with the calendar
+  and failed every CI run from 15 December 2026 onward.
 - Restore a green test suite (composite CI job): the member actions panel
   now reads the unified registry (/actions/unified) alongside the catalog and
   the ledger, and the read-only gesture test expects that third read; static
