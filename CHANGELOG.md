@@ -1184,6 +1184,19 @@
   without a live proxy configuration change.
 - Include Claude and Grok in the seven-engine readiness table and use the xAI
   provider mark for Grok. Missing evidence remains unknown.
+- Marketing site: redraw the Experimentation Studio and Growth ROI
+  Studio illustrative screens on the site’s own graphic identity. The
+  localized SVG screens embed the site Inter webfont as an inline data
+  URI, because an SVG loaded as an image cannot use the page stylesheet
+  fonts and previously fell back to system fonts, which misaligned the
+  labels; they follow the console-mock window, sidebar and badge tokens
+  of the site stylesheets; both screens share the same navigation list
+  with the active entry matching the shown module; the three experiment
+  columns, the three scenario cards and the two analysis panels keep
+  equal heights; and every string is measured against its container in
+  both languages so no field, pill or note overflows its card. Demo
+  data, per-language honesty notes and the declared experiment and
+  scenario figures are unchanged.
 
 ### Documentation
 

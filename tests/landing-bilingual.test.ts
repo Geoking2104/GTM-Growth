@@ -47,7 +47,7 @@ describe("French and English landing pages", () => {
       expect(html).toContain(`src="/assets/screens/roi-studio-${locale}.svg"`);
     }
     expect(siteFile("assets/screens/experimentation-studio-en.svg")).toContain("Experimentation Studio");
-    expect(siteFile("assets/screens/experimentation-studio-fr.svg")).toContain("Studio d'expérimentation");
+    expect(siteFile("assets/screens/experimentation-studio-fr.svg")).toContain("Studio d’expérimentation");
     expect(siteFile("assets/screens/roi-studio-en.svg")).toContain("Growth ROI Studio");
     expect(siteFile("assets/screens/roi-studio-fr.svg")).toContain("Studio ROI Growth");
     expect(siteFile("assets/screens/experimentation-studio-en.svg")).toContain("no causal claim from a simple time comparison");
