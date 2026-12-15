@@ -4,6 +4,24 @@
 
 ### Added
 
+- Growth ROI Studio: saved versioned scenarios, compared assumptions
+  and reproducible reports (G07.04): a versioned
+  (`roi-scenario-revisions-v1`) immutable revision per saved scenario —
+  never modified after the fact, a change is a new revision of the
+  same declared scenario, never a rewrite of the recorded one. Saving
+  is a tenant administrator's write of a fully validated, signed
+  data-backed scenario (the public calculator stays anonymous and
+  saves nothing); reading, comparing and exporting require a current
+  membership, and a service account is always refused. The comparison
+  reports the declared differences between two revisions of the same
+  scenario — value, provenance and observed or assumed label, changed
+  or unchanged — never a winner and never a silent reconciliation. The
+  exported report reproduces the numbers from the immutable revision
+  (the same shared contract, the same labeled monthly and annual
+  tables) and carries the disclaimer: a projection of declared
+  assumptions is never a measured performance and no improvement is
+  ever guaranteed. Retention is bounded per tenant, and nothing is ever
+  fetched, executed or measured from the store.
 - Growth ROI Studio: labeled monthly and annual display of the
   computed scenario and set (G07.03): a versioned (`roi-display-v1`)
   display built from the shared calculation contract — the monthly and

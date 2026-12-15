@@ -1,6 +1,6 @@
-# Growth ROI Studio (G07.01, G07.02, G07.03)
+# Growth ROI Studio (G07.01, G07.02, G07.03, G07.04)
 
-Product specification of the growth ROI layer: the first slices of the
+Product specification of the growth ROI layer: the four slices of the
 **G07 — Growth ROI Studio** group in the
 [GTM Growth master specification](GTM-GROWTH-MASTER-SPECIFICATION.md),
 over the tenant's own recorded data.
@@ -27,6 +27,15 @@ over the tenant's own recorded data.
 > row is labeled with its period, monthly or annual, the cumulative
 > investment follows the declared costs, and no projected result is
 > ever represented as measured performance.
+
+> **G07.04 — Saved versioned scenarios, compared assumptions and
+> reproducible reports.** A saved scenario is an immutable revision:
+> never modified after the fact, a change is a new revision. The
+> comparison reports the declared differences between two revisions
+> of the same scenario, the report reproduces the numbers from the
+> recorded revision and carries the disclaimer — never a winner,
+> never a silent reconciliation, and no projected result is ever
+> represented as measured performance.
 
 ## What it is
 
@@ -110,6 +119,39 @@ is only ever the computed one. A set answers with one labeled display
 per named scenario — conservative, base and optimistic — never a
 winner and never a ranking. Nothing is stored: saving versioned
 scenarios and sets is G07.04.
+
+## Saved scenarios, compared assumptions and reports (G07.04)
+
+A member's declared scenario can be **saved as an immutable revision**:
+the record is never modified after the fact, and saving again appends
+the **next revision of the same declared scenario** — an id already
+recorded is refused, never overwritten. A revision carries its
+record id, the scenario id that groups the revisions of the same
+question, the immutable revision number, the fully validated signed
+data-backed scenario and the member who saved it. The **public
+calculator stays anonymous and saves nothing**: a saved scenario is an
+authenticated workspace member's declaration. Saving is a tenant
+administrator's write; reading, comparing and exporting require a
+current membership, and a service account is always refused. Retention
+is bounded per tenant, and nothing is ever fetched, executed or
+measured from the store.
+
+**Comparing assumptions** reports the declared differences between
+two revisions of the same scenario: for every compared key — the
+currency, the horizon, the ramp and every editable input with its
+provenance and its observed or assumed label — the older value, the
+newer value and whether the declaration changed. A changed
+provenance is a declared difference; the facts are reported as
+declared, never a winner, never a recommended direction and never a
+silent reconciliation of the two revisions.
+
+**Exporting to reports** answers with a reproducible report of one
+immutable revision: the revision header, the declared scenario with
+every input's provenance, the headline facts carried from the shared
+computation, the labeled monthly and annual tables of G07.03 and the
+**disclaimer** — the numbers are reproducible from the recorded
+revision, a projection of declared assumptions is never a measured
+performance and no improvement is ever guaranteed.
 
 ## No projected performance
 
