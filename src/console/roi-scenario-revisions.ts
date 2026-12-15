@@ -28,7 +28,8 @@ export const ROI_REPORT_DISCLAIMER = "Avertissement du rapport : les nombres de 
 /** The declared assumption keys compared between two revisions: the
  * scenario-level declarations and every editable input with its
  * provenance and its observed or assumed label. */
-export const ROI_COMPARED_KEYS = ['currency', 'horizonMonths', 'rampMonths', 'baselineVisits', 'trafficUplift', 'conversionRate', 'averageOrderValue', 'contributionMargin', 'monthlyCost', 'oneTimeCost'] as const;
+export const ROI_COMPARED_INPUT_KEYS = ['baselineVisits', 'trafficUplift', 'conversionRate', 'averageOrderValue', 'contributionMargin', 'monthlyCost', 'oneTimeCost'] as const;
+export const ROI_COMPARED_KEYS = ['currency', 'horizonMonths', 'rampMonths', ...ROI_COMPARED_INPUT_KEYS] as const;
 
 export interface RoiScenarioRevisionInput {
   id?: unknown;
@@ -150,7 +151,7 @@ export function compareScenarioRevisions(from: RoiScenarioRevision, to: RoiScena
     newer: to.scenario[key],
     changed: from.scenario[key] !== to.scenario[key],
   });
-  const inputKey = (key: Exclude<(typeof ROI_COMPARED_KEYS)[number], 'currency' | 'horizonMonths' | 'rampMonths'>): RoiAssumptionDiff => ({
+  const inputKey = (key: (typeof ROI_COMPARED_INPUT_KEYS)[number]): RoiAssumptionDiff => ({
     key,
     older: from.scenario.inputs[key],
     newer: to.scenario.inputs[key],
@@ -161,7 +162,7 @@ export function compareScenarioRevisions(from: RoiScenarioRevision, to: RoiScena
     scenarioId: from.scenarioId,
     from: { id: from.id, revision: from.revision, savedBy: from.savedBy, savedAt: from.savedAt },
     to: { id: to.id, revision: to.revision, savedBy: to.savedBy, savedAt: to.savedAt },
-    assumptions: [scalar('currency'), scalar('horizonMonths'), scalar('rampMonths'), ...['baselineVisits', 'trafficUplift', 'conversionRate', 'averageOrderValue', 'contributionMargin', 'monthlyCost', 'oneTimeCost'].map(inputKey)],
+    assumptions: [scalar('currency'), scalar('horizonMonths'), scalar('rampMonths'), ...ROI_COMPARED_INPUT_KEYS.map(inputKey)],
   };
 }
 
