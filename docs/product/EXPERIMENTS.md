@@ -1,4 +1,4 @@
-# Experiments (G06.01, G06.02, G06.03)
+# Experiments (G06.01, G06.02, G06.03, G06.04)
 
 Product specification of the growth experiment layer: the first slices of
 the **G06 — Growth Experimentation Studio** group in the
@@ -21,6 +21,13 @@ built over the journey events (G05.01) of the tenant's own workspace.
 > the required sample size is computed and reported, never guessed; the
 > confounders are declared; the observed result carries its uncertainty
 > bounds, and no projected result is ever represented as measured.
+>
+> **G06.04 — Retain, revise, stop or roll back, with the learning
+> recorded in the project memory.** A decision is declared explicitly
+> with its written rationale, only on an approved experiment against
+> one of its declared measurement plans; the learning is recorded so
+> that subsequent recommendations refer to a recorded result; no
+> decision is ever taken silently and no learning is ever invented.
 
 ## What it is
 
@@ -94,11 +101,28 @@ experiment’s is refused, and a result is an observation, never a
 conclusion. Plans, results and deletion are administrator-only; a service
 account is refused.
 
+## Decisions and Project Memory (G06.04)
+
+An approved experiment, once measured, ends in a **declared decision**
+(`experiment-decisions-v1`): **retain**, **revise**, **stop** or
+**roll back** — never a silent default, and never without its written
+**rationale**. A decision is only taken by an administrator, on an
+approved experiment, against one of its declared measurement plans: the
+plan that carried the measured result, never an invented one.
+
+The **learning** of each decision is recorded in the tenant's **project
+memory**, so that subsequent recommendations refer to a recorded
+result — the experiment, the plan, the outcome and what it taught. The
+memory is readable, optionally scoped to one experiment; an experiment
+with no recorded decision says zero, never unknown. Saving and deletion
+are administrator-only; a service account is refused.
+
 ## No causal claim
 
 This layer records what was declared, what data was available, what was
 approved and what was reported as executed. It never compares two time
 periods and presents the difference as proof: the G06.03 measurement
 designs declare how something is observed — sample sizes, confounders,
-uncertainty bounds — and no projected result is ever represented as
+uncertainty bounds — the G06.04 decisions record what was decided, why,
+and what was learned, and no projected result is ever represented as
 measured performance.
