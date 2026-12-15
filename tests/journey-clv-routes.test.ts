@@ -19,6 +19,7 @@ const useStores = () => {
 afterEach(() => {
   closeOpsStores();
   delete process.env.OPS_STORE_PATH;
+  vi.useRealTimers();
   vi.unstubAllEnvs();
 });
 
@@ -110,6 +111,12 @@ describe("journey CLV routes (G05.06)", () => {
 
   it("computes the report end-to-end from imported events, actual and modeled separated", async () => {
     useStores();
+    /** The modeled value extrapolates the observed purchase rate at the
+     * evaluation instant, so this test pins one fixed instant — otherwise
+     * the expectation would drift with the calendar (13 elapsed days
+     * here: 1000 / 13 * 30 = 2308 modeled for contact-2). */
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-14T12:00:00.000Z"));
     const map = routeMap();
     await importJourney();
     expect(countSources("client-one")).toBe(2);
