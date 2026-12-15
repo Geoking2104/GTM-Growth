@@ -4,6 +4,20 @@
 
 ### Added
 
+- Experiments: growth experiment drafts with objective, hypothesis,
+  intervention, baseline, KPI, owner, budget and measurement window
+  (G06.01): a versioned (`experiments-v1`) workspace where an experiment
+  starts from a declared template, never a silent default — required
+  fields validated fail-closed (a real calendar window of at most a
+  year, a bounded budget in minor units with an explicit currency), the
+  baseline data availability computed from the tenant's own dated
+  journey events and reported (exact counts, kinds present, first and
+  last observations; an empty window says zero and unavailable, never
+  unknown), and an explicit administrator approval with a written
+  rationale on a freshly recomputed availability check before anything
+  can be measured — one approval per draft, a correction resets the
+  experiment to draft and drops the previous approval, and no causal
+  claim is ever made from a simple time comparison.
 - Connector acceptance: per-adapter acceptance evidence (G09.04):
   a versioned (`connector-acceptance-v1`) record per adapter — the
   written justification of a real authorized sandbox or a consenting
