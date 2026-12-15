@@ -362,5 +362,18 @@
   "t431": "Your data. Your infrastructure. Your decisions.",
   "t432": "The new research and reporting workflows need no mandatory paid API. Optional first-party sources and provider accounts require authorisation; hosting and optional usage can incur costs. Initial modules, scoped samples and compatible-host prerequisites are documented.",
   "t433": "Start a free analysis",
-  "t434": "Read capabilities and limits"
+  "t434": "Read capabilities and limits",
+  "t503": "07 · EXPERIMENTS",
+  "t504": "Declare a growth experiment before anything runs: objective, hypothesis, intervention, baseline, KPI, owner and budget. Approve explicitly, measure with a declared design and decided uncertainty, then retain, revise, stop or roll back with the learning recorded in the project memory.",
+  "t505": "Decisions",
+  "t506": "Read the experiment contract",
+  "t507": "08 · ROI SCENARIOS",
+  "t508": "Project your growth scenarios honestly: conservative, base and optimistic, one currency and one horizon, every input labeled observed or assumed with its written provenance, immutable revisions, compared assumptions and reproducible reports.",
+  "t509": "Scenario sets",
+  "t510": "Immutable revisions",
+  "t511": "Read the ROI contract",
+  "t512": "GTM Growth illustration: declared experiment with measured design and recorded decision",
+  "t513": "Experimentation Studio illustration; demo data, uncertainty bounds are part of the record.",
+  "t514": "GTM Growth illustration: scenario set with facts per label and a reproducible revision report",
+  "t515": "Growth ROI Studio illustration; demo assumptions, a projection is never measured performance."
 }
