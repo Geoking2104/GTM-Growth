@@ -41,6 +41,19 @@ describe("French and English landing pages", () => {
     expect(siteFile("assets/screens/geo-board-fr.svg")).toContain("Trajectoire du score projetée");
     expect(siteFile("assets/screens/geo-board-en.svg")).toContain("Projected score trajectory");
   });
+  it("serves the studio screens in the page language with their honesty notes", () => {
+    for (const [html, locale] of [[en, "en"], [fr, "fr"]]) {
+      expect(html).toContain(`src="/assets/screens/experimentation-studio-${locale}.svg"`);
+      expect(html).toContain(`src="/assets/screens/roi-studio-${locale}.svg"`);
+    }
+    expect(siteFile("assets/screens/experimentation-studio-en.svg")).toContain("Experimentation Studio");
+    expect(siteFile("assets/screens/experimentation-studio-fr.svg")).toContain("Studio d'expérimentation");
+    expect(siteFile("assets/screens/roi-studio-en.svg")).toContain("Growth ROI Studio");
+    expect(siteFile("assets/screens/roi-studio-fr.svg")).toContain("Studio ROI Growth");
+    expect(siteFile("assets/screens/experimentation-studio-en.svg")).toContain("no causal claim from a simple time comparison");
+    expect(siteFile("assets/screens/roi-studio-en.svg")).toContain("never a measured performance");
+    expect(siteFile("assets/screens/roi-studio-fr.svg")).toContain("jamais une performance mesurée");
+  });
   it("keeps canonical URLs, privacy and console navigation localized", () => {
     for (const [html, locale, route] of [[en,"en","/"],[fr,"fr","/fr/"]]) {
       expect(html).toContain(`href="https://gtm.kayroslab.com${route}"`);

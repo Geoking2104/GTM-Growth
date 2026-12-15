@@ -13,7 +13,7 @@ const translatedAttributes = new Set(['lang', 'aria-label', 'alt', 'title', 'pla
 function structure(document) {
   return [...document.body.querySelectorAll('*')].map(node => [node.localName, [...node.attributes]
     .filter(a => !translatedAttributes.has(a.name))
-    .map(a => [a.name, a.value.replace(/([?&](?:lang|tl)=)(?:en|fr)(?=&|#|$)/g, '$1LOCALE').replace(/geo-board-(en|fr)\.svg/g, 'geo-board-LOCALE.svg').replace('/fr/confidentialite.html', '/privacy.html').replace(/^\/fr\/(?=guides\/|about\.html|feed\.xml|$|#)/, '/')])]);
+    .map(a => [a.name, a.value.replace(/([?&](?:lang|tl)=)(?:en|fr)(?=&|#|$)/g, '$1LOCALE').replace(/(geo-board|experimentation-studio|roi-studio)-(en|fr)\.svg/g, '$1-LOCALE.svg').replace('/fr/confidentialite.html', '/privacy.html').replace(/^\/fr\/(?=guides\/|about\.html|feed\.xml|$|#)/, '/')])]);
 }
 assert.deepEqual(structure(documents[0]), structure(documents[1]), 'EN/FR structure, actions and assets must match');
 for (const [i, document] of documents.entries()) {
@@ -39,7 +39,7 @@ for (const [i, document] of documents.entries()) {
   }
   const intelligence = document.querySelector('#growth-intelligence');
   assert.ok(intelligence, 'Local-first capability section');
-  assert.equal(intelligence.querySelectorAll('.gi-card').length, 6);
+  assert.equal(intelligence.querySelectorAll('.gi-card').length, 8);
   assert.deepEqual([...intelligence.querySelectorAll('.gi-metrics strong')].map(n => n.textContent), ['42','34','7','108']);
   assert.ok(intelligence.querySelector('a[href="/console/?lang='+locale+'#overview/reports"]'));
   assert.ok(document.querySelector('a[href="#growth-intelligence"]'));

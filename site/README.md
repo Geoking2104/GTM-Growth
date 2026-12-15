@@ -13,6 +13,8 @@ The English presentation is the shared visual reference. Both homepages retain t
 | `landing.css` + `styles.css` | Shared English visual system, light content sections and responsive layouts |
 | `landing.js` | Shared free-read and lead-form behavior, localized through the page language |
 | `assets/screens/geo-board-en.svg`, `geo-board-fr.svg` | Same illustration with localized labels |
+| `assets/screens/experimentation-studio-en.svg`, `experimentation-studio-fr.svg` | Experimentation Studio contract illustration, localized (G06) |
+| `assets/screens/roi-studio-en.svg`, `roi-studio-fr.svg` | Growth ROI Studio contract illustration, localized (G07) |
 | `guides-content.js` + `../scripts/guides-markup.mjs` | Paired marketing/technical copy and shared static guide renderer |
 | `reading-guides.css` | Reading cards, diagrams, tables and responsive guide layout |
 | `guides/*/index.html`, `fr/guides/*/index.html` | Generated bilingual guides with same-track language switches |

@@ -1185,6 +1185,26 @@
 - Include Claude and Grok in the seven-engine readiness table and use the xAI
   provider mark for Grok. Missing evidence remains unknown.
 
+### Documentation
+
+- Document the Growth Experimentation Studio (G06) and the Growth ROI
+  Studio (G07) in the README: both module narratives join the local-first
+  capability story, the capability table lists the two studios with their
+  honest-measurement contracts, the Measure stage names them, and a new
+  Screens section embeds the bilingual illustrative screens served from
+  site/assets/screens/ alongside the GEO board. The illustrations carry
+  demo data and state their limits: uncertainty bounds are part of the
+  experiment record, and a projection of declared assumptions is never a
+  measured performance. The documentation hub and the site guide list the
+  two product contracts and the new localized screen assets.
+- Marketing site: the local-first capability grid presents the two new
+  studios (Experimentation Studio, Growth ROI Studio) with links to their
+  documented contracts, followed by two localized illustrative screens in
+  the growth-intelligence section, in English and in French, regenerated
+  through the shared landing renderer. The site contract check now expects
+  the eight capability cards and normalises the localized screen
+  filenames for the EN/FR structural comparison.
+
 ## [0.23.0] - 2026-11-19
 
 ### Added

@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="880" viewBox="0 0 1400 880" role="img" aria-labelledby="title desc">
+  <title id="title">Écran illustratif GTM Growth en français d'une expérimentation déclarée</title>
+  <desc id="desc">Expérimentation déclarée EXP-031 avec objectif, hypothèse, KPI, responsable, budget et fenêtre, un design A/B approuvé avec taille d'échantillon calculée, facteur de confusion déclaré, résultat observé avec bornes d'incertitude, et une décision de reconduction dont l'apprentissage est consigné dans la mémoire projet. Données de démonstration, jamais une preuve causale d'une simple comparaison dans le temps.</desc>
+  <defs>
+    <linearGradient id="accent" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#7c3aed"/><stop offset="1" stop-color="#ec4899"/>
+    </linearGradient>
+    <filter id="shadow"><feDropShadow dx="0" dy="13" stdDeviation="18" flood-color="#17203d" flood-opacity=".09"/></filter>
+  </defs>
+  <rect width="1400" height="880" rx="25" fill="#f6f7fb"/>
+  <rect width="250" height="880" rx="25" fill="#0d0d1f"/>
+  <rect x="225" y="0" width="25" height="880" fill="#0d0d1f"/>
+  <circle cx="44" cy="47" r="17" fill="url(#accent)"/>
+  <path d="M39 55L51 39M40 44l9-4-2 10" fill="none" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <g font-family="Inter,Segoe UI,Arial,sans-serif">
+    <text x="74" y="53" font-size="21" font-weight="760" fill="#faf9ff">GTM Growth</text>
+    <rect x="18" y="105" width="214" height="42" rx="11" fill="#262044"/>
+    <circle cx="43" cy="126" r="7" fill="#a78bfa"/>
+    <text x="59" y="133" font-size="17" font-weight="630" fill="#eee7ff">Vue d'ensemble</text>
+    <g font-size="17" fill="#a9a8c3">
+      <text x="39" y="194">Expérimentations</text><text x="39" y="242">Plan d'action</text>
+      <text x="39" y="290">Studio ROI</text><text x="39" y="338">Mémoire projet</text>
+      <text x="39" y="386">Rapports</text>
+    </g>
+    <rect x="18" y="180" width="214" height="34" rx="9" fill="none" stroke="#7c3aed" stroke-width="1.6"/>
+    <rect x="268" y="19" width="1114" height="72" rx="14" fill="white"/>
+    <text x="303" y="64" font-size="26" font-weight="750" fill="#151a2a">Studio d'expérimentation</text>
+    <rect x="1125" y="35" width="230" height="40" rx="20" fill="#f3eeff"/>
+    <text x="1240" y="61" text-anchor="middle" font-size="16" font-weight="650" fill="#6d28d9">tenant · données démo</text>
+    <text x="290" y="137" font-size="26" font-weight="730" fill="#151a2a">Expérimentation déclarée — EXP-031</text>
+    <text x="291" y="164" font-size="16" fill="#5d6577">Déclarations, approbations et mesures conservées · chaque champ est explicite, rien n'est inventé</text>
+    <g filter="url(#shadow)">
+      <rect x="286" y="188" width="340" height="470" rx="17" fill="white"/>
+      <rect x="648" y="188" width="340" height="470" rx="17" fill="white"/>
+      <rect x="1010" y="188" width="342" height="470" rx="17" fill="white"/>
+    </g>
+    <g font-size="16" font-weight="620" fill="#5d6577"><text x="314" y="226">Brouillon → approbation</text><text x="677" y="226">Plan de mesure</text><text x="1039" y="226">Décision</text></g>
+    <g font-size="15" fill="#3f4657">
+      <text x="314" y="262" font-weight="720" fill="#182033" font-size="18">Bloc comparatif sur les pages produit</text>
+      <text x="314" y="292"><tspan fill="#7c3aed" font-weight="700">Objectif</tspan>  augmenter la conversion des pages produit</text>
+      <text x="314" y="318"><tspan fill="#7c3aed" font-weight="700">Hypothèse</tspan>  un bloc comparatif above the fold</text>
+      <text x="328" y="338">augmente le taux d'ajout au panier</text>
+      <text x="314" y="364"><tspan fill="#7c3aed" font-weight="700">KPI</tspan>  taux d'ajout au panier</text>
+      <text x="314" y="390"><tspan fill="#7c3aed" font-weight="700">Responsable</tspan>  responsable croissance</text>
+      <text x="314" y="416"><tspan fill="#7c3aed" font-weight="700">Budget</tspan>  480 EUR (unités mineures)</text>
+      <text x="314" y="442"><tspan fill="#7c3aed" font-weight="700">Fenêtre</tspan>  2026-11-02 → 2026-11-30</text>
+      <text x="314" y="468"><tspan fill="#7c3aed" font-weight="700">Intervention</tspan>  liée à l'action ACT-214,</text>
+      <text x="328" y="488">changement versionné, reçu validé</text>
+      <rect x="314" y="508" width="214" height="34" rx="17" fill="#e7f6ec"/>
+      <text x="421" y="531" text-anchor="middle" font-size="15" font-weight="700" fill="#166534">Approuvée · justification conservée</text>
+      <text x="314" y="576" font-size="13.5" fill="#8a92a5">Approbation refusée tant que des événements</text>
+      <text x="314" y="596" font-size="13.5" fill="#8a92a5">datés ne couvrent pas la fenêtre déclarée.</text>
+      <text x="677" y="262" font-weight="720" fill="#182033" font-size="18">A/B · exposition 50 / 50</text>
+      <text x="677" y="292"><tspan fill="#c02688" font-weight="700">Échantillon requis</tspan>  2 × 1 240 visites</text>
+      <text x="677" y="312" font-size="13.5" fill="#8a92a5">règle à deux proportions, bilatéral 5 %, puissance 80 %</text>
+      <text x="677" y="344"><tspan fill="#c02688" font-weight="700">Facteur de confusion déclaré</tspan>  promo de novembre</text>
+      <text x="677" y="370" font-size="13.5" fill="#8a92a5">ce qui pourrait aussi expliquer le mouvement</text>
+      <text x="677" y="402"><tspan fill="#c02688" font-weight="700">Résultat observé</tspan>  +4,2 pts</text>
+      <text x="677" y="428"><tspan fill="#c02688" font-weight="700">Bornes à 95 %</tspan>  [+1,1 ; +7,3]</text>
+      <rect x="677" y="452" width="240" height="34" rx="17" fill="#fdf2f8"/>
+      <text x="797" y="475" text-anchor="middle" font-size="15" font-weight="700" fill="#9d174d">Une observation, jamais une conclusion</text>
+      <text x="677" y="530" font-size="13.5" fill="#8a92a5">Le design est déclaré avant le résultat :</text>
+      <text x="677" y="550" font-size="13.5" fill="#8a92a5">avant/après, holdout ou A/B — jamais un</text>
+      <text x="677" y="570" font-size="13.5" fill="#8a92a5">design inventé, jamais un défaut silencieux.</text>
+      <text x="1039" y="262" font-weight="720" fill="#182033" font-size="18">Décision déclarée</text>
+      <g font-size="14.5">
+        <rect x="1039" y="282" width="128" height="32" rx="16" fill="#e7f6ec" stroke="#166534" stroke-width="1.5"/>
+        <text x="1103" y="303" text-anchor="middle" font-weight="700" fill="#166534">Reconduire</text>
+        <rect x="1175" y="282" width="78" height="32" rx="16" fill="#f4f4f8"/>
+        <text x="1214" y="303" text-anchor="middle" fill="#6b7280">Réviser</text>
+        <rect x="1039" y="322" width="78" height="32" rx="16" fill="#f4f4f8"/>
+        <text x="1078" y="343" text-anchor="middle" fill="#6b7280">Arrêter</text>
+        <rect x="1125" y="322" width="128" height="32" rx="16" fill="#f4f4f8"/>
+        <text x="1189" y="343" text-anchor="middle" fill="#6b7280">Revenir en arrière</text>
+      </g>
+      <text x="1039" y="394" font-size="13.5" fill="#8a92a5">Justification écrite exigée, sur une</text>
+      <text x="1039" y="414" font-size="13.5" fill="#8a92a5">expérimentation approuvée, sur un plan déclaré.</text>
+      <rect x="1039" y="438" width="284" height="122" rx="14" fill="#f0e9ff"/>
+      <text x="1059" y="470" font-size="15" font-weight="730" fill="#5b21b6">Apprentissage → mémoire projet</text>
+      <text x="1059" y="496" font-size="13.5" fill="#6d607e">Le bloc comparatif est reconduit ; le</text>
+      <text x="1059" y="516" font-size="13.5" fill="#6d607e">résultat consigné nourrit la prochaine</text>
+      <text x="1059" y="536" font-size="13.5" fill="#6d607e">recommandation. Aucun apprentissage inventé.</text>
+    </g>
+    <rect x="286" y="686" width="1066" height="66" rx="14" fill="#f0e9ff"/>
+    <text x="316" y="714" font-size="18" font-weight="740" fill="#5b21b6">Déclaré de bout en bout : objectif → approbation → plan de mesure → décision → apprentissage consigné</text>
+    <text x="316" y="737" font-size="14" fill="#6d607e">Illustration en français · données démo · aucune preuve causale d'une simple comparaison dans le temps ; les bornes d'incertitude font partie du dossier</text>
+    <text x="290" y="800" font-size="13.5" fill="#9aa2b2">Vue illustrative du contrat du module Studio d'expérimentation (experiments-v1) ; pas une capture d'écran de console, les chiffres sont des données démo.</text>
+  </g>
+</svg>

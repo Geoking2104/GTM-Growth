@@ -46,6 +46,7 @@ beside them provide exact mappings and limitations; the diagrams do not imply ne
 | Measure | [AI provider setup](product/AI-VISIBILITY-PROVIDERS.md) | Account selection, encrypted keys, collection and imports |
 | Measure | [Commerce specification](specs/ECOMMERCE-CONNECTORS-v1-2026-11-13.md) | Functional/technical intent; use current register and audit for gaps |
 | Measure | [CRM specification](product/CRM-CUSTOMER-JOURNEY-SPEC.md) | Native/external modes, identity and event contracts |
+| Measure | [Experiments](product/EXPERIMENTS.md), [Growth ROI Studio](product/ROI-STUDIO.md) | Declared experiments with decisions and recorded learning; honest scenario projections with immutable revisions |
 | Measure | [GTM integration](GTM_INTEGRATION.md), [installation](GTM_IMPLEMENTATION.md) | Tracking capabilities and installation checks |
 | Measure | [Measurement Protocol](MEASUREMENT_PROTOCOL.md), [server-side tracking](SERVER_SIDE_TRACKING_ARCHITECTURE.md), [GTM writes](PHASE3_WRITE.md) | Specialist implementation references |
 | Coordinate | [Global/local SEO](product/GLOBAL-LOCAL-SEO.md), [local operations](product/LOCAL-SEO-OPERATIONS.md) | Registry, grants, controls, jobs and supervised writes |

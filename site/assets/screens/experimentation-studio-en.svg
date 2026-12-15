@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="880" viewBox="0 0 1400 880" role="img" aria-labelledby="title desc">
+  <title id="title">Illustrative English GTM Growth screen for a declared growth experiment</title>
+  <desc id="desc">Declared experiment EXP-031 with objective, hypothesis, KPI, owner, budget and window, an approved A/B design with computed sample size, declared confounder, observed result with uncertainty bounds, and a retain decision whose learning is recorded in the project memory. Demo data, never a causal claim from a simple time comparison.</desc>
+  <defs>
+    <linearGradient id="accent" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#7c3aed"/><stop offset="1" stop-color="#ec4899"/>
+    </linearGradient>
+    <filter id="shadow"><feDropShadow dx="0" dy="13" stdDeviation="18" flood-color="#17203d" flood-opacity=".09"/></filter>
+  </defs>
+  <rect width="1400" height="880" rx="25" fill="#f6f7fb"/>
+  <rect width="250" height="880" rx="25" fill="#0d0d1f"/>
+  <rect x="225" y="0" width="25" height="880" fill="#0d0d1f"/>
+  <circle cx="44" cy="47" r="17" fill="url(#accent)"/>
+  <path d="M39 55L51 39M40 44l9-4-2 10" fill="none" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <g font-family="Inter,Segoe UI,Arial,sans-serif">
+    <text x="74" y="53" font-size="21" font-weight="760" fill="#faf9ff">GTM Growth</text>
+    <rect x="18" y="105" width="214" height="42" rx="11" fill="#262044"/>
+    <circle cx="43" cy="126" r="7" fill="#a78bfa"/>
+    <text x="59" y="133" font-size="17" font-weight="630" fill="#eee7ff">Overview</text>
+    <g font-size="17" fill="#a9a8c3">
+      <text x="39" y="194">Experiments</text><text x="39" y="242">Action plan</text>
+      <text x="39" y="290">ROI Studio</text><text x="39" y="338">Project memory</text>
+      <text x="39" y="386">Reports</text>
+    </g>
+    <rect x="18" y="180" width="214" height="34" rx="9" fill="none" stroke="#7c3aed" stroke-width="1.6"/>
+    <rect x="268" y="19" width="1114" height="72" rx="14" fill="white"/>
+    <text x="303" y="64" font-size="26" font-weight="750" fill="#151a2a">Experimentation Studio</text>
+    <rect x="1125" y="35" width="230" height="40" rx="20" fill="#f3eeff"/>
+    <text x="1240" y="61" text-anchor="middle" font-size="16" font-weight="650" fill="#6d28d9">tenant · demo data</text>
+    <text x="290" y="137" font-size="26" font-weight="730" fill="#151a2a">Declared experiment — EXP-031</text>
+    <text x="291" y="164" font-size="16" fill="#5d6577">Declared, approved and measured records · every field is explicit, nothing is guessed</text>
+    <g filter="url(#shadow)">
+      <rect x="286" y="188" width="340" height="470" rx="17" fill="white"/>
+      <rect x="648" y="188" width="340" height="470" rx="17" fill="white"/>
+      <rect x="1010" y="188" width="342" height="470" rx="17" fill="white"/>
+    </g>
+    <g font-size="16" font-weight="620" fill="#5d6577"><text x="314" y="226">Draft → approval</text><text x="677" y="226">Measurement design</text><text x="1039" y="226">Decision</text></g>
+    <g font-size="15" fill="#3f4657">
+      <text x="314" y="262" font-weight="720" fill="#182033" font-size="18">Comparison block on product pages</text>
+      <text x="314" y="292"><tspan fill="#7c3aed" font-weight="700">Objective</tspan>  lift product-page conversion</text>
+      <text x="314" y="318"><tspan fill="#7c3aed" font-weight="700">Hypothesis</tspan>  a comparison block above</text>
+      <text x="328" y="338">the fold lifts the add-to-cart rate</text>
+      <text x="314" y="364"><tspan fill="#7c3aed" font-weight="700">KPI</tspan>  add-to-cart rate</text>
+      <text x="314" y="390"><tspan fill="#7c3aed" font-weight="700">Owner</tspan>  growth lead</text>
+      <text x="314" y="416"><tspan fill="#7c3aed" font-weight="700">Budget</tspan>  EUR 480 (minor units)</text>
+      <text x="314" y="442"><tspan fill="#7c3aed" font-weight="700">Window</tspan>  2026-11-02 → 2026-11-30</text>
+      <text x="314" y="468"><tspan fill="#7c3aed" font-weight="700">Intervention</tspan>  linked to action ACT-214,</text>
+      <text x="328" y="488">versioned change, reviewed receipt</text>
+      <rect x="314" y="508" width="200" height="34" rx="17" fill="#e7f6ec"/>
+      <text x="414" y="531" text-anchor="middle" font-size="15" font-weight="700" fill="#166534">Approved · rationale kept</text>
+      <text x="314" y="576" font-size="13.5" fill="#8a92a5">Approval refused until dated baseline</text>
+      <text x="314" y="596" font-size="13.5" fill="#8a92a5">events cover the declared window.</text>
+      <text x="677" y="262" font-weight="720" fill="#182033" font-size="18">A/B · exposure split 50 / 50</text>
+      <text x="677" y="292"><tspan fill="#c02688" font-weight="700">Required sample</tspan>  2 × 1,240 visits</text>
+      <text x="677" y="312" font-size="13.5" fill="#8a92a5">two-proportion rule, two-sided 5 %, 80 % power</text>
+      <text x="677" y="344"><tspan fill="#c02688" font-weight="700">Confounder declared</tspan>  November promo</text>
+      <text x="677" y="370" font-size="13.5" fill="#8a92a5">what else could explain the movement</text>
+      <text x="677" y="402"><tspan fill="#c02688" font-weight="700">Observed result</tspan>  +4.2 pts</text>
+      <text x="677" y="428"><tspan fill="#c02688" font-weight="700">95 % bounds</tspan>  [+1.1 ; +7.3]</text>
+      <rect x="677" y="452" width="226" height="34" rx="17" fill="#fdf2f8"/>
+      <text x="790" y="475" text-anchor="middle" font-size="15" font-weight="700" fill="#9d174d">An observation, never a conclusion</text>
+      <text x="677" y="530" font-size="13.5" fill="#8a92a5">The design is declared before the result:</text>
+      <text x="677" y="550" font-size="13.5" fill="#8a92a5">before/after, holdout or A/B — never an</text>
+      <text x="677" y="570" font-size="13.5" fill="#8a92a5">invented one, never a silent default.</text>
+      <text x="1039" y="262" font-weight="720" fill="#182033" font-size="18">Declared decision</text>
+      <g font-size="14.5">
+        <rect x="1039" y="282" width="118" height="32" rx="16" fill="#e7f6ec" stroke="#166534" stroke-width="1.5"/>
+        <text x="1098" y="303" text-anchor="middle" font-weight="700" fill="#166534">Retain</text>
+        <rect x="1165" y="282" width="88" height="32" rx="16" fill="#f4f4f8"/>
+        <text x="1209" y="303" text-anchor="middle" fill="#6b7280">Revise</text>
+        <rect x="1039" y="322" width="88" height="32" rx="16" fill="#f4f4f8"/>
+        <text x="1083" y="343" text-anchor="middle" fill="#6b7280">Stop</text>
+        <rect x="1135" y="322" width="118" height="32" rx="16" fill="#f4f4f8"/>
+        <text x="1194" y="343" text-anchor="middle" fill="#6b7280">Roll back</text>
+      </g>
+      <text x="1039" y="394" font-size="13.5" fill="#8a92a5">Written rationale required, on an approved</text>
+      <text x="1039" y="414" font-size="13.5" fill="#8a92a5">experiment, against a declared plan.</text>
+      <rect x="1039" y="438" width="284" height="122" rx="14" fill="#f0e9ff"/>
+      <text x="1059" y="470" font-size="15" font-weight="730" fill="#5b21b6">Learning → Project memory</text>
+      <text x="1059" y="496" font-size="13.5" fill="#6d607e">The comparison block is retained; the</text>
+      <text x="1059" y="516" font-size="13.5" fill="#6d607e">recorded result feeds the next</text>
+      <text x="1059" y="536" font-size="13.5" fill="#6d607e">recommendation. No learning invented.</text>
+    </g>
+    <rect x="286" y="686" width="1066" height="66" rx="14" fill="#f0e9ff"/>
+    <text x="316" y="714" font-size="18" font-weight="740" fill="#5b21b6">Declared end to end: objective → approval → measured design → decision → recorded learning</text>
+    <text x="316" y="737" font-size="14" fill="#6d607e">Illustration in English · demo data · no causal claim from a simple time comparison; uncertainty bounds are part of the record</text>
+    <text x="290" y="800" font-size="13.5" fill="#9aa2b2">Illustrative view of the Experimentation Studio module contract (experiments-v1); not a captured console screen, figures are demo data.</text>
+  </g>
+</svg>

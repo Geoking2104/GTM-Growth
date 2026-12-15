@@ -362,5 +362,18 @@
   "t431": "Vos données. Votre infrastructure. Vos décisions.",
   "t432": "Les nouveaux parcours de recherche et de rapport n’imposent aucune API payante. Les sources et comptes fournisseurs optionnels exigent une autorisation ; l’hébergement et leurs usages peuvent entraîner des coûts. Les premières versions, périmètres et prérequis sont documentés.",
   "t433": "Lancer une analyse gratuite",
-  "t434": "Consulter les capacités et limites"
+  "t434": "Consulter les capacités et limites",
+  "t503": "07 · EXPÉRIMENTATION",
+  "t504": "Déclarez une expérimentation avant toute exécution : objectif, hypothèse, intervention, référence de base, KPI, responsable et budget. Approuvez explicitement, mesurez avec un plan déclaré et une incertitude affichée, puis reconduisez, révisez, arrêtez ou revenez en arrière, l’apprentissage consigné dans la mémoire projet.",
+  "t505": "Décisions",
+  "t506": "Lire le contrat d’expérimentation",
+  "t507": "08 · SCÉNARIOS ROI",
+  "t508": "Projetez vos scénarios de croissance honnêtement : conservateur, base et optimiste, une devise, un horizon, chaque intrant libellé observé ou supposé avec sa provenance écrite, des révisions immuables, des hypothèses comparées et des rapports reproductibles.",
+  "t509": "Jeux de scénarios",
+  "t510": "Révisions immuables",
+  "t511": "Lire le contrat ROI",
+  "t512": "Illustration GTM Growth : expérimentation déclarée, plan de mesure et décision consignée",
+  "t513": "Illustration du Studio d’expérimentation ; données démo, les bornes d’incertitude font partie du dossier.",
+  "t514": "Illustration GTM Growth : jeu de scénarios, faits par libellé et rapport de révision reproductible",
+  "t515": "Illustration du Studio ROI Growth ; hypothèses démo, une projection n’est jamais une performance mesurée."
 }
