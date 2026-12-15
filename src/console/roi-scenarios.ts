@@ -247,3 +247,119 @@ export function computeRoi(scenario: RoiScenario): RoiComputation {
     method: ROI_CONTRACT,
   };
 }
+
+/** The declared kinds of a scenario set of the specification:
+ * conservative, base and optimistic — each present exactly once,
+ * never missing, never duplicated, never invented, and never ranked:
+ * the set reports facts, never a winner or a guaranteed improvement. */
+export const ROI_SET_KINDS = ['conservative', 'base', 'optimistic'] as const;
+export type RoiSetKind = typeof ROI_SET_KINDS[number];
+
+export interface RoiScenarioSetInput {
+  conservative?: unknown;
+  base?: unknown;
+  optimistic?: unknown;
+}
+
+/** One declared set of three named scenarios sharing one currency and
+ * one declared horizon — a conservative, a base and an optimistic
+ * case of the same question, never a comparison of different
+ * questions. */
+export interface RoiScenarioSet {
+  version: number;
+  mode: RoiMode;
+  currency: string;
+  period: 'monthly';
+  horizonMonths: number;
+  scenarios: Array<{ kind: RoiSetKind; scenario: RoiScenario }>;
+  declaredBy: string | null;
+  declaredAt: string;
+}
+
+export interface RoiSetSummary {
+  version: number;
+  byKind: Record<RoiSetKind, { roi: number | null; paybackMonth: number | null; netContribution: number }>;
+}
+
+/** The computed set: each named scenario computed by the same
+ * declared monthly contract, and a comparison summary that reports
+ * the facts per kind — net contribution, payback month when reached
+ * inside the shared horizon and return on investment (undefined at
+ * zero cost) — never a winner, a ranking or a default choice. */
+export interface RoiSetComputation {
+  version: number;
+  currency: string;
+  period: 'monthly';
+  horizonMonths: number;
+  scenarios: Array<{ kind: RoiSetKind; computed: RoiComputation }>;
+  summary: RoiSetSummary;
+  method: string;
+}
+
+const ROI_SET_KIND_LABELS: Record<RoiSetKind, string> = {
+  conservative: 'conservateur',
+  base: 'de base',
+  optimistic: 'optimiste',
+};
+
+/** A declared set of exactly the three named scenarios of the
+ * specification: conservative, base and optimistic, each fully
+ * validated as a G07.01 scenario — no silent defaults, no partial
+ * overrides — and coherent with each other: one currency across the
+ * set, never mixed, and one declared horizon shared by the three
+ * scenarios, because comparing different horizons compares different
+ * questions. The public mode stays anonymous and accepts only
+ * assumed inputs; the data-backed mode is signed by the member. */
+export function validateRoiScenarioSet(input: RoiScenarioSetInput, mode: RoiMode, declaredBy: unknown, at: string): RoiScenarioSet {
+  const declaredMode = text(mode) as RoiMode;
+  if (!ROI_MODES.includes(declaredMode)) throw new Error('Mode de scénario requis (public ou data-backed).');
+  const scenarios: Array<{ kind: RoiSetKind; scenario: RoiScenario }> = [];
+  for (const kind of ROI_SET_KINDS) {
+    const raw = (input ?? {})[kind];
+    if (raw === undefined || raw === null) throw new Error(`Scénario ${ROI_SET_KIND_LABELS[kind]} requis.`);
+    scenarios.push({ kind, scenario: validateRoiScenario(raw, declaredMode, declaredBy, at) });
+  }
+  const currency = scenarios[0].scenario.currency;
+  if (scenarios.some(({ scenario }) => scenario.currency !== currency)) throw new Error('Devises incohérentes dans le jeu de scénarios : une seule devise par jeu, jamais mélangées.');
+  const horizonMonths = scenarios[0].scenario.horizonMonths;
+  if (scenarios.some(({ scenario }) => scenario.horizonMonths !== horizonMonths)) throw new Error("Horizons incohérents dans le jeu de scénarios : les trois scénarios partagent le même horizon déclaré.");
+  return {
+    version: ROI_SCENARIO_VERSION,
+    mode: declaredMode,
+    currency,
+    period: 'monthly',
+    horizonMonths,
+    scenarios,
+    declaredBy: scenarios[0].scenario.declaredBy,
+    declaredAt: timestamp(at),
+  };
+}
+
+/** The set comparison: the same declared monthly contract computes
+ * each scenario, and the summary reports the facts per kind — never a
+ * winner, never a ranking, never a guaranteed improvement. The
+ * zero-cost case reports an undefined return on investment, the
+ * zero-traffic and negative-margin cases report the declared loss as
+ * declared, and the payback month is only ever reported when reached
+ * inside the shared horizon. */
+export function computeRoiSet(set: RoiScenarioSet): RoiSetComputation {
+  const computed = set.scenarios.map(({ kind, scenario }) => ({ kind, computed: computeRoi(scenario) }));
+  const byKind = Object.fromEntries(ROI_SET_KINDS.map((kind) => {
+    const entry = computed.find((item) => item.kind === kind);
+    if (!entry) throw new Error('Scénario absent du jeu de scénarios : chaque scénario déclaré est calculé, jamais silencieusement omis.');
+    return [kind, {
+      roi: entry.computed.totals.roi,
+      paybackMonth: entry.computed.paybackMonth,
+      netContribution: entry.computed.totals.netContribution,
+    }];
+  })) as Record<RoiSetKind, { roi: number | null; paybackMonth: number | null; netContribution: number }>;
+  return {
+    version: ROI_SCENARIO_VERSION,
+    currency: set.currency,
+    period: 'monthly',
+    horizonMonths: set.horizonMonths,
+    scenarios: computed,
+    summary: { version: ROI_SCENARIO_VERSION, byKind },
+    method: ROI_CONTRACT,
+  };
+}

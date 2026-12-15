@@ -4,10 +4,15 @@ import {
   ROI_INPUT_KINDS,
   ROI_MODES,
   ROI_SCENARIO_NOTE,
+  ROI_SET_KINDS,
   computeRoi,
+  computeRoiSet,
   validateRoiScenario,
+  validateRoiScenarioSet,
   type RoiComputation,
   type RoiScenario,
+  type RoiScenarioSet,
+  type RoiSetComputation,
 } from "../src/console/roi-scenarios.js";
 
 vi.setSystemTime(new Date("2026-12-15T10:00:00.000Z"));
@@ -126,5 +131,96 @@ describe("roi scenarios module (G07.01)", () => {
     expect(ROI_INPUT_KINDS).toEqual(["observed", "assumed"]);
     expect(ROI_MODES).toEqual(["public", "data-backed"]);
     expect(ROI_CONTRACT).toContain("rampe d'adoption");
+  });
+});
+
+const setInput = (extra: { conservative?: Record<string, unknown>; base?: Record<string, unknown>; optimistic?: Record<string, unknown> } = {}) => ({
+  conservative: scenarioInput({ trafficUplift: input(0.1), ...extra.conservative }),
+  base: scenarioInput({ trafficUplift: input(0.2), ...extra.base }),
+  optimistic: scenarioInput({ trafficUplift: input(0.3), ...extra.optimistic }),
+});
+
+describe("roi scenario sets module (G07.02)", () => {
+  it("computes the three named scenarios and summarizes the facts per kind", () => {
+    const set: RoiScenarioSet = validateRoiScenarioSet(setInput(), "public", null, at());
+    const computed: RoiSetComputation = computeRoiSet(set);
+    expect(set.scenarios).toHaveLength(3);
+    expect(set.scenarios.map(({ kind }) => kind)).toEqual(["conservative", "base", "optimistic"]);
+    // conservative: 1000 visits -> 20 conversions -> 3000 -> 1200 - 500 = 700 (roi 1.4)
+    // base: 1900 net (roi 3.8); optimistic: 3000 visits -> 60 -> 9000 -> 3600 - 500 = 3100 (roi 6.2)
+    expect(computed.summary.byKind).toEqual({
+      conservative: { roi: 1.4, paybackMonth: 1, netContribution: 700 },
+      base: { roi: 3.8, paybackMonth: 1, netContribution: 1900 },
+      optimistic: { roi: 6.2, paybackMonth: 1, netContribution: 3100 },
+    });
+    expect(JSON.stringify(computed.summary).includes("winner")).toBe(false); // never a winner, never a ranking
+    expect(computed.method).toContain("indéfini à coût nul"); // the same declared contract carries every scenario
+  });
+
+  it("requires exactly the three declared scenarios, never a missing or invented one", () => {
+    expect(() => validateRoiScenarioSet({ conservative: scenarioInput(), optimistic: scenarioInput() }, "public", null, at()))
+      .toThrow(/Scénario de base requis/);
+    expect(() => validateRoiScenarioSet({}, "public", null, at()))
+      .toThrow(/Scénario conservateur requis/);
+    expect(() => validateRoiScenarioSet({ ...setInput(), base: { currency: "EUR" } }, "public", null, at()))
+      .toThrow(/Horizon de scénario requis/); // an incomplete scenario is refused, never silently completed
+    expect(ROI_SET_KINDS).toEqual(["conservative", "base", "optimistic"]);
+  });
+
+  it("refuses mixed currencies and incoherent horizons across the set", () => {
+    expect(() => validateRoiScenarioSet(setInput({ optimistic: { currency: "USD" } }), "public", null, at()))
+      .toThrow(/Devises incohérentes/); // one currency per set, never mixed
+    expect(() => validateRoiScenarioSet(setInput({ base: { horizonMonths: 6 } }), "public", null, at()))
+      .toThrow(/Horizons incohérents/); // the three share one declared horizon
+  });
+
+  it("computes the zero-cost, zero-traffic and negative-margin cases as declared", () => {
+    const zeroCost = computeRoiSet(validateRoiScenarioSet(setInput({
+      conservative: { monthlyCost: input(0), oneTimeCost: input(0) },
+      base: { monthlyCost: input(0), oneTimeCost: input(0) },
+      optimistic: { monthlyCost: input(0), oneTimeCost: input(0) },
+    }), "public", null, at()));
+    expect(zeroCost.summary.byKind.conservative.roi).toBeNull(); // undefined at zero cost, never zero nor infinite
+    expect(zeroCost.summary.byKind.base.roi).toBeNull();
+    expect(zeroCost.summary.byKind.optimistic.roi).toBeNull();
+    const zeroTraffic = computeRoiSet(validateRoiScenarioSet(setInput({
+      conservative: { baselineVisits: input(0), horizonMonths: 3 },
+      base: { baselineVisits: input(0), horizonMonths: 3 },
+      optimistic: { baselineVisits: input(0), horizonMonths: 3 },
+    }), "public", null, at()));
+    expect(zeroTraffic.summary.byKind.base).toEqual({ roi: -1, paybackMonth: null, netContribution: -1500 }); // the declared monthly loss, never reached payback
+    const negativeMargin = computeRoiSet(validateRoiScenarioSet(setInput({
+      conservative: { contributionMargin: input(-0.2) },
+      base: { contributionMargin: input(-0.2) },
+      optimistic: { contributionMargin: input(-0.2) },
+    }), "public", null, at()));
+    expect(negativeMargin.summary.byKind.base.netContribution).toBe(-1700); // 6000 revenue × -0.2 = -1200, less the 500 cost
+    expect(negativeMargin.summary.byKind.base.roi).toBe(-3.4); // a declared loss stays negative, never clamped
+  });
+
+  it("applies the ramp to every scenario of the set, with exact totals", () => {
+    const set = validateRoiScenarioSet(setInput({
+      conservative: { horizonMonths: 4, rampMonths: 2 },
+      base: { horizonMonths: 4, rampMonths: 2 },
+      optimistic: { horizonMonths: 4, rampMonths: 2 },
+    }), "public", null, at());
+    const computed = computeRoiSet(set);
+    for (const { computed: one } of computed.scenarios) {
+      const sum = (key: "incrementalVisits" | "incrementalConversions" | "incrementalRevenue" | "incrementalContribution" | "netContribution") => one.monthly.reduce((total, month) => total + month[key], 0);
+      for (const key of ["incrementalVisits", "incrementalConversions", "incrementalRevenue", "incrementalContribution", "netContribution"] as const) {
+        expect(Math.abs(sum(key) - one.totals[key])).toBeLessThan(0.000001); // the monthly table and the totals add up exactly
+      }
+      expect(one.monthly[0].incrementalVisits).toBeLessThan(one.monthly[1].incrementalVisits); // the ramp scales the effect
+    }
+    expect(computed.scenarios[1].computed.totals.incrementalVisits).toBe(7000); // base, ramp 2: 1000 in month 1 then 2000 (three full months)
+  });
+
+  it("signs the data-backed set and refuses an observed input in the public set", () => {
+    const observed = setInput({ base: { baselineVisits: input(10000, "GA4 exporté.", "observed") } });
+    expect(() => validateRoiScenarioSet(observed, "public", null, at()))
+      .toThrow(/Intrant observé refusé en mode public/);
+    const backed = validateRoiScenarioSet(observed, "data-backed", "member-1", at());
+    expect(backed).toMatchObject({ mode: "data-backed", declaredBy: "member-1" }); // the whole set is signed once by its declarer
+    expect(backed.scenarios).toHaveLength(3);
   });
 });

@@ -84,3 +84,56 @@ describe("roi scenarios routes (G07.01)", () => {
     expect(first.scenario.declaredBy).toBeNull(); // the public mode is anonymous by design
   });
 });
+
+const setInput = (extra: { conservative?: Record<string, unknown>; base?: Record<string, unknown>; optimistic?: Record<string, unknown> } = {}) => ({
+  conservative: scenarioInput({ trafficUplift: input(0.1), ...extra.conservative }),
+  base: scenarioInput({ trafficUplift: input(0.2), ...extra.base }),
+  optimistic: scenarioInput({ trafficUplift: input(0.3), ...extra.optimistic }),
+});
+
+type SetSummary = { version: number; byKind: Record<string, { roi: number | null; paybackMonth: number | null; netContribution: number }> };
+
+describe("roi scenario set routes (G07.02)", () => {
+  it("keeps the data-backed set behind a human membership, the public set is open", async () => {
+    const map = routeMap();
+    expect(map.get("/roi-scenarios/set-calculate-public")?.adminOnly).toBeFalsy();
+    expect(map.get("/roi-scenarios/set-calculate-backed")?.adminOnly).toBeFalsy();
+    const open = await map.get("/roi-scenarios/set-calculate-public")!.handler({ body: setInput() } as unknown as HandlerContext) as { computed: { summary: SetSummary } };
+    expect(open.computed.summary.byKind.base).toMatchObject({ roi: 3.8, netContribution: 1900 });
+    await expect(map.get("/roi-scenarios/set-calculate-backed")!.handler({ body: setInput() } as unknown as HandlerContext)).rejects.toThrow(/DECISION_ACCESS/);
+    await expect(map.get("/roi-scenarios/set-calculate-backed")!.handler(makeCtx({ body: setInput() }))).resolves.toBeTruthy(); // a member declares, not only an administrator
+    await expect(map.get("/roi-scenarios/set-calculate-backed")!.handler(makeCtx({
+      user: { sub: "svc-1", preferred_username: "service-account-automation" },
+      body: setInput(),
+    }))).rejects.toThrow(/DECISION_ACCESS/); // a service account never declares a set
+  });
+
+  it("refuses a missing scenario and an observed input through the public set route", async () => {
+    const map = routeMap();
+    await expect(map.get("/roi-scenarios/set-calculate-public")!.handler({ body: {} } as unknown as HandlerContext))
+      .rejects.toThrow(/Scénario conservateur requis/); // fail-closed, never silently completed
+    await expect(map.get("/roi-scenarios/set-calculate-public")!.handler({ body: setInput({ base: { baselineVisits: input(10000, "GA4 exporté.", "observed") } }) } as unknown as HandlerContext))
+      .rejects.toThrow(/Intrant observé refusé en mode public/);
+    await expect(map.get("/roi-scenarios/set-calculate-public")!.handler({ body: setInput({ optimistic: { currency: "USD" } }) } as unknown as HandlerContext))
+      .rejects.toThrow(/Devises incohérentes/); // one currency per set, never mixed
+  });
+
+  it("computes the signed data-backed set with the complete three-kind summary", async () => {
+    const map = routeMap();
+    const observed = setInput({ conservative: { baselineVisits: input(9000, "GA4 exporté, sessions de novembre.", "observed") } });
+    const result = await map.get("/roi-scenarios/set-calculate-backed")!.handler(makeCtx({
+      tenancy: { tenant: tenant("blogilvista"), role: "tenant-user", platformAdmin: false, memberships: [{ id: "blogilvista", role: "tenant-user" }] },
+      body: observed,
+    })) as { set: { mode: string; currency: string; declaredBy: string | null; horizonMonths: number; scenarios: unknown[] }; computed: { summary: SetSummary }; note: string };
+    expect(result.set).toMatchObject({ mode: "data-backed", currency: "EUR", declaredBy: "member-1", horizonMonths: 1 });
+    expect(result.set.scenarios).toHaveLength(3);
+    // observed conservative: 9000 visits × 0.1 = 900 -> 18 conversions × 150 = 2700 × 0.4 = 1080 - 500 = 580
+    expect(result.computed.summary.byKind).toEqual({
+      conservative: { roi: 1.16, paybackMonth: 1, netContribution: 580 },
+      base: { roi: 3.8, paybackMonth: 1, netContribution: 1900 },
+      optimistic: { roi: 6.2, paybackMonth: 1, netContribution: 3100 },
+    });
+    expect(result.note).toContain("roi-scenarios-v1");
+    expect(JSON.stringify(result.computed.summary).includes("winner")).toBe(false); // the facts, never a winner
+  });
+});
