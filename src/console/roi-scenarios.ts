@@ -346,6 +346,7 @@ export function computeRoiSet(set: RoiScenarioSet): RoiSetComputation {
   const computed = set.scenarios.map(({ kind, scenario }) => ({ kind, computed: computeRoi(scenario) }));
   const byKind = Object.fromEntries(ROI_SET_KINDS.map((kind) => {
     const entry = computed.find((item) => item.kind === kind);
+    if (!entry) throw new Error('Scénario absent du jeu de scénarios : chaque scénario déclaré est calculé, jamais silencieusement omis.');
     return [kind, {
       roi: entry.computed.totals.roi,
       paybackMonth: entry.computed.paybackMonth,
