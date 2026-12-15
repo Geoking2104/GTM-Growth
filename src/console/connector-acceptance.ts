@@ -10,7 +10,7 @@
  * stay 'off' — external writes remain disabled by default and are
  * never executed from here. This module performs no network I/O at
  * all: nothing is ever fetched, sent or published. */
-import { JOURNEY_ADAPTER_IDS, journeyAdapterOf, latestJourneyAdapterQualification, mapJourneyAdapterRecord, type JourneyAdapter, type JourneyAdapterId, type JourneyAdapterQualification } from './journey-adapters.js';
+import { JOURNEY_ADAPTER_IDS, journeyAdapterOf, latestJourneyAdapterQualification, mapJourneyAdapterRecord, type JourneyAdapter, type JourneyAdapterId, type JourneyAdapterQualification, type JourneyAdapterRecordInput } from './journey-adapters.js';
 import { JOURNEY_EVENT_BATCH_MAX, type JourneyEventKind, type JourneyEventSource } from './journey-events.js';
 
 export const CONNECTOR_ACCEPTANCE_VERSION = 1;
@@ -108,7 +108,7 @@ export function validateConnectorAcceptance(input: ConnectorAcceptanceInput, acc
   const fixtureSource: JourneyEventSource = { id: `acceptance-${adapter.id}`, channel: adapter.sourceChannel, label: `Fixture d'acceptation (${adapter.label})`, authorizedBy: accepted, authorizedAt: atIso, note: '' };
   const fixtureInput = input?.fixtureRecords;
   if (!Array.isArray(fixtureInput) || fixtureInput.length < 1 || fixtureInput.length > JOURNEY_EVENT_BATCH_MAX) throw new Error(`Une fixture d'enregistrements requise (1 à ${JOURNEY_EVENT_BATCH_MAX}).`);
-  const events = (fixtureInput as unknown[]).map((record) => mapJourneyAdapterRecord(adapter, record, fixtureSource, accepted, atIso));
+  const events = (fixtureInput as unknown[]).map((record) => mapJourneyAdapterRecord(adapter, record as JourneyAdapterRecordInput, fixtureSource, accepted, atIso));
   const seen = new Set<string>();
   for (const event of events) {
     if (event.dedupKey === null) continue;
