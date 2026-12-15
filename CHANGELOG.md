@@ -4,6 +4,16 @@
 
 ### Added
 
+- Connector local path: an import/local path for every
+  adapter-declared functionality without a mandatory paid provider
+  (G09.03): a versioned (`connector-local-v1`) local path per adapter —
+  the same record types and the same mapping into the journey event
+  schema, imported from the operator's own bounded local page with no
+  connection, no qualification, no credential and no provider,
+  idempotent per external id (`local:externalId`), duplicates reported
+  never merged, at a declared cost of zero never estimated — plus a
+  computed parity audit over the declared connector contracts that
+  reports every uncovered mapping kind honestly, never presumed.
 - Connector admin: a reusable admin view over the declared
   connector contracts (G09.02): a versioned (`connector-admin-v1`)
   panel per connector, built only from the tenant's own stores —
@@ -1013,6 +1023,11 @@
 
 ### Fixed
 
+- CLV report route test: the modeled value extrapolates the
+  observed purchase rate at the evaluation instant, so the end-to-end
+  report test now pins one fixed instant (2026-12-14T12:00:00Z) with
+  fake timers — otherwise its expectation drifted with the calendar
+  and failed every CI run from 15 December 2026 onward.
 - Restore a green test suite (composite CI job): the member actions panel
   now reads the unified registry (/actions/unified) alongside the catalog and
   the ledger, and the read-only gesture test expects that third read; static
