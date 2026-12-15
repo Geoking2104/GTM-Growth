@@ -4,6 +4,23 @@
 
 ### Added
 
+- Growth ROI Studio: labeled monthly and annual display of the
+  computed scenario and set (G07.03): a versioned (`roi-display-v1`)
+  display built from the shared calculation contract — the monthly and
+  the annual tables carry the computed figures unchanged, never
+  recomputed, never invented. Every row is labeled with its period,
+  monthly or annual, and bounded by the declared horizon; the annual
+  rows aggregate the monthly rows over twelve-month years and add up
+  to them exactly. The cumulative investment follows the declared
+  costs (the recurring monthly cost and the one-time cost paid in the
+  first month), the return on investment stays undefined at zero cost
+  and the payback month is only ever the computed one, never
+  extrapolated. A set answers with one labeled display per named
+  scenario — conservative, base and optimistic — never a winner and
+  never a ranking; a computation that is not the scenario's own is
+  refused, never silently displayed. Nothing is stored: saving
+  versioned scenarios and sets is G07.04, and no projected result is
+  ever represented as measured performance.
 - Growth ROI Studio: conservative, base and optimistic scenario sets
   (G07.02): a versioned (`roi-scenarios-v1`) set of exactly the three
   named scenarios — conservative, base and optimistic, never a missing
