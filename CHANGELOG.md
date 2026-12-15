@@ -4,6 +4,20 @@
 
 ### Added
 
+- Experiments: versioned interventions linked to the unified Action
+  Center (G06.02): a versioned (`experiment-interventions-v1`) record
+  per intervention — the reviewed change, its timestamp, the declared
+  affected cohort and the action's execution receipt reported exactly
+  as declared, never invented. An intervention only links an approved
+  experiment to one existing unified campaign action (the linked plan
+  is read from the action itself, never from the client), so there is
+  one durable action state and no bypass: an unknown or conflicting
+  (duplicated across plans) action is refused. Every save of one
+  (experiment, action) pair is a new version — a corrected change is a
+  new version, never a silent overwrite — and the execution receipt is
+  durable: once declared on a version, a second declaration is refused.
+  Linking, receipts and deletion are administrator-only; a service
+  account is refused.
 - Experiments: growth experiment drafts with objective, hypothesis,
   intervention, baseline, KPI, owner, budget and measurement window
   (G06.01): a versioned (`experiments-v1`) workspace where an experiment
