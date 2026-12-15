@@ -4,6 +4,24 @@
 
 ### Added
 
+- Growth ROI Studio: public scenario calculator and authenticated
+  data-backed mode with editable inputs (G07.01): a versioned
+  (`roi-scenarios-v1`) scenario contract — every editable input
+  (baseline visits, traffic uplift, conversion rate, average order
+  value, contribution margin, recurring and one-time costs) declares
+  its written provenance and whether it is observed or assumed, in one
+  currency per scenario, never mixed. The computation follows the
+  declared monthly ecommerce contract of the specification
+  (incremental visits scaled by the declared adoption ramp,
+  conversions, revenue, contribution, net contribution, cumulative
+  net less the one-time cost, and the payback month — reported only
+  when reached inside the horizon, never extrapolated), with the
+  return on investment undefined at zero cost, never invented. The
+  public route accepts only assumed inputs and works with no tenancy
+  and no identity; an observed value requires the authenticated
+  data-backed route of a workspace member, signed by that member.
+  Nothing is stored: saving versioned scenarios is G07.04, and no
+  projected result is ever represented as measured performance.
 - Experiments: retain, revise, stop or roll back with learning in
   Project Memory (G06.04): a versioned (`experiment-decisions-v1`)
   decision per outcome — retain, revise, stop or roll-back, declared
