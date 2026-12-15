@@ -4,6 +4,22 @@
 
 ### Added
 
+- Experiments: measurement designs before/after, holdout or A/B with
+  sample sizes, confounders and uncertainty (G06.03): a versioned
+  (`experiment-measurement-v1`) plan per measurement — the design declared
+  explicitly (a holdout or A/B with its exposure split, a before/after
+  with none, an incoherent split refused), the required sample size
+  computed with the two-proportion normal approximation (two-sided 5 %,
+  80 % power, equal groups) and reported next to the declared one, never
+  guessed, the confounders declared, and the KPI taken from the
+  experiment, never from the client. An observed result is reported
+  exactly as declared with its uncertainty bounds, inside the
+  experiment's declared measurement window — the interval must bracket
+  the observed value — and is an observation, never a conclusion: no
+  simple time comparison is ever presented as proof of causality and no
+  projected result is ever represented as measured performance. Plans,
+  results and deletion are administrator-only; a service account is
+  refused.
 - Experiments: versioned interventions linked to the unified Action
   Center (G06.02): a versioned (`experiment-interventions-v1`) record
   per intervention — the reviewed change, its timestamp, the declared
