@@ -229,7 +229,7 @@ describe("authorized observation imports (CR-01)", () => {
     expect(second.duplicates).toHaveLength(1);
     expect(second.duplicates[0]).toMatchObject({ keyword: "crm pme", domain: "rival.fr", observedAt: "2026-11-05" });
     expect(second.duplicates[0].keptObservationId).toBeTruthy(); // the kept evidence is named, never merged
-    const sameBatch = importRankObservations("acme", panel.id, COHORT, [row({ position: 8 }), row({ position: 8 })]);
+    const sameBatch = importRankObservations("acme", panel.id, COHORT, [row({ position: 8, observedAt: "2026-11-10" }), row({ position: 8, observedAt: "2026-11-10" })]);
     expect(sameBatch.added).toBe(1);
     expect(sameBatch.duplicates).toHaveLength(1);
     expect(importRankObservations("acme", panel.id, OTHER_COHORT, [row()]).cohort).toEqual(OTHER_COHORT);
@@ -351,7 +351,7 @@ describe("competitor research routes (CR-01)", () => {
       windowStart: OTHER_COHORT.windowStart, windowEnd: OTHER_COHORT.windowEnd,
     } })) as { refused: boolean; incompatibilities: string[]; note: string };
     expect(refused.refused).toBe(true);
-    expect(refused.incompatibilities).toContain("moteur : google ≠ bing");
+    expect(refused.incompatibilities).toContain("moteur : bing ≠ google"); // requested ≠ observed, explicit
     expect(refused.note).toMatch(/jamais fusionnée/);
   });
 
@@ -376,9 +376,9 @@ describe("competitor research routes (CR-01)", () => {
   it("keeps every route tenant-scoped", async () => {
     process.env.OPS_STORE_PATH = dir();
     const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
-    const otherCtx = ctx({ tenancy: { tenant: { id: "blogilvista", domains: ["blogilvista.fr"], gscProperties: [] } } });
-    await expect(routes.get("/competitor-research/panel/get")!.handler(otherCtx({ body: { id: created.panel.id } }))).rejects.toThrow(/introuvable/);
-    const otherList = await routes.get("/competitor-research/panel/list")!.handler(otherCtx()) as { panels: unknown[] };
+    const blogilvista = { tenant: { id: "blogilvista", domains: ["blogilvista.fr"], gscProperties: [] } };
+    await expect(routes.get("/competitor-research/panel/get")!.handler(ctx({ tenancy: blogilvista, body: { id: created.panel.id } }))).rejects.toThrow(/introuvable/);
+    const otherList = await routes.get("/competitor-research/panel/list")!.handler(ctx({ tenancy: blogilvista })) as { panels: unknown[] };
     expect(otherList.panels).toHaveLength(0);
   });
 });
