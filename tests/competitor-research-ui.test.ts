@@ -567,7 +567,7 @@ it.each(["fr", "en"])("tracks positions with measured changes, Unknown unmatched
   await vi.waitFor(() => expect(box.textContent).toContain("crm pour pme"));
   expect(calls.find((c) => c.path === "/competitor-research/position-tracking")!.body.keywordSetId).toBe("s1");
   expect(box.textContent).toContain("+10"); // a measured difference, positive = positions lost
-  expect(box.textContent).toContain("Inconnue"); // an unmatched pair stays Unknown, never a zero
+  expect(box.textContent).toContain(lang === "fr" ? "Inconnue" : "Unknown"); // an unmatched pair stays Unknown, never a zero
   expect(box.textContent).toContain("aucune observation dans la fenêtre précédente"); // with its reason
   expect(box.textContent).toContain(lang === "fr" ? "Critique : baisse de 10+ positions" : "Critical: 10+ position drop");
   expect(box.textContent).toContain(lang === "fr" ? "jamais un zéro" : "never a zero");
