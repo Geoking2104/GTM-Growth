@@ -912,6 +912,7 @@
   queries for an authorised property (observed impressions for a declared
   window, never a volume estimate), a labelled import or manual entry
   (src/console/keyword-sets-store.ts, src/console/keyword-sets.ts). Duplicate
+  handling is structural: the normalised keyword is the primary key inside a
   set, the first lineage wins and later duplicates are reported with their
   existing source, never merged. Sets are user-editable (create, rename,
   add, remove keyword, delete) and bounded (20 sets, 1000 keywords per set,
@@ -1893,6 +1894,7 @@ Tests cover the pure classifier plus requestor, URL
 ### AI observation provenance and citation gaps
 
 - Added observation provenance to stored AI-answer panels: `imported`
+  (tenant-reviewed import) or `collected` (explicit bounded provider API run),
   with pre-existing datasets summarized as `unverified` instead of being
   silently relabeled. Re-importing stored observations preserves their origin.
 - Added citation gap analysis for one stored panel: every cited URL is

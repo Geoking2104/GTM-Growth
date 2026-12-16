@@ -946,6 +946,7 @@ export function renderCompetitorResearch({ api, me }) {
     const previous = data.previousCohort;
     wrap.append(el("h4", "", `${L("Suivi", "Tracking")} ${data.metricVersion} · ${cohort.engine} · ${cohort.market} · ${cohort.locale} · ${cohort.device} · top ${cohort.depth} · ${cohort.windowStart} → ${cohort.windowEnd} · ${L("fenêtre précédente", "previous window")} ${previous ? `${previous.windowStart} → ${previous.windowEnd}` : L("aucune", "none")} · ${L("panneau v", "panel v")}${data.panel?.version ?? "—"}`));
     wrap.append(note(`${(data.summary.matchedPairs ?? []).map((pair) => `${pair.domain} : ${pair.matched} ${L("paire(s) appariée(s)", "matched pair(s)")}`).join(" · ")} — ${(data.summary.samples ?? []).map((sample) => `${sample.domain} : ${sample.observed}`).join(" · ")} — ${L(`échantillon minimum ${data.summary.sampleMinimum} par domaine`, `sample minimum ${data.summary.sampleMinimum} per domain`)}`));
+    if (data.summary.insufficientSample) wrap.append(note(L("Échantillon insuffisant : confiance faible, le suivi est affiché mais jamais gonflé.", "Insufficient sample: low confidence, the tracking is shown but never inflated.")));
     if (!data.rows?.length) { if (data.note) wrap.append(note(data.note)); return wrap; }
 
     const domains = panel?.competitors?.length ? panel.competitors.map((c) => c.domain) : Object.keys(data.rows[0].competitorPositions ?? {});
