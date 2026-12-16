@@ -4,6 +4,34 @@
 
 ### Added
 
+- Competitor Research Studio: explicit panels, authorized imports and the
+  deterministic keyword gap (CR-01, foundation of the Competitor Research
+  Studio): a tenant administrator declares a competitor panel — their own
+  verified domain plus at most four explicit competitors, never inferred from
+  traffic — and every panel change creates a new panel version, so retained
+  results keep the panel they were computed with; archiving is a soft delete
+  that keeps the evidence and the audit trail. Rank observations only enter
+  through a bounded, user-triggered, authorized import (at most 1000
+  observations per run, one matched cohort per run, panel domains only,
+  duplicates reported with the kept evidence and never merged, no scraping,
+  no autonomous fetch): nothing is fetched before the operator asks. The
+  keyword gap (versioned `gap-v1`) is computed locally and deterministically
+  from the retained observations of one matched cohort (engine, market,
+  locale, device, depth, equal window): same inputs, same rows, same evidence
+  identifiers, and a re-run of the same panel version, cohort and keyword-set
+  definition always reproduces the same answer. A missing observation stays
+  "no observation in the cohort" — never a zero position, never a proof of
+  absence. A mismatched cohort is refused with the incompatibilities listed,
+  never merged into one chart, and a side under the disclosed sample minimum
+  (default 30 observations per domain) is returned flagged
+  `insufficient_sample` with low confidence instead of being dropped or
+  inflated. The opportunity score is a transparent, labelled hypothesis
+  (`GapWeight x IntentWeight x Feasibility`, feasibility is a hypothesis,
+  never a measurement) and an unknown intent keeps the score Unknown — it is
+  never guessed; no search volume, CPC or difficulty is ever invented or
+  used. Two read-only tools (`competitor_panel_list`,
+  `competitor_keyword_gap`) expose the panels and the gap to the
+  tenant-scoped competition MCP.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —
