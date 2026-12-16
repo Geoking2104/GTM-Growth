@@ -27,6 +27,10 @@ const GAP_ORDER = ["missing", "weak", "untapped", "shared", "strong"];
 const INTENT_LABELS = { discovery: ["Découverte", "Discovery"], comparison: ["Comparaison", "Comparison"], transactional: ["Transactionnel", "Transactional"], navigational: ["Navigationnel", "Navigational"] };
 const FEASIBILITY_LABELS = { asset: ["Actif existant", "Existing asset"], memory: ["Mémoire technique", "Technical memory"], none: ["Aucun", "None"] };
 const METHOD_LABELS = { "serp-import": ["Import SERP", "SERP import"], "partner-api": ["API partenaire", "Partner API"], "manual": ["Relevé manuel", "Manual entry"] };
+const QUALITY_LABELS = { 1: ["Éditorial confirmé (1.0)", "Confirmed editorial (1.0)"], 0.5: ["Graphe d’hôtes (0.5)", "Host-graph (0.5)"] };
+const PROSPECT_LABELS = { none: ["Aucun", "None"], draft: ["Brouillon", "Draft"], approved: ["Approuvé", "Approved"], revoked: ["Révoqué", "Revoked"], ignored: ["Ignoré", "Ignored"] };
+const PROSPECT_COLOURS = { none: "#5f6368", draft: "#b45309", approved: "#08734c", revoked: "#b3261e", ignored: "#5f6368" };
+const GAP_SCORE_FORMULA = ["Score d’écart = nombre de concurrents liens (0-4) × pertinence (0-1, manuelle) × qualité éditoriale (1.0 confirmé, 0.5 graphe d’hôtes). Une pertinence non renseignée laisse le score inconnu, jamais deviné.", "Gap score = competitors linking (0-4) x relevance (0-1, manual) x editorial quality (1.0 confirmed, 0.5 host-graph). An undeclared relevance keeps the score Unknown, never guessed."];
 
 const gapBadge = (type) => {
   const b = el("span", "cr-gap-badge");
@@ -109,6 +113,27 @@ export function parseObservations(text) {
   });
 }
 
+/** Parse one authorized backlink sample from documented lines:
+ * `source URL; target URL; anchor; follow; first seen (YYYY-MM-DD); last seen (optional); method cohort (e.g. cc-2026-11)`.
+ * The anchor and the follow flag may be empty (unknown stays unknown, never
+ * guessed), the last seen date is optional and every line must carry the same
+ * method cohort: a backlink comparison only ever lives inside one cohort. */
+export function parseBacklinkEdges(text) {
+  return text.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+    const parts = line.split(";").map((part) => part.trim());
+    const [sourceUrl = "", targetUrl = "", anchor = "", follow = "", firstSeen = "", lastSeen = "", methodCohort = ""] = parts;
+    return {
+      sourceUrl,
+      targetUrl,
+      anchor: anchor || null,
+      follow: follow === "" ? null : /^(true|1|oui|yes)$/i.test(follow) ? true : /^(false|0|non|no)$/i.test(follow) ? false : null,
+      firstSeen,
+      lastSeen: lastSeen || undefined,
+      methodCohort,
+    };
+  });
+}
+
 export function renderCompetitorResearch({ api, me }) {
   const box = el("section", "app-strip competitor-research");
   const admin = me?.platformAdmin || me?.role === "tenant-admin";
@@ -121,6 +146,11 @@ export function renderCompetitorResearch({ api, me }) {
   let feasibility = new Map();
   let sort = { key: "score", dir: -1 };
   let rerunGap = null;
+  let backlinkRelevance = new Map();
+  let backlinkSort = { key: "score", dir: -1 };
+  let backlinkCohorts = [];
+  let backlinkImportResult = null;
+  let backlinkPanelId = null;
 
   const run = async (action, after) => {
     message.textContent = L("En cours…", "Working…");
@@ -198,6 +228,9 @@ export function renderCompetitorResearch({ api, me }) {
     intents = new Map();
     feasibility = new Map();
     sort = { key: "score", dir: -1 };
+    backlinkRelevance = new Map();
+    backlinkSort = { key: "score", dir: -1 };
+    if (backlinkPanelId !== panel.id) { backlinkCohorts = []; backlinkImportResult = null; backlinkPanelId = panel.id; }
     detailBox.replaceChildren();
     const head = el("h3", "", `${panel.name} — ${panel.ownDomain}`);
     head.append(" ", el("span", "c-note", `v${panel.version}`));
@@ -295,7 +328,86 @@ export function renderCompetitorResearch({ api, me }) {
     gapBox.append(field(L("Ensemble de mots-clés déclaré", "Declared keyword set"), setSelect), field(L("Échantillon minimum par domaine", "Sample minimum per domain"), sampleMinimum), gapCohort.box,
       button(L("Calculer l’écart", "Compute the gap"), () => runGap()), gapOutput);
     if (!keywordSets.length) gapOutput.append(note(L("Aucun ensemble de mots-clés déclaré : créez-en un dans Mots-clés → Ensembles sauvegardés. L’écart compare une demande déclarée, jamais une base inventée.", "No declared keyword set: create one under Keywords → Saved keyword sets. The gap compares a declared demand, never an invented base.")));
-    detailBox.append(gapBox, computationsBox);
+
+    /* ---- backlink gap (backlink-gap-v1): evidence-first, never an authority score ---- */
+    const backlinkBox = el("details");
+    backlinkBox.open = true;
+    backlinkBox.append(el("summary", "", L("Écart de backlinks (backlink-gap-v1)", "Backlink gap (backlink-gap-v1)")), el("p", "c-note", L(
+      "Écart calculé en local dans une seule cohorte de méthode, à partir de l’échantillon importé : jamais un score d’autorité, jamais une preuve d’absence. Le prospect CRM exige une preuve publique, rien n’est envoyé depuis GTM Growth.",
+      "Gap computed locally inside one method cohort, from the imported sample: never an authority score, never a proof of absence. The CRM prospect requires a public proof page, nothing is ever sent from GTM Growth.",
+    )));
+
+    const backlinkImport = el("details");
+    backlinkImport.append(el("summary", "", L("Importer un échantillon de backlinks", "Import a backlink sample")), el("p", "c-note", L(
+      "Import autorisé, borné (2000 arêtes par lot), une seule cohorte de méthode par lot, déclenché par vous : aucun scraping, aucune collecte autonome. Une arête par ligne : URL source ; URL cible ; ancre (optionnelle) ; follow (true/false, vide = inconnu) ; first seen (AAAA-MM-JJ) ; last seen (optionnel) ; cohorte de méthode (ex. cc-2026-11, identique pour tout le lot). Les doublons (source, cible, ancre) sont signalés avec l’arête conservée, jamais fusionnés. Une arête de graphe d’hôtes n’est pas un lien éditorial confirmé : la distinction est conservée partout.",
+      "Authorized, bounded import (2000 edges per batch), one method cohort per batch, triggered by you: no scraping, no autonomous collection. One edge per line: source URL; target URL; anchor (optional); follow (true/false, empty = unknown); first seen (YYYY-MM-DD); last seen (optional); method cohort (e.g. cc-2026-11, the same for the whole batch). Duplicates (source, target, anchor) are reported with the kept edge, never merged. A host-graph edge is not a confirmed editorial link: the distinction is kept everywhere.",
+    )));
+    const edgeRows = el("textarea");
+    edgeRows.rows = 6;
+    edgeRows.placeholder = "https://press.example.com/guide; https://beta.fr/crm; meilleur CRM; true; 2026-11-05; 2026-11-20; cc-2026-11";
+    const backlinkImportResultBox = el("div");
+    if (backlinkImportResult) backlinkImportResultBox.append(drawBacklinkImportResult(backlinkImportResult));
+    backlinkImport.append(field(L("Arêtes (une par ligne)", "Edges (one per line)"), edgeRows),
+      button(L("Importer le lot de backlinks", "Import the backlink batch"), () => {
+        const parsed = parseBacklinkEdges(edgeRows.value);
+        if (!parsed.length) { message.textContent = L("Au moins une arête est requise.", "At least one edge is required."); return; }
+        const cohorts = [...new Set(parsed.map((row) => row.methodCohort))];
+        if (cohorts.length !== 1 || !cohorts[0]) {
+          message.textContent = L("Une seule cohorte de méthode par lot : chaque ligne doit porter la même cohorte (ex. cc-2026-11).", "One method cohort per batch: every line must carry the same cohort (e.g. cc-2026-11).");
+          return;
+        }
+        run(() => api("/competitor-research/backlinks/import", { panelId: panel.id, methodCohort: cohorts[0], rows: parsed.map(({ methodCohort, ...row }) => row) }),
+          (result) => {
+            backlinkImportResult = result;
+            if (result.methodCohorts) backlinkCohorts = result.methodCohorts.map((c) => c.methodCohort);
+            openPanel(panel.id);
+          });
+      }), backlinkImportResultBox);
+    backlinkBox.append(backlinkImport);
+
+    const backlinkCohortSelect = el("select");
+    backlinkCohortSelect.setAttribute("aria-label", L("Cohorte de méthode", "Method cohort"));
+    const fillBacklinkCohortOptions = (value) => {
+      backlinkCohortSelect.replaceChildren();
+      const latest = el("option", "", L("Dernière cohorte observée", "Latest observed cohort"));
+      latest.value = "";
+      backlinkCohortSelect.append(latest);
+      for (const cohort of backlinkCohorts) { const option = el("option", "", cohort); option.value = cohort; backlinkCohortSelect.append(option); }
+      backlinkCohortSelect.value = value ?? "";
+    };
+    fillBacklinkCohortOptions("");
+    const backlinkSampleMinimum = el("input");
+    backlinkSampleMinimum.setAttribute("type", "number");
+    backlinkSampleMinimum.min = "5"; backlinkSampleMinimum.max = "500"; backlinkSampleMinimum.value = "30"; backlinkSampleMinimum.style.width = "70px";
+    const backlinkOutput = el("div");
+    let backlinkComputationsBox = drawBacklinkComputations([]);
+    backlinkBox.append(
+      field(L("Cohorte de méthode", "Method cohort"), backlinkCohortSelect),
+      field(L("Échantillon minimum par domaine", "Sample minimum per domain"), backlinkSampleMinimum),
+      button(L("Calculer l’écart de backlinks", "Compute the backlink gap"), () => runBacklinkGap()),
+      backlinkOutput,
+      backlinkComputationsBox,
+    );
+
+    function runBacklinkGap() {
+      run(() => api("/competitor-research/backlink-gap", {
+        panelId: panel.id,
+        methodCohort: backlinkCohortSelect.value || undefined,
+        sampleMinimum: Number(backlinkSampleMinimum.value) || 30,
+        relevance: Object.fromEntries(backlinkRelevance),
+      }), (result) => {
+        if (result.methodCohorts) {
+          backlinkCohorts = result.methodCohorts.map((c) => c.methodCohort);
+          fillBacklinkCohortOptions(result.methodCohort ?? backlinkCohortSelect.value);
+        }
+        backlinkOutput.replaceChildren(drawBacklinkGapOutput(result, panel, fillBacklinkCohortOptions, runBacklinkGap));
+        const fresh = drawBacklinkComputations(result.computations ?? []);
+        backlinkComputationsBox.replaceWith(fresh);
+        backlinkComputationsBox = fresh;
+      });
+    }
+
+    detailBox.append(gapBox, backlinkBox, computationsBox);
 
     function runGap() {
       if (!setSelect.value) { gapOutput.replaceChildren(note(L("Un ensemble de mots-clés déclaré est requis.", "A declared keyword set is required."))); return; }
@@ -466,6 +578,264 @@ export function renderCompetitorResearch({ api, me }) {
       tableBox.replaceChildren(scroll);
     };
     drawTable();
+    return wrap;
+  };
+
+  /* ---- backlink gap output: refusal card, unknown card, or the deterministic table ---- */
+  const drawBacklinkImportResult = (result) => {
+    const wrap = el("div");
+    wrap.append(el("p", "c-note", L(`${result.added} arête(s) ajoutée(s), ${result.total} conservée(s) dans la cohorte ${result.methodCohort}.`, `${result.added} edge(s) added, ${result.total} retained in cohort ${result.methodCohort}.`)));
+    if (result.duplicates?.length) {
+      wrap.append(el("p", "c-note", L("Doublons signalés avec l’arête conservée, jamais fusionnés :", "Duplicates reported with the kept edge, never merged:")));
+      const list = el("ul", "c-list");
+      for (const duplicate of result.duplicates) list.append(el("li", "", `${duplicate.sourceUrl} → ${duplicate.targetUrl} — ${duplicate.anchor ?? L("sans ancre", "no anchor")} (${L("arête conservée", "kept edge")} : ${duplicate.keptEdgeId})`));
+      wrap.append(list);
+    }
+    wrap.append(note(result.note));
+    return wrap;
+  };
+
+  const prospectBadge = (status) => {
+    const b = el("span", "cr-gap-badge");
+    b.style.border = `1px solid ${PROSPECT_COLOURS[status] ?? "#5f6368"}`;
+    b.style.color = PROSPECT_COLOURS[status] ?? "#5f6368";
+    b.style.borderRadius = "999px";
+    b.style.padding = "0 8px";
+    b.style.fontSize = "12px";
+    b.style.whiteSpace = "nowrap";
+    b.textContent = L(...(PROSPECT_LABELS[status] ?? PROSPECT_LABELS.none));
+    b.setAttribute("aria-label", `${L("Statut prospect", "Prospect status")} : ${b.textContent}`);
+    return b;
+  };
+
+  const drawBacklinkGapOutput = (data, panel, fillCohort, rerun) => {
+    const output = el("div");
+    if (data.refused) {
+      const refusal = el("section");
+      refusal.append(el("h4", "", L("Comparaison refusée : cohorte de méthode non appariée", "Comparison refused: unmatched method cohort")));
+      const list = el("ul", "c-list");
+      list.append(el("li", "", `${L("Cohorte demandée", "Requested cohort")} : ${data.requestedMethodCohort}`));
+      for (const cohort of data.observedMethodCohorts ?? []) list.append(el("li", "", `${L("Cohorte observée", "Observed cohort")} : ${cohort}`));
+      refusal.append(list, note(L("Aucun échantillon importé pour la cohorte demandée : la comparaison est refusée avec les cohortes observées listées, jamais fusionnée.", "No imported sample for the requested cohort: the comparison is refused with the observed cohorts listed, never merged.")));
+      for (const cohort of data.observedMethodCohorts ?? []) {
+        refusal.append(button(`${L("Utiliser la cohorte observée", "Use the observed cohort")} ${cohort}`, () => { if (fillCohort) fillCohort(cohort); if (rerun) rerun(); }), " ");
+      }
+      if (data.note) refusal.append(note(data.note));
+      output.append(refusal);
+      return output;
+    }
+    if (data.unknownReason) {
+      output.append(note(data.unknownReason));
+      if (data.note) output.append(note(data.note));
+      return output;
+    }
+    if (data.computation) {
+      const record = data.computation;
+      output.append(drawBacklinkGapTable({
+        rows: record.payload.rows, summary: record.payload.summary,
+        methodCohort: record.methodCohort, metricVersion: record.metricVersion,
+        panelVersion: record.panelVersion, note: data.note, editable: false, prospects: [],
+      }, null, null));
+      return output;
+    }
+    output.append(drawBacklinkGapTable({
+      rows: data.rows, summary: data.summary,
+      methodCohort: data.methodCohort, metricVersion: data.metricVersion,
+      panelVersion: data.panel?.version, note: data.note, editable: true, prospects: data.prospects ?? [],
+    }, panel, rerun));
+    return output;
+  };
+
+  /* ---- the backlink gap table: transparent formula, manual relevance, evidence-first prospects ---- */
+  const drawBacklinkGapTable = (model, panel, rerun) => {
+    const wrap = el("div");
+    const summary = model.summary;
+    wrap.append(el("h4", "", `${L("Écart", "Gap")} ${model.metricVersion} · ${L("cohorte de méthode", "method cohort")} ${model.methodCohort} · ${L("panneau v", "panel v")}${model.panelVersion ?? "—"}`));
+    wrap.append(note(`${(summary.edges ?? []).map((s) => `${s.domain} : ${s.edges} ${L("arêtes", "edges")}`).join(" · ")} — ${L(`échantillon minimum ${summary.sampleMinimum} par domaine`, `sample minimum ${summary.sampleMinimum} per domain`)}`));
+    if (summary.insufficientSample) wrap.append(note(L("Échantillon insuffisant : confiance faible, l’écart est affiché mais jamais gonflé.", "Insufficient sample: low confidence, the gap is shown but never inflated.")));
+    wrap.append(note(L(...GAP_SCORE_FORMULA)));
+    if (!model.rows.length) {
+      wrap.append(note(L("Aucun domaine référent observé dans cet échantillon.", "No referring domain observed in this sample.")));
+      if (model.note) wrap.append(note(model.note));
+      return wrap;
+    }
+
+    const domains = panel?.competitors?.length ? panel.competitors.map((c) => c.domain) : Object.keys(model.rows[0].linksToCompetitors ?? {});
+    const tableBox = el("div");
+    wrap.append(tableBox);
+    wrap.append(note(L("« — » = absence dans l’échantillon observé, jamais une preuve d’absence.", "“—” = absence in the observed sample, never a proof of absence.")));
+    if (model.note) wrap.append(note(model.note));
+
+    const drawTable = () => {
+      const table = el("table", "c-table app-table");
+      const headRow = el("tr");
+      const head = (key, label) => {
+        const th = el("th", "", label); th.setAttribute("scope", "col");
+        if (model.editable && key) {
+          th.setAttribute("aria-sort", backlinkSort.key === key ? (backlinkSort.dir === 1 ? "ascending" : "descending") : "none");
+          th.style.cursor = "pointer";
+          th.onclick = () => { backlinkSort = { key, dir: backlinkSort.key === key ? -backlinkSort.dir : key === "referring" ? 1 : -1 }; drawTable(); };
+        }
+        headRow.append(th);
+      };
+      head("referring", L("Domaine référent", "Referring domain"));
+      head("own", L("Liens vers vous", "Links to you"));
+      for (const domain of domains) head(`comp:${domain}`, domain);
+      head("score", L("Score d’écart", "Gap score"));
+      head("quality", L("Qualité éditoriale", "Editorial quality"));
+      if (model.editable) head(null, L("Pertinence (0-1, manuelle)", "Relevance (0-1, manual)"));
+      head(null, L("Statut prospect", "Prospect status"));
+      head(null, L("Preuves et prospect", "Evidence and prospect"));
+      table.append(headRow);
+
+      const sorted = model.rows.slice().sort((a, b) => {
+        if (backlinkSort.key === "referring") return backlinkSort.dir * a.referringDomain.localeCompare(b.referringDomain);
+        if (backlinkSort.key === "own") return backlinkSort.dir * (a.linksToOwn - b.linksToOwn) || a.referringDomain.localeCompare(b.referringDomain);
+        if (backlinkSort.key === "quality") return backlinkSort.dir * (a.editorialQuality - b.editorialQuality) || a.referringDomain.localeCompare(b.referringDomain);
+        if (typeof backlinkSort.key === "string" && backlinkSort.key.startsWith("comp:")) {
+          const domain = backlinkSort.key.slice(5);
+          return backlinkSort.dir * ((a.linksToCompetitors[domain] ?? 0) - (b.linksToCompetitors[domain] ?? 0)) || a.referringDomain.localeCompare(b.referringDomain);
+        }
+        const av = a.gapScore ?? -1; const bv = b.gapScore ?? -1;
+        return backlinkSort.dir * (av - bv) || a.referringDomain.localeCompare(b.referringDomain);
+      });
+
+      for (const row of sorted) {
+        const tr = el("tr");
+        tr.append(el("td", "", row.referringDomain), el("td", "", String(row.linksToOwn)));
+        for (const domain of domains) tr.append(el("td", "", String(row.linksToCompetitors[domain] ?? 0)));
+        const scoreCell = el("td");
+        if (row.gapScore === null || row.gapScore === undefined) {
+          scoreCell.textContent = L("Inconnue", "Unknown");
+          scoreCell.title = L("Pertinence non renseignée : le score reste inconnu, jamais deviné.", "Undeclared relevance: the score stays Unknown, never guessed.");
+        } else {
+          scoreCell.textContent = String(row.gapScore);
+          scoreCell.title = `${row.competitorsLinking} ${L("concurrents liens", "competitors linking")} × ${L("pertinence", "relevance")} ${row.relevance} × ${L("qualité éditoriale", "editorial quality")} ${row.editorialQuality}`;
+        }
+        tr.append(scoreCell);
+        tr.append(el("td", "", L(...(QUALITY_LABELS[row.editorialQuality] ?? QUALITY_LABELS[0.5]))));
+        if (model.editable) {
+          const relevanceCell = el("td");
+          const input = el("input");
+          input.setAttribute("type", "number");
+          input.min = "0"; input.max = "1"; input.step = "0.1"; input.style.width = "70px";
+          input.setAttribute("aria-label", `${L("Pertinence pour", "Relevance for")} ${row.referringDomain}`);
+          const declared = backlinkRelevance.get(row.referringDomain);
+          input.value = declared !== undefined ? String(declared) : row.relevance !== null && row.relevance !== undefined ? String(row.relevance) : "";
+          relevanceCell.append(input, " ", button(L("Recalculer", "Recompute"), () => {
+            const value = Number(input.value);
+            if (input.value === "" || !Number.isFinite(value) || value < 0 || value > 1) {
+              message.textContent = L("Pertinence attendue entre 0 et 1 : elle est manuelle, jamais devinée.", "Relevance must be between 0 and 1: it is manual, never guessed.");
+              return;
+            }
+            backlinkRelevance.set(row.referringDomain, value);
+            if (rerun) rerun();
+          }));
+          tr.append(relevanceCell);
+        } else {
+          tr.append(el("td", "", row.relevance === null || row.relevance === undefined ? "—" : String(row.relevance)));
+        }
+        const statusCell = el("td");
+        statusCell.append(prospectBadge(row.prospectStatus));
+        tr.append(statusCell);
+        const evidenceCell = el("td");
+        const drawer = el("details");
+        drawer.append(el("summary", "", `${L("Preuves", "Evidence")} (${row.evidenceIds.length})`));
+        const evidenceList = el("ul", "c-list");
+        for (const id of row.evidenceIds) evidenceList.append(el("li", "", id));
+        drawer.append(evidenceList);
+        if (row.anchors?.length) drawer.append(note(`${L("Ancres", "Anchors")} : ${row.anchors.join(", ")}`));
+        if (row.proofPage) drawer.append(note(`${L("Page de preuve", "Proof page")} : ${row.proofPage}`));
+        evidenceCell.append(drawer);
+        if (model.editable) evidenceCell.append(drawProspectControls(row, model, panel, rerun));
+        tr.append(evidenceCell);
+        table.append(tr);
+      }
+      const scroll = el("div", "c-table-wrap"); scroll.append(table);
+      tableBox.replaceChildren(scroll);
+    };
+    drawTable();
+    return wrap;
+  };
+
+  /* ---- CRM prospect: evidence-first draft, admin approval, durable revocation, reasoned ignore ---- */
+  const drawProspectControls = (row, model, panel, rerun) => {
+    const box = el("details");
+    box.append(el("summary", "", L("Prospect CRM", "CRM prospect")));
+    const act = (action, body) => run(() => api(action, body), (result) => {
+      if (result.note) box.append(note(result.note));
+      if (rerun) rerun();
+    });
+    if (row.prospectStatus === "none") {
+      box.append(note(L("Brouillon avec preuve publique obligatoire : aucun prospect sans preuve d’un lien concurrent importé. Rien n’est envoyé depuis GTM Growth.", "Draft with a mandatory public proof page: no prospect without evidence of an imported competitor link. Nothing is ever sent from GTM Growth.")));
+      const proofPage = el("input"); proofPage.size = 34; proofPage.value = row.proofPage ?? "";
+      const relevanceText = el("textarea"); relevanceText.rows = 2; relevanceText.placeholder = L("Pourquoi ce domaine est pertinent", "Why this domain is relevant");
+      const rationale = el("textarea"); rationale.rows = 2; rationale.placeholder = L("Justification du prospect", "Prospect rationale");
+      const crmContact = el("input"); crmContact.size = 24; crmContact.placeholder = L("Contact CRM déclaré (optionnel)", "Declared CRM contact (optional)");
+      box.append(
+        field(L("Page de preuve (URL source importée)", "Proof page (imported source URL)"), proofPage),
+        field(L("Pertinence (texte)", "Relevance (text)"), relevanceText),
+        field(L("Justification", "Rationale"), rationale),
+        field(L("Contact CRM", "CRM contact"), crmContact),
+        button(L("Créer le brouillon prospect", "Create the prospect draft"), () => {
+          if (!proofPage.value || !relevanceText.value.trim() || !rationale.value.trim()) {
+            message.textContent = L("Page de preuve, pertinence et justification requises : aucun prospect sans preuve.", "Proof page, relevance and rationale are required: no prospect without evidence.");
+            return;
+          }
+          act("/competitor-research/backlink-gap/prospect-draft", {
+            panelId: panel.id, methodCohort: model.methodCohort, referringDomain: row.referringDomain,
+            proofPage: proofPage.value, relevanceText: relevanceText.value, rationale: rationale.value,
+            crmContact: crmContact.value || null,
+          });
+        }),
+      );
+      return box;
+    }
+    const prospect = (model.prospects ?? []).find((p) => p.methodCohort === model.methodCohort && p.referringDomain === row.referringDomain);
+    if (!prospect) { box.append(note(L("Prospect introuvable pour cette ligne.", "No prospect found for this row."))); return box; }
+    box.append(note(`${L("Statut", "Status")} : ${L(...(PROSPECT_LABELS[row.prospectStatus] ?? PROSPECT_LABELS.none))} · ${L("preuve", "proof")} : ${prospect.proofPage}`));
+    if (prospect.reason) box.append(note(`${L("Motif", "Reason")} : ${prospect.reason}`));
+    if (row.prospectStatus === "draft" && admin) {
+      box.append(" ", button(L("Approuver", "Approve"), () => act("/competitor-research/backlink-gap/prospect-approve", { prospectId: prospect.prospectId })));
+    }
+    if (admin && (row.prospectStatus === "draft" || row.prospectStatus === "approved")) {
+      const revokeReason = el("input"); revokeReason.size = 22; revokeReason.placeholder = L("Motif de révocation (requis)", "Revocation reason (required)");
+      box.append(field(L("Révocation durable", "Durable revocation"), revokeReason),
+        button(L("Révoquer", "Revoke"), () => {
+          if (!revokeReason.value.trim()) { message.textContent = L("Motif de révocation requis : la révocation est durable avec trace complète.", "A revocation reason is required: revocation is durable with a full trace."); return; }
+          act("/competitor-research/backlink-gap/prospect-revoke", { prospectId: prospect.prospectId, reason: revokeReason.value });
+        }));
+    }
+    if (row.prospectStatus === "draft" || row.prospectStatus === "approved") {
+      const ignoreReason = el("input"); ignoreReason.size = 22; ignoreReason.placeholder = L("Motif d’ignorance (requis)", "Ignore reason (required)");
+      box.append(field(L("Ignorer avec motif", "Ignore with reason"), ignoreReason),
+        button(L("Ignorer", "Ignore"), () => {
+          if (!ignoreReason.value.trim()) { message.textContent = L("Motif d’ignorance requis : la décision reste traçable, jamais silencieuse.", "An ignore reason is required: the decision stays traceable, never silent."); return; }
+          act("/competitor-research/backlink-gap/prospect-ignore", { prospectId: prospect.prospectId, reason: ignoreReason.value });
+        }));
+    }
+    return box;
+  };
+
+  /* ---- retained backlink computations: versioned, reproducible, read-only ---- */
+  const drawBacklinkComputations = (computations) => {
+    const wrap = el("details");
+    wrap.append(el("summary", "", L("Calculs conservés (backlinks)", "Retained computations (backlinks)")), el("p", "c-note", L("Versionnés et reproductibles : un même panneau, une même cohorte de méthode et une même définition redonnent toujours les mêmes lignes.", "Versioned and reproducible: the same panel, method cohort and definition always produce the same rows.")));
+    if (!computations?.length) { wrap.append(note(L("Aucun calcul de backlinks conservé pour l’instant.", "No retained backlink computation yet."))); return wrap; }
+    let retainedView = null;
+    const list = el("ul", "c-list");
+    for (const record of computations) {
+      const li = el("li", "", `${record.computationId.slice(0, 8)} — ${L("panneau v", "panel v")}${record.panelVersion} · ${record.metricVersion} · ${record.methodCohort ?? "—"} · ${dateText(record.computedAt)}`);
+      li.append(" ", button(L("Consulter", "Open"), () => run(() => api("/competitor-research/gap/get", { computationId: record.computationId }), (data) => {
+        const view = el("details");
+        view.open = true;
+        view.append(el("summary", "", `${L("Calcul conservé", "Retained computation")} ${record.computationId.slice(0, 8)}`), drawBacklinkGapOutput(data, null, null, null));
+        if (retainedView?.isConnected) retainedView.replaceWith(view); else wrap.after(view);
+        retainedView = view;
+      })));
+      list.append(li);
+    }
+    wrap.append(list);
     return wrap;
   };
 

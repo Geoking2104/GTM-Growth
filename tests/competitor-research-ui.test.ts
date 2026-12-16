@@ -252,3 +252,261 @@ it.each(["fr", "en"])("opens a retained computation read-only with its pinned co
   // Read-only: the retained computation shows the recorded basis, never fresh editing controls.
   expect([...box.querySelectorAll("select")].some((s) => s.getAttribute("aria-label")?.includes(lang === "fr" ? "Intention pour" : "Intent for"))).toBe(false);
 });
+
+/* ---- backlink gap screens (CR-04) ---- */
+
+const backlinkRow = (over: Record<string, unknown> = {}) => ({
+  gapId: "bg1", referringDomain: "press.example.com", linksToOwn: 0,
+  linksToCompetitors: { "beta.fr": 2 }, competitorsLinking: 1, editorialQuality: 0.5,
+  relevance: null, gapScore: null, anchors: ["meilleur CRM"],
+  proofPage: "https://press.example.com/guide", prospectStatus: "none", evidenceIds: ["e1", "e2"], ...over,
+} as Record<string, any>);
+
+const backlinkAnswer = (rows: Record<string, any>[], over: Record<string, unknown> = {}) => ({
+  panel: { id: "p1", version: 2, ownDomain: "acme.fr", competitors: ["beta.fr"] },
+  methodCohort: "cc-2026-11",
+  methodCohorts: [{ methodCohort: "cc-2026-11", edges: 40, lastSeen: "2026-11-20" }],
+  metricVersion: "backlink-gap-v1", rows,
+  summary: { referringDomains: rows.length, edges: [{ domain: "acme.fr", edges: 10 }, { domain: "beta.fr", edges: 30 }], sampleMinimum: 30, insufficientSample: false, confidence: "medium" },
+  prospects: [], computations: [], note: "Écart de backlinks calculé en local.",
+  ...over,
+});
+
+const prospectFixture = (over: Record<string, unknown> = {}) => ({
+  prospectId: "pr-1", panelId: "p1", methodCohort: "cc-2026-11", referringDomain: "press.example.com",
+  proofPage: "https://press.example.com/guide", relevanceText: "Presse CRM B2B", rationale: "Guide comparatif cité",
+  crmContact: null, status: "draft", reason: null,
+  history: [{ at: "2026-12-10T10:00:00.000Z", by: "u1", action: "draft", reason: null }],
+  draftedBy: "u1", approvedBy: null, createdAt: "2026-12-10T10:00:00.000Z", updatedAt: "2026-12-10T10:00:00.000Z",
+  ...over,
+} as Record<string, any>);
+
+it("parses documented backlink edge lines, keeping follow, last seen and the cohort honest", async () => {
+  dom("en");
+  const { parseBacklinkEdges } = await import("../site/console/competitor-research.js");
+  expect(parseBacklinkEdges(
+    "https://press.example.com/guide; https://beta.fr/crm; meilleur CRM; true; 2026-11-05; 2026-11-20; cc-2026-11\n" +
+    "https://blog.example.org/post; https://beta.fr/crm; ; false; 2026-11-06; ; cc-2026-11\n" +
+    "https://news.example.net/a; https://acme.fr; voir aussi; oui; 2026-11-07; 2026-11-07; cc-2026-11",
+  )).toEqual([
+    { sourceUrl: "https://press.example.com/guide", targetUrl: "https://beta.fr/crm", anchor: "meilleur CRM", follow: true, firstSeen: "2026-11-05", lastSeen: "2026-11-20", methodCohort: "cc-2026-11" },
+    { sourceUrl: "https://blog.example.org/post", targetUrl: "https://beta.fr/crm", anchor: null, follow: false, firstSeen: "2026-11-06", lastSeen: undefined, methodCohort: "cc-2026-11" },
+    { sourceUrl: "https://news.example.net/a", targetUrl: "https://acme.fr", anchor: "voir aussi", follow: true, firstSeen: "2026-11-07", lastSeen: "2026-11-07", methodCohort: "cc-2026-11" },
+  ]);
+  expect(parseBacklinkEdges("\n  \n")).toEqual([]);
+});
+
+it.each(["fr", "en"])("imports one backlink batch with a single method cohort and reports duplicates with the kept edge, never merged, in %s", async lang => {
+  const { document } = dom(lang);
+  const importAnswer = {
+    added: 1,
+    duplicates: [{ sourceUrl: "https://blog.example.org/post", targetUrl: "https://beta.fr/crm", anchor: null, keptEdgeId: "e-9" }],
+    methodCohort: "cc-2026-11", total: 5,
+    methodCohorts: [{ methodCohort: "cc-2026-11", edges: 5, lastSeen: "2026-11-20" }],
+    note: "Import autorisé, borné et déclenché par vous : aucun scraping.",
+  };
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [] },
+    "/competitor-research/backlinks/import": importAnswer,
+  });
+  const box = await openPanelView(api, document, member);
+  const importBox = bySummary(box, lang === "fr" ? "Importer un échantillon de backlinks" : "Import a backlink sample")!;
+  const textarea = importBox.querySelector("textarea")!;
+  textarea.value = "https://press.example.com/guide; https://beta.fr/crm; meilleur CRM; true; 2026-11-05; 2026-11-20; cc-2026-11\nhttps://blog.example.org/post; https://beta.fr/crm; ; false; 2026-11-06; ; cc-2026-11";
+  buttonByText(importBox, lang === "fr" ? "Importer le lot de backlinks" : "Import the backlink batch")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("e-9"));
+  const call = calls.find((c) => c.path === "/competitor-research/backlinks/import")!;
+  expect(call.body.panelId).toBe("p1");
+  expect(call.body.methodCohort).toBe("cc-2026-11");
+  expect(call.body.rows).toEqual([
+    { sourceUrl: "https://press.example.com/guide", targetUrl: "https://beta.fr/crm", anchor: "meilleur CRM", follow: true, firstSeen: "2026-11-05", lastSeen: "2026-11-20" },
+    { sourceUrl: "https://blog.example.org/post", targetUrl: "https://beta.fr/crm", anchor: null, follow: false, firstSeen: "2026-11-06", lastSeen: undefined },
+  ]);
+  expect(box.textContent).toContain(lang === "fr" ? "1 arête(s) ajoutée(s)" : "1 edge(s) added");
+  expect(box.textContent).toContain(lang === "fr" ? "jamais fusionnés" : "never merged");
+});
+
+it.each(["fr", "en"])("refuses a multi-cohort backlink batch before any call, one cohort per batch only, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [] },
+  });
+  const box = await openPanelView(api, document, member);
+  const importBox = bySummary(box, lang === "fr" ? "Importer un échantillon de backlinks" : "Import a backlink sample")!;
+  importBox.querySelector("textarea")!.value = "https://a.example.com/x; https://beta.fr/crm; ; ; 2026-11-05; ; cc-2026-11\nhttps://b.example.com/y; https://beta.fr/crm; ; ; 2026-11-05; ; cc-2026-12";
+  buttonByText(importBox, lang === "fr" ? "Importer le lot de backlinks" : "Import the backlink batch")!.click();
+  await flush();
+  expect(calls.some((c) => c.path === "/competitor-research/backlinks/import")).toBe(false);
+  expect(box.textContent).toContain(lang === "fr" ? "Une seule cohorte de méthode par lot" : "One method cohort per batch");
+});
+
+it.each(["fr", "en"])("computes the backlink gap, shows the formula, keeps an undeclared relevance Unknown, then recomputes with the declared one, in %s", async lang => {
+  const { document } = dom(lang);
+  const answered = backlinkAnswer([
+    backlinkRow(),
+    backlinkRow({ referringDomain: "daily.example.net", linksToOwn: 1, linksToCompetitors: { "beta.fr": 4 }, editorialQuality: 1, relevance: 0.8, gapScore: 0.8, anchors: [], proofPage: "https://daily.example.net/news", evidenceIds: ["e3"] }),
+  ]);
+  const recomputed = backlinkAnswer([backlinkRow({ relevance: 0.8, gapScore: 0.4 })]);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [] },
+    "/competitor-research/backlink-gap": [answered, recomputed],
+  });
+  const box = await openPanelView(api, document, member);
+  const backlinkBox = bySummary(box, lang === "fr" ? "Écart de backlinks (backlink-gap-v1)" : "Backlink gap (backlink-gap-v1)")!;
+  buttonByText(backlinkBox, lang === "fr" ? "Calculer l’écart de backlinks" : "Compute the backlink gap")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("press.example.com"));
+  // The formula is shown in clear text, and an undeclared relevance stays Unknown, never guessed.
+  expect(box.textContent).toContain(lang === "fr" ? "Score d’écart = nombre de concurrents liens (0-4) × pertinence" : "Gap score = competitors linking (0-4) x relevance");
+  expect(box.textContent).toContain(lang === "fr" ? "graphe d’hôtes" : "host-graph");
+  expect(box.textContent).toContain(lang === "fr" ? "Inconnue" : "Unknown");
+  expect(box.textContent).toContain(lang === "fr" ? "jamais une preuve d’absence" : "never a proof of absence");
+  // Declaring the manual relevance of one row recomputes the gap with the declared map.
+  const input = [...box.querySelectorAll("input")].find((i) => i.getAttribute("aria-label")?.includes("press.example.com"))!;
+  input.value = "0.8";
+  buttonByText(input.closest("tr")!, lang === "fr" ? "Recalculer" : "Recompute")!.click();
+  await vi.waitFor(() => expect(calls.filter((c) => c.path === "/competitor-research/backlink-gap")).toHaveLength(2));
+  const last = calls.filter((c) => c.path === "/competitor-research/backlink-gap")[1];
+  expect(last.body.relevance).toEqual({ "press.example.com": 0.8 });
+  await vi.waitFor(() => expect(box.textContent).toContain("0.4"));
+});
+
+it.each(["fr", "en"])("refuses an unmatched method cohort with the observed cohorts listed, then reuses one, in %s", async lang => {
+  const { document, window } = dom(lang);
+  const refusal = { refused: true, requestedMethodCohort: "cc-2026-10", observedMethodCohorts: ["cc-2026-11"], note: "Cohorte de méthode non appariée." };
+  const first = backlinkAnswer([backlinkRow()], { methodCohorts: [{ methodCohort: "cc-2026-11", edges: 40, lastSeen: "2026-11-20" }, { methodCohort: "cc-2026-10", edges: 0, lastSeen: "2026-10-31" }] });
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [] },
+    "/competitor-research/backlink-gap": [first, refusal, backlinkAnswer([backlinkRow()])],
+  });
+  const box = await openPanelView(api, document, member);
+  const backlinkBox = bySummary(box, lang === "fr" ? "Écart de backlinks (backlink-gap-v1)" : "Backlink gap (backlink-gap-v1)")!;
+  buttonByText(backlinkBox, lang === "fr" ? "Calculer l’écart de backlinks" : "Compute the backlink gap")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("press.example.com"));
+  // Ask for the empty cohort: the comparison is refused with the observed cohort listed, never merged.
+  const cohortSelect = [...box.querySelectorAll("select")].find((s) => s.getAttribute("aria-label")?.includes(lang === "fr" ? "Cohorte de méthode" : "Method cohort"))!;
+  cohortSelect.value = "cc-2026-10";
+  cohortSelect.dispatchEvent(new (window as any).Event("change"));
+  buttonByText(backlinkBox, lang === "fr" ? "Calculer l’écart de backlinks" : "Compute the backlink gap")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "Comparaison refusée : cohorte de méthode non appariée" : "Comparison refused: unmatched method cohort"));
+  expect(box.textContent).toContain("cc-2026-10");
+  expect(box.textContent).toContain(lang === "fr" ? "jamais fusionnée" : "never merged");
+  buttonByText(box, `${lang === "fr" ? "Utiliser la cohorte observée" : "Use the observed cohort"} cc-2026-11`)!.click();
+  await vi.waitFor(() => expect(calls.filter((c) => c.path === "/competitor-research/backlink-gap")).toHaveLength(3));
+  const last = calls.filter((c) => c.path === "/competitor-research/backlink-gap")[2];
+  expect(last.body.methodCohort).toBe("cc-2026-11");
+  await vi.waitFor(() => expect(box.textContent).toContain("press.example.com"));
+});
+
+it.each(["fr", "en"])("drafts a CRM prospect only with its public proof page, then the admin approves it, in %s", async lang => {
+  const { document } = dom(lang);
+  const a1 = backlinkAnswer([backlinkRow()]);
+  const a2 = backlinkAnswer([backlinkRow({ prospectStatus: "draft" })], { prospects: [prospectFixture()] });
+  const a3 = backlinkAnswer([backlinkRow({ prospectStatus: "approved" })], { prospects: [prospectFixture({ status: "approved", approvedBy: "u2" })] });
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [] },
+    "/competitor-research/backlink-gap": [a1, a2, a3],
+    "/competitor-research/backlink-gap/prospect-draft": { prospect: prospectFixture(), note: "Prospect CRM en brouillon avec preuve publique obligatoire." },
+    "/competitor-research/backlink-gap/prospect-approve": { prospect: prospectFixture({ status: "approved", approvedBy: "u2" }), note: "Approuvé pour traitement hors de GTM Growth." },
+  });
+  const box = await openPanelView(api, document, admin);
+  const backlinkBox = bySummary(box, lang === "fr" ? "Écart de backlinks (backlink-gap-v1)" : "Backlink gap (backlink-gap-v1)")!;
+  buttonByText(backlinkBox, lang === "fr" ? "Calculer l’écart de backlinks" : "Compute the backlink gap")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("press.example.com"));
+  // The draft form carries the row's public proof page and refuses an empty rationale: no prospect without evidence.
+  const prospectBox = [...box.querySelectorAll("details")].find((d) => d.querySelector("summary")?.textContent === (lang === "fr" ? "Prospect CRM" : "CRM prospect"))!;
+  const textareas = [...prospectBox.querySelectorAll("textarea")];
+  textareas[0]!.value = "Presse CRM B2B";
+  buttonByText(prospectBox, lang === "fr" ? "Créer le brouillon prospect" : "Create the prospect draft")!.click();
+  await flush();
+  expect(calls.some((c) => c.path === "/competitor-research/backlink-gap/prospect-draft")).toBe(false);
+  textareas[1]!.value = "Guide comparatif cité";
+  buttonByText(prospectBox, lang === "fr" ? "Créer le brouillon prospect" : "Create the prospect draft")!.click();
+  await vi.waitFor(() => expect(calls.some((c) => c.path === "/competitor-research/backlink-gap/prospect-draft")));
+  const draft = calls.find((c) => c.path === "/competitor-research/backlink-gap/prospect-draft")!;
+  expect(draft.body).toEqual({
+    panelId: "p1", methodCohort: "cc-2026-11", referringDomain: "press.example.com",
+    proofPage: "https://press.example.com/guide", relevanceText: "Presse CRM B2B",
+    rationale: "Guide comparatif cité", crmContact: null,
+  });
+  await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "Brouillon" : "Draft"));
+  buttonByText(box, lang === "fr" ? "Approuver" : "Approve")!.click();
+  await vi.waitFor(() => expect(calls.some((c) => c.path === "/competitor-research/backlink-gap/prospect-approve")));
+  expect(calls.find((c) => c.path === "/competitor-research/backlink-gap/prospect-approve")!.body.prospectId).toBe("pr-1");
+  await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "Approuvé" : "Approved"));
+});
+
+it.each(["fr", "en"])("keeps prospect approval and revocation administrator-only while members ignore with a reason, in %s", async lang => {
+  const { document } = dom(lang);
+  const a1 = backlinkAnswer([backlinkRow({ prospectStatus: "draft" })], { prospects: [prospectFixture()] });
+  const a2 = backlinkAnswer([backlinkRow({ prospectStatus: "ignored" })], { prospects: [prospectFixture({ status: "ignored", reason: "Hors cible" })] });
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [] },
+    "/competitor-research/backlink-gap": [a1, a2],
+    "/competitor-research/backlink-gap/prospect-ignore": { prospect: prospectFixture({ status: "ignored", reason: "Hors cible" }), note: "Ignoré avec motif conservé." },
+  });
+  const box = await openPanelView(api, document, member);
+  const backlinkBox = bySummary(box, lang === "fr" ? "Écart de backlinks (backlink-gap-v1)" : "Backlink gap (backlink-gap-v1)")!;
+  buttonByText(backlinkBox, lang === "fr" ? "Calculer l’écart de backlinks" : "Compute the backlink gap")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "Brouillon" : "Draft"));
+  expect(buttonByText(box, lang === "fr" ? "Approuver" : "Approve")).toBeUndefined();
+  expect(buttonByText(box, lang === "fr" ? "Révoquer" : "Revoke")).toBeUndefined();
+  // A member can still ignore, but only with a reason: the decision stays traceable, never silent.
+  const prospectBox = [...box.querySelectorAll("details")].find((d) => d.querySelector("summary")?.textContent === (lang === "fr" ? "Prospect CRM" : "CRM prospect"))!;
+  buttonByText(prospectBox, lang === "fr" ? "Ignorer" : "Ignore")!.click();
+  await flush();
+  expect(calls.some((c) => c.path === "/competitor-research/backlink-gap/prospect-ignore")).toBe(false);
+  const reasonInput = [...prospectBox.querySelectorAll("input")].find((i) => i.getAttribute("placeholder")?.includes(lang === "fr" ? "Motif d’ignorance" : "Ignore reason"))!;
+  reasonInput.value = "Hors cible";
+  buttonByText(prospectBox, lang === "fr" ? "Ignorer" : "Ignore")!.click();
+  await vi.waitFor(() => expect(calls.some((c) => c.path === "/competitor-research/backlink-gap/prospect-ignore")));
+  expect(calls.find((c) => c.path === "/competitor-research/backlink-gap/prospect-ignore")!.body.reason).toBe("Hors cible");
+  await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "Ignoré" : "Ignored"));
+});
+
+it.each(["fr", "en"])("answers Unknown without any imported sample and opens a retained backlink computation read-only, in %s", async lang => {
+  const { document } = dom(lang);
+  const unknown = {
+    rows: [], data: [], unknownReason: "Aucun échantillon de backlinks importé pour ce panneau : rien n’est inventé, aucun score d’autorité n’est estimé.",
+    panel: { id: "p1", version: 2, ownDomain: "acme.fr", competitors: ["beta.fr"] }, methodCohorts: [],
+    note: "Écart de backlinks calculé en local.",
+  };
+  const computation = {
+    computationId: "b1234567890", panelId: "p1", panelVersion: 2, kind: "backlink", cohort: null, methodCohort: "cc-2026-11",
+    keywordSetId: "", keywordCount: 0, metricVersion: "backlink-gap-v1", computedAt: "2026-12-10T09:00:00.000Z",
+    payload: { rows: [backlinkRow()], summary: backlinkAnswer([]).summary },
+  };
+  const answered = backlinkAnswer([backlinkRow()], { computations: [{ computationId: computation.computationId, panelVersion: 2, kind: "backlink", methodCohort: "cc-2026-11", metricVersion: "backlink-gap-v1", computedAt: computation.computedAt }] });
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [] },
+    "/competitor-research/backlink-gap": [unknown, answered],
+    "/competitor-research/gap/get": { computation, metricVersion: "backlink-gap-v1", note: "note" },
+  });
+  const box = await openPanelView(api, document, member);
+  const backlinkBox = bySummary(box, lang === "fr" ? "Écart de backlinks (backlink-gap-v1)" : "Backlink gap (backlink-gap-v1)")!;
+  buttonByText(backlinkBox, lang === "fr" ? "Calculer l’écart de backlinks" : "Compute the backlink gap")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("Aucun échantillon de backlinks importé"));
+  // A sample now exists: the retained computation opens read-only, never fresh editing controls.
+  buttonByText(backlinkBox, lang === "fr" ? "Calculer l’écart de backlinks" : "Compute the backlink gap")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("b1234567"));
+  buttonByText(box, lang === "fr" ? "Consulter" : "Open")!.click();
+  await vi.waitFor(() => expect(calls.some((c) => c.path === "/competitor-research/gap/get")).toBe(true));
+  expect(calls.find((c) => c.path === "/competitor-research/gap/get")?.body.computationId).toBe("b1234567890");
+  // Read-only: the retained computation opens with its recorded basis, never fresh editing controls.
+  const retainedView = [...box.querySelectorAll("details")].find((d) => d.querySelector("summary")?.textContent?.includes("b1234567"))!;
+  expect([...retainedView.querySelectorAll("input")].some((i) => i.getAttribute("aria-label")?.includes(lang === "fr" ? "Pertinence pour" : "Relevance for"))).toBe(false);
+  expect([...retainedView.querySelectorAll("button")].some((b) => b.textContent === (lang === "fr" ? "Recalculer" : "Recompute"))).toBe(false);
+});
