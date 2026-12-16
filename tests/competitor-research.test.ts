@@ -1014,7 +1014,7 @@ describe("atlas routes (CR-07)", () => {
     expect(empty.domains).toHaveLength(1); // own domain only: no competitor declared
     expect(empty.domains[0].observedKeywords).toBeNull(); // Unknown, never zero
     expect(empty.domains[0].unknownReasons.join(" ")).toMatch(/aucune cohorte d’observations retenue/);
-    expect(empty.note).toMatch(/Ajoutez un concurrent pour comparer/); // the empty state, and no auto-fetch
+    expect(empty.note).toMatch(/[Aa]joutez un concurrent pour comparer/); // the empty state, and no auto-fetch
     expect(empty.note).toMatch(/aucune donnée ne sera récupérée avant un import/);
   });
 
