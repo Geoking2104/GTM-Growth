@@ -116,6 +116,37 @@
   are listed with their method cohort and open read-only with the same
   evidence. Labels are FR/EN, badges pair colour and text, and the table
   is keyboard navigable with ARIA labels.
+- Competitor Research Studio: position tracking vs competitors (CR-05):
+  the deterministic, versioned position tracking
+  (`position-tracking-v1`) of a declared keyword set across two strictly
+  comparable windows, from retained authorized imports only. A change is
+  computed only on a strictly comparable pair — same keyword, same
+  domain, same cohort (engine, market, locale, device, depth), same
+  observation method, windows of the same length, previous window
+  ending before the current one starts — and everything else stays
+  Unknown with its reason (no observation in a window, unobserved
+  position, method mismatch), never a zero and never a proof of
+  absence. The previous window is either declared or auto-selected as
+  the latest observed strictly comparable one (returned in the
+  response, never guessed); a mismatched request is a refusal listing
+  the incompatibilities and the observed cohorts, never a merged chart.
+  Own drops of 3+ positions raise a warning and 10+ a critical alert,
+  and a competitor entering the top 3 from outside it raises a
+  new-competitor-top-3 alert; every alert carries its before/after
+  positions and evidence identifiers, and the note declares the
+  possible confounders (method and depth of the import, competition,
+  seasonality, product launches) — a measured difference is never a
+  causal claim. Matched pairs per domain are disclosed as the
+  denominator of every change, sides under the disclosed sample minimum
+  are flagged instead of dropped, and no scheduling exists: every
+  comparison is operator-triggered. The response also lists the
+  position history of every tracked keyword across the strictly
+  comparable observed windows (same engine, market, locale, device,
+  depth, same window length, ending at or before the current one),
+  chronological with the current window last: the chart data behind the
+  per-keyword history, equal windows only, never merged across cohorts.
+  A read-only tool
+  (`competitor_position_tracking`) exposes the tracking to the
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —

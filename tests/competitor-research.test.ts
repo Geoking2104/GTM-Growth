@@ -33,8 +33,11 @@ import {
   competitorResearchRoutes,
   computeBacklinkGap,
   computeKeywordGap,
+  computePositionTracking,
+  cohortWindowDays,
   latestObservations,
   opportunity,
+  trackingIncompatibilities,
 } from "../src/console/competitor-research.js";
 
 const dir = () => mkdtempSync(path.join(tmpdir(), "competitor-research-"));
@@ -636,18 +639,196 @@ describe("backlink imports and gap routes (CR-03)", () => {
   });
 });
 
+describe("position-tracking-v1 engine (CR-05)", () => {
+  const PREV = { ...COHORT, windowStart: "2026-10-02", windowEnd: "2026-10-31" }; // same 30-day length, strictly before COHORT
+
+  it("compares only strictly comparable pairs and lists why a change stays Unknown", () => {
+    const computation = computePositionTracking({
+      panel: panelFixture(),
+      cohort: COHORT,
+      previousCohort: PREV,
+      keywords: [
+        { keyword: "crm pme", norm: "crm pme" },
+        { keyword: "audit dpe", norm: "audit dpe" },
+        { keyword: "logiciel", norm: "logiciel" },
+        { keyword: "comparatif", norm: "comparatif" },
+      ],
+      observations: [
+        observationFixture({ domain: "acme.fr", position: 14, observedAt: "2026-11-20" }), // dropped 4 -> 14: critical
+        observationFixture({ domain: "rival.fr", position: 2, keyword: "crm pme", norm: "crm pme", observedAt: "2026-11-20" }), // entered the top 3 from 5
+        observationFixture({ domain: "acme.fr", position: 8, keyword: "audit dpe", norm: "audit dpe", observedAt: "2026-11-20" }), // no previous pair
+        observationFixture({ domain: "acme.fr", position: 9, keyword: "comparatif", norm: "comparatif", method: "manual", observedAt: "2026-11-20" }), // method mismatch
+      ],
+      previousObservations: [
+        observationFixture({ domain: "acme.fr", position: 4, observedAt: "2026-10-10" }),
+        observationFixture({ domain: "rival.fr", position: 5, keyword: "crm pme", norm: "crm pme", observedAt: "2026-10-10" }),
+        observationFixture({ domain: "acme.fr", position: 3, keyword: "comparatif", norm: "comparatif", method: "serp-import", observedAt: "2026-10-10" }),
+      ],
+      sampleMinimum: 1,
+    });
+    expect(computation.metricVersion).toBe("position-tracking-v1");
+    const byKeyword = new Map(computation.rows.map((row) => [row.keyword, row]));
+    const tracked = byKeyword.get("crm pme")!;
+    expect(tracked.ownChange).toBe(10); // positions lost, a measured difference
+    expect(tracked.alert).toBe("critical");
+    expect(tracked.competitorChanges["rival.fr"]).toBe(-3);
+    expect(tracked.pairNotes).toEqual([]); // strictly comparable pair
+    expect(byKeyword.get("audit dpe")!.ownChange).toBeNull(); // no previous observation: Unknown, never a zero
+    expect(byKeyword.get("audit dpe")!.pairNotes.map((note) => note.reason)).toContain("aucune observation dans la fenêtre précédente");
+    expect(byKeyword.get("logiciel")!.ownChange).toBeNull();
+    expect(byKeyword.get("logiciel")!.pairNotes.map((note) => note.reason)).toContain("aucune observation dans aucune des deux fenêtres");
+    expect(byKeyword.get("comparatif")!.ownChange).toBeNull(); // method mismatch: not strictly comparable
+    expect(byKeyword.get("comparatif")!.pairNotes.map((note) => note.reason)).toContain(/méthodes différentes/);
+    expect(computation.alerts.map((alert) => alert.kind).sort()).toEqual(["critical", "new-competitor-top-3"]);
+    const critical = computation.alerts.find((alert) => alert.kind === "critical")!;
+    expect(critical).toMatchObject({ keyword: "crm pme", domain: "acme.fr", fromPosition: 4, toPosition: 14 });
+    expect(critical.evidenceIds).toHaveLength(2); // before/after evidence travels with the alert
+    expect(computation.summary.alertCounts).toEqual({ warning: 0, critical: 1, "new-competitor-top-3": 1 });
+    expect(computation.summary.matchedPairs).toEqual([{ domain: "acme.fr", matched: 1 }, { domain: "rival.fr", matched: 1 }]); // the denominator is disclosed
+  });
+
+  it("flags a warning from 3 lost positions and stays deterministic: same inputs, same identifiers", () => {
+    const input = {
+      panel: panelFixture(),
+      cohort: COHORT,
+      previousCohort: PREV,
+      keywords: [{ keyword: "crm pme", norm: "crm pme" }] as Array<{ keyword: string; norm: string }>,
+      observations: [observationFixture({ domain: "acme.fr", position: 9, observedAt: "2026-11-20" })],
+      previousObservations: [observationFixture({ domain: "acme.fr", position: 5, observedAt: "2026-10-10" })],
+      sampleMinimum: 1,
+    };
+    const first = computePositionTracking(input);
+    const second = computePositionTracking(input);
+    expect(first.rows[0].alert).toBe("warning");
+    expect(first.alerts[0].kind).toBe("warning");
+    expect(second.computationId).toBe(first.computationId);
+    expect(second.rows.map((row) => row.trackingId)).toEqual(first.rows.map((row) => row.trackingId));
+    expect(second.alerts.map((alert) => alert.alertId)).toEqual(first.alerts.map((alert) => alert.alertId));
+    expect(cohortWindowDays(COHORT)).toBe(cohortWindowDays(PREV)); // equal windows only
+  });
+
+  it("lists the window incompatibilities explicitly instead of merging", () => {
+    expect(trackingIncompatibilities(COHORT, { ...COHORT, depth: 20, windowStart: "2026-10-02", windowEnd: "2026-10-31" })).toContain(/profondeur : top 10 ≠ top 20/);
+    expect(trackingIncompatibilities(COHORT, { ...COHORT, windowStart: "2026-10-01", windowEnd: "2026-10-31" })).toContain(/longueurs différentes : 30 j ≠ 31 j/);
+    expect(trackingIncompatibilities(COHORT, { ...COHORT, windowStart: "2026-11-15", windowEnd: "2026-12-14" })).toContain(/chevauchantes/);
+    expect(trackingIncompatibilities(COHORT, PREV)).toEqual([]); // strictly comparable: no refusal
+  });
+});
+
+describe("position tracking routes (CR-05)", () => {
+  const routes = competitorResearchRoutes().reduce((map, route) => map.set(route.path, route), new Map<string, ConsoleRoute>());
+  const ctx = (extra: Record<string, unknown> = {}) => ({
+    url: "",
+    body: {},
+    tenancy: { tenant: { id: "acme", domains: ["acme.fr"], gscProperties: [] } },
+    ...extra,
+  }) as unknown as HandlerContext;
+  const seed = async () => {
+    const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+    const panelId = created.panel.id;
+    await routes.get("/competitor-research/panel/add-competitor")!.handler(ctx({ body: { id: panelId, domain: "rival.fr" } }));
+    const set = createKeywordSet("acme", "Suivi CRM");
+    addKeywordsToSet("acme", set.id, "manual", [{ keyword: "crm pme" }, { keyword: "audit dpe" }].map((item) => ({ keyword: item.keyword })));
+    const importWindow = async (windowStart: string, windowEnd: string, rows: Array<Record<string, unknown>>) =>
+      routes.get("/competitor-research/observations/import")!.handler(ctx({ body: { panelId, engine: "google", market: "FR", locale: "fr-FR", device: "all", depth: 10, windowStart, windowEnd, rows } }));
+    await importWindow("2026-11-01", "2026-11-30", [
+      { keyword: "crm pme", domain: "acme.fr", position: 14, observedAt: "2026-11-20", method: "serp-import" },
+      { keyword: "crm pme", domain: "rival.fr", position: 2, observedAt: "2026-11-20", method: "serp-import" },
+      { keyword: "audit dpe", domain: "acme.fr", position: 8, observedAt: "2026-11-20", method: "serp-import" },
+    ]);
+    await importWindow("2026-10-02", "2026-10-31", [
+      { keyword: "crm pme", domain: "acme.fr", position: 4, observedAt: "2026-10-10", method: "serp-import" },
+      { keyword: "crm pme", domain: "rival.fr", position: 5, observedAt: "2026-10-10", method: "serp-import" },
+    ]);
+    return { panelId, keywordSetId: set.id };
+  };
+
+  it("runs the honest tracking flow: auto-selected equal previous window, measured drops, alerts with before/after evidence", async () => {
+    process.env.OPS_STORE_PATH = dir();
+    const { panelId, keywordSetId } = await seed();
+    const tracked = await routes.get("/competitor-research/position-tracking")!.handler(ctx({ body: { panelId, keywordSetId, sampleMinimum: 1 } })) as {
+      cohort: typeof COHORT; previousCohort: typeof COHORT | null; metricVersion: string;
+      rows: Array<{ keyword: string; ownChange: number | null; alert: string; pairNotes: Array<{ reason: string }> }>;
+      alerts: Array<{ kind: string; fromPosition: number; toPosition: number; evidenceIds: string[] }>;
+      summary: { matchedPairs: Array<{ domain: string; matched: number }>; alertCounts: Record<string, number>; insufficientSample: boolean };
+      history: Array<{ cohort: typeof COHORT; perKeyword: Array<{ norm: string; positions: Record<string, number | null> }> }>;
+      note: string;
+    };
+    expect(tracked.metricVersion).toBe("position-tracking-v1");
+    expect(tracked.previousCohort).toMatchObject({ windowStart: "2026-10-02", windowEnd: "2026-10-31" }); // deterministic comparable default
+    const byKeyword = new Map(tracked.rows.map((row) => [row.keyword, row]));
+    expect(byKeyword.get("crm pme")!.ownChange).toBe(10); // a measured difference, never a causal claim
+    expect(byKeyword.get("crm pme")!.alert).toBe("critical");
+    expect(byKeyword.get("audit dpe")!.ownChange).toBeNull(); // unmatched pair stays Unknown with its reason
+    expect(byKeyword.get("audit dpe")!.pairNotes.map((note) => note.reason)).toContain("aucune observation dans la fenêtre précédente");
+    expect(tracked.alerts.map((alert) => alert.kind).sort()).toEqual(["critical", "new-competitor-top-3"]);
+    expect(tracked.alerts.every((alert) => alert.evidenceIds.length === 2)).toBe(true); // before/after evidence
+    expect(tracked.summary.matchedPairs).toEqual([{ domain: "acme.fr", matched: 1 }, { domain: "rival.fr", matched: 1 }]);
+    expect(tracked.history).toHaveLength(2); // equal observed windows only, chronological, current last
+    expect(tracked.history.map((window) => window.cohort.windowStart)).toEqual(["2026-10-02", "2026-11-01"]);
+    expect(tracked.history[0].perKeyword.find((entry) => entry.norm === "crm pme")!.positions).toMatchObject({ "acme.fr": 4, "rival.fr": 5 });
+    expect(tracked.note).toMatch(/jamais une affirmation de causalité/);
+    expect(tracked.note).toMatch(/Aucune planification n’est active par défaut/);
+  });
+
+  it("refuses a previous window of a different length, an overlapping window, or a window without import", async () => {
+    process.env.OPS_STORE_PATH = dir();
+    const { panelId, keywordSetId } = await seed();
+    const call = (body: Record<string, unknown>) => routes.get("/competitor-research/position-tracking")!.handler(ctx({ body: { panelId, keywordSetId, ...body } }));
+    const tooLong = await call({ windowStart: "2026-11-01", windowEnd: "2026-11-30", previousWindowStart: "2026-10-01", previousWindowEnd: "2026-10-31" }) as { refused: boolean; incompatibilities: string[]; note: string };
+    expect(tooLong.refused).toBe(true);
+    expect(tooLong.incompatibilities.join(" ")).toMatch(/longueurs différentes/); // 30 j vs 31 j: refused, never merged
+    expect(tooLong.note).toMatch(/jamais fusionné/);
+    const overlapping = await call({ windowStart: "2026-11-01", windowEnd: "2026-11-30", previousWindowStart: "2026-11-15", previousWindowEnd: "2026-12-14" }) as { refused: boolean; incompatibilities: string[] };
+    expect(overlapping.refused).toBe(true);
+    expect(overlapping.incompatibilities.join(" ")).toMatch(/chevauchantes/);
+    const emptyPrevious = await call({ windowStart: "2026-11-01", windowEnd: "2026-11-30", previousWindowStart: "2026-09-02", previousWindowEnd: "2026-10-01" }) as { refused: boolean; incompatibilities: string[]; observedCohorts: unknown[] };
+    expect(emptyPrevious.refused).toBe(true);
+    expect(emptyPrevious.incompatibilities.join(" ")).toMatch(/aucun import pour la fenêtre précédente/);
+    expect(emptyPrevious.observedCohorts).toHaveLength(2); // observed cohorts listed for an honest retry
+  });
+
+  it("answers Unknown without any import and keeps every change Unknown without a comparable previous window", async () => {
+    process.env.OPS_STORE_PATH = dir();
+    const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+    const panelId = created.panel.id;
+    const set = createKeywordSet("acme", "Suivi CRM");
+    addKeywordsToSet("acme", set.id, "manual", [{ keyword: "crm pme" }]);
+    const unknown = await routes.get("/competitor-research/position-tracking")!.handler(ctx({ body: { panelId, keywordSetId: set.id } })) as { rows: unknown[]; unknownReason: string };
+    expect(unknown.rows).toEqual([]);
+    expect(unknown.unknownReason).toMatch(/Aucun import pour cette cohorte/);
+    await routes.get("/competitor-research/observations/import")!.handler(ctx({ body: {
+      panelId, engine: "google", market: "FR", locale: "fr-FR", device: "all", depth: 10,
+      windowStart: "2026-11-01", windowEnd: "2026-11-30",
+      rows: [{ keyword: "crm pme", domain: "acme.fr", position: 4, observedAt: "2026-11-20", method: "serp-import" }],
+    } }));
+    const noPrevious = await routes.get("/competitor-research/position-tracking")!.handler(ctx({ body: { panelId, keywordSetId: set.id, sampleMinimum: 1 } })) as {
+      previousCohort: unknown; rows: Array<{ ownChange: number | null; pairNotes: Array<{ reason: string }> }>;
+    };
+    expect(noPrevious.previousCohort).toBeNull(); // no comparable window: never guessed
+    expect(noPrevious.rows.every((row) => row.ownChange === null)).toBe(true);
+    expect(noPrevious.rows[0].pairNotes.map((note) => note.reason)).toContain("aucune observation dans la fenêtre précédente");
+    await expect(routes.get("/competitor-research/position-tracking")!.handler(ctx({ body: { panelId } }))).rejects.toThrow(/ensemble de mots-clés déclaré/); // a declared demand, never an invented base
+    const blogilvista = { tenant: { id: "blogilvista", domains: ["blogilvista.fr"], gscProperties: [] } };
+    await expect(routes.get("/competitor-research/position-tracking")!.handler(ctx({ tenancy: blogilvista, body: { panelId, keywordSetId: set.id } }))).rejects.toThrow(/introuvable/); // tenant isolation
+  });
+});
+
 describe("competition MCP exposure (CR-01)", () => {
-  it("exposes the panels and the gap as read-only tools backed by non-admin routes", () => {
+  it("exposes the panels and the gaps as read-only tools backed by non-admin routes", () => {
     const panelList = competitionMcpDefinitions.find((d) => d.name === "competitor_panel_list");
     const keywordGap = competitionMcpDefinitions.find((d) => d.name === "competitor_keyword_gap");
     expect(panelList?.path).toBe("/competitor-research/panel/list");
     expect(keywordGap?.path).toBe("/competitor-research/keyword-gap");
     const backlinkGap = competitionMcpDefinitions.find((d) => d.name === "competitor_backlink_gap");
     expect(backlinkGap?.path).toBe("/competitor-research/backlink-gap");
+    const positionTracking = competitionMcpDefinitions.find((d) => d.name === "competitor_position_tracking");
+    expect(positionTracking?.path).toBe("/competitor-research/position-tracking");
     const paths = new Set(competitorResearchRoutes().map((route) => route.path));
-    for (const tool of [panelList, keywordGap, backlinkGap]) {
+    for (const tool of [panelList, keywordGap, backlinkGap, positionTracking]) {
       expect(paths.has(tool!.path)).toBe(true);
       expect(competitorResearchRoutes().find((r) => r.path === tool!.path)?.adminOnly).toBeFalsy();
     }
   });
 });
+
