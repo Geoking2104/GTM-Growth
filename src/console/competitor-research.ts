@@ -45,6 +45,7 @@ import {
   removeCompetitorFromPanel,
   retainGapComputation,
   validateCohort,
+  type BacklinkEdgeInput,
   type BacklinkEdgeRow,
   type BacklinkProspectRow,
   type BacklinkVerification,
@@ -606,7 +607,7 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
       const rawRows = Array.isArray(ctx.body.rows) ? (ctx.body.rows as unknown[]) : [];
       if (!rawRows.length) throw new Error("Au moins une arête de backlink est requise.");
       if (rawRows.length > BACKLINK_IMPORT_MAX) throw new Error(`${BACKLINK_IMPORT_MAX} arêtes maximum par import.`);
-      const rows = rawRows.map((raw) => {
+      const rows: BacklinkEdgeInput[] = rawRows.map((raw): BacklinkEdgeInput => {
         const row = (typeof raw === "object" && raw ? raw : {}) as Record<string, unknown>;
         return {
           sourceUrl: typeof row.sourceUrl === "string" ? row.sourceUrl : "",
