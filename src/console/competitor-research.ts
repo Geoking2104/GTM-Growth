@@ -26,11 +26,17 @@ import {
   GAP_SAMPLE_MINIMUM_DEFAULT,
   OBSERVATION_IMPORT_MAX,
   POSITION_TRACKING_METRIC_VERSION,
+  TRAFFIC_IMPORT_MAX,
+  TRAFFIC_MARKET_METRIC_VERSION,
   createBacklinkProspect,
   importBacklinkEdges,
+  importMarketSize,
+  importTrafficRecords,
   listBacklinkProspects,
+  listMarketSizes,
   listPanelBacklinks,
   listPanelMethodCohorts,
+  listTrafficRecords,
   setBacklinkProspectStatus,
   addCompetitorToPanel,
   archiveCompetitorPanel,
@@ -56,9 +62,15 @@ import {
   type FeasibilityKind,
   type GapType,
   type IntentKind,
+  type MarketSizeRow,
   type ObservationInput,
   type ObservationMethod,
   type RankObservationRow,
+  type TrafficConfidence,
+  type TrafficKind,
+  type TrafficRecordInput,
+  type TrafficRecordRow,
+  type TrafficSource,
 } from "./competitor-research-store.js";
 
 /* ---------------- gap-v1 engine (deterministic, versioned) ---------------- */
@@ -768,6 +780,170 @@ export function computeAtlas(input: {
   };
 }
 
+/* ---------------- traffic-market-v1 engine (CR-09) ---------------- */
+
+export interface TrafficMarketDomainRow {
+  domain: string;
+  isOwn: boolean;
+  /** Measured is only ever the own domain (the store refuses a measured
+   * competitor record); null = no retained record: Unknown, never zero. */
+  kind: TrafficKind | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  visitsLow: number | null;
+  visitsHigh: number | null;
+  /** Point value exists only for a Measured own record: an estimate is always a range. */
+  visitsPoint: number | null;
+  channels: Record<string, number | null> | null;
+  confidence: TrafficConfidence | null;
+  method: string | null;
+  sampleSize: number | null;
+  source: TrafficSource | null;
+  evidenceId: string | null;
+  unknownReason: string | null;
+}
+
+export interface TrafficMarketComputation {
+  computationId: string;
+  panelId: string;
+  panelVersion: number;
+  metricVersion: string;
+  /** True only when every retained latest record shares one identical window:
+   * a comparison across different windows is refused, never merged. */
+  comparableWindows: boolean;
+  rows: TrafficMarketDomainRow[];
+  market: {
+    /** Category players from the declared panel only, never inferred. */
+    players: Array<{ domain: string; isOwn: boolean }>;
+    /** Share of the distinct observed keywords of the matched cohort: an
+     * observed share with its denominator, never a market share. */
+    keywordShares: Array<{ domain: string; observedKeywords: number | null; share: number | null }>;
+    /** Share of the observed backlink sample edges, with the sample disclosed. */
+    backlinkShares: Array<{ domain: string; edges: number | null; share: number | null }>;
+    /** Imported market size with its source and date, or null: never computed. */
+    marketSize: MarketSizeRow | null;
+  };
+  /** Observed overlap of keyword sets and referring domains: never an audience overlap. */
+  overlap: {
+    keywords: Array<{ domain: string; sharedWithOwn: number | null }>;
+    referringDomains: Array<{ domain: string; sharedWithOwn: number | null }>;
+  };
+  summary: {
+    cohort: CohortDescriptor | null;
+    methodCohort: string | null;
+    observedKeywordsTotal: number | null;
+    edgesTotal: number | null;
+    confidence: "low" | "medium";
+  };
+}
+
+/** Compute the traffic and market overview from the retained traffic records,
+ * the retained observations of one matched cohort and the retained backlink
+ * sample of one method cohort. Pure and deterministic: same panel version,
+ * same retained evidence → byte-identical rows. Own traffic alone can be
+ * Measured; a competitor is only ever Estimated with its method and source;
+ * nothing without an import is a zero — it stays Unknown with its reason. */
+export function computeTrafficMarket(input: {
+  panel: CompetitorPanelRow;
+  records: TrafficRecordRow[];
+  cohort: CohortDescriptor | null;
+  observations: RankObservationRow[];
+  methodCohort: string | null;
+  edges: BacklinkEdgeRow[];
+  marketSize: MarketSizeRow | null;
+}): TrafficMarketComputation {
+  const panel = input.panel;
+  const domains = [panel.ownDomain, ...panel.competitors.map((c) => c.domain)];
+  const latestRecord = new Map<string, TrafficRecordRow>();
+  for (const domain of domains) {
+    const kept = input.records
+      .filter((record) => record.domain === domain)
+      .sort((a, b) => b.periodEnd.localeCompare(a.periodEnd) || b.periodStart.localeCompare(a.periodStart) || a.recordId.localeCompare(b.recordId))[0] ?? null;
+    if (kept) latestRecord.set(domain, kept);
+  }
+  const rows: TrafficMarketDomainRow[] = domains.map((domain): TrafficMarketDomainRow => {
+    const record = latestRecord.get(domain) ?? null;
+    if (!record) {
+      return {
+        domain, isOwn: domain === panel.ownDomain, kind: null,
+        periodStart: null, periodEnd: null, visitsLow: null, visitsHigh: null, visitsPoint: null,
+        channels: null, confidence: null, method: null, sampleSize: null, source: null, evidenceId: null,
+        unknownReason: "aucun relevé de trafic importé pour ce domaine : le trafic reste Unknown, jamais zéro, jamais estimé",
+      };
+    }
+    return {
+      domain, isOwn: domain === panel.ownDomain, kind: record.kind,
+      periodStart: record.periodStart, periodEnd: record.periodEnd,
+      visitsLow: record.visitsLow, visitsHigh: record.visitsHigh, visitsPoint: record.visitsPoint,
+      channels: record.channels, confidence: record.confidence, method: record.method,
+      sampleSize: record.sampleSize, source: record.source, evidenceId: record.evidenceId,
+      unknownReason: null,
+    };
+  });
+  const windows = new Set(rows.filter((row) => row.periodStart && row.periodEnd).map((row) => `${row.periodStart}|${row.periodEnd}`));
+  const comparableWindows = windows.size <= 1;
+  // Observed keyword sets per domain, from the latest observation of each
+  // keyword in the matched cohort: the denominator of every keyword share.
+  const hasCohort = input.cohort !== null;
+  const normsByDomain = new Map<string, Set<string>>(domains.map((d): [string, Set<string>] => [d, new Set()]));
+  for (const obs of latestObservations(input.observations.filter((o) => domains.includes(o.domain))).values()) {
+    normsByDomain.get(obs.domain)!.add(obs.norm);
+  }
+  const observedKeywordsTotal = hasCohort ? new Set(domains.flatMap((d) => [...normsByDomain.get(d)!])).size : null;
+  const keywordShares = domains.map((domain) => {
+    const observed = hasCohort ? normsByDomain.get(domain)!.size : null;
+    return {
+      domain,
+      observedKeywords: observed,
+      share: observed !== null && observedKeywordsTotal ? Math.round((observed / observedKeywordsTotal) * 10000) / 100 : observed === 0 ? 0 : null,
+    };
+  });
+  // Observed backlink sample shares: edges targeting each panel domain.
+  const hasSample = input.methodCohort !== null;
+  const edgesByDomain = new Map<string, { edges: number; sources: Set<string> }>(domains.map((d): [string, { edges: number; sources: Set<string> }] => [d, { edges: 0, sources: new Set() }]));
+  for (const edge of input.edges) {
+    const entry = edgesByDomain.get(edge.targetDomain);
+    if (!entry) continue;
+    entry.edges += 1;
+    entry.sources.add(edge.sourceDomain);
+  }
+  const edgesTotal = hasSample ? [...edgesByDomain.values()].reduce((acc, entry) => acc + entry.edges, 0) : null;
+  const backlinkShares = domains.map((domain) => {
+    const edges = hasSample ? edgesByDomain.get(domain)!.edges : null;
+    return { domain, edges, share: edges !== null && edgesTotal ? Math.round((edges / edgesTotal) * 10000) / 100 : edges === 0 ? 0 : null };
+  });
+  const ownNorms = normsByDomain.get(panel.ownDomain)!;
+  const ownSources = edgesByDomain.get(panel.ownDomain)!.sources;
+  const overlap = {
+    // Observed overlap of keyword sets, never an audience overlap.
+    keywords: panel.competitors.map((c) => ({
+      domain: c.domain,
+      sharedWithOwn: hasCohort ? [...normsByDomain.get(c.domain)!].filter((norm) => ownNorms.has(norm)).length : null,
+    })),
+    referringDomains: panel.competitors.map((c) => ({
+      domain: c.domain,
+      sharedWithOwn: hasSample ? [...edgesByDomain.get(c.domain)!.sources].filter((source) => ownSources.has(source)).length : null,
+    })),
+  };
+  const confidence: "low" | "medium" = comparableWindows && rows.every((row) => row.kind !== null) ? "medium" : "low";
+  return {
+    computationId: hash(`${panel.id}|${panel.version}|traffic-market|${input.cohort ? cohortKey(input.cohort) : "none"}|${input.methodCohort ?? "none"}|${input.records.length}|${input.observations.length}|${input.edges.length}`).slice(0, 32),
+    panelId: panel.id,
+    panelVersion: panel.version,
+    metricVersion: TRAFFIC_MARKET_METRIC_VERSION,
+    comparableWindows,
+    rows,
+    market: {
+      players: domains.map((domain) => ({ domain, isOwn: domain === panel.ownDomain })),
+      keywordShares,
+      backlinkShares,
+      marketSize: input.marketSize,
+    },
+    overlap,
+    summary: { cohort: input.cohort, methodCohort: input.methodCohort, observedKeywordsTotal, edgesTotal, confidence },
+  };
+}
+
 /* ---------------- console routes ---------------- */
 
 const tenantOf = (ctx: HandlerContext) => {
@@ -784,6 +960,9 @@ const PROSPECT_NOTE = "Prospect CRM en brouillon avec preuve publique obligatoir
 const GAP_NOTE = "Écart calculé en local à partir des observations importées, dans une seule cohorte appariée (moteur, marché, langue, appareil, profondeur, fenêtres égales). Une position absente est une absence d’observation, jamais une preuve d’absence. L’opportunité est une hypothèse pondérée transparente, jamais une mesure de volume.";
 const TRACKING_NOTE = "Suivi de positions comparé uniquement sur des paires strictement comparables (même mot-clé, même domaine, même cohorte, même méthode, fenêtres de même longueur) : une paire non appariée reste Unknown avec son motif, jamais un zéro, jamais une preuve d’absence. Une baisse ou une entrée d’un concurrent dans le top 3 est une différence mesurée avec ses preuves avant/après, jamais une affirmation de causalité (conflitants possibles : méthode et profondeur de l’import, concurrence, saisonnalité, sorties de produit). Aucune planification n’est active par défaut : chaque comparaison est déclenchée par vous, à partir des imports autorisés conservés.";
 const ATLAS_NOTE = "Atlas calculé en local dans une seule cohorte appariée et une seule cohorte de méthode, à partir des observations et échantillons importés : chaque KPI affiche son dénominateur et sa fenêtre. Aucun Authority Score n’est calculé ; un score importé d’un tiers serait affiché Importé avec sa source, jamais calculé par GTM Growth. Le trafic concurrent n’est jamais présenté comme mesuré. Ajouter un concurrent ne déclenche aucune récupération : aucune donnée avant un import que vous déclenchez.";
+const TRAFFIC_IMPORT_NOTE = "Import autorisé de relevés de trafic, borné et déclenché par vous : le domaine propre seul peut être importé comme mesuré (GA4, GSC ou relevé manuel), un concurrent uniquement comme estimé avec sa méthode et sa source, jamais comme mesuré. Les doublons (domaine, période, nature) sont signalés avec le relevé conservé, jamais fusionnés. Rien n’est récupéré sans un import que vous déclenchez.";
+const MARKET_SIZE_NOTE = "Taille de marché importée avec sa source et sa date d’observation : jamais calculée par GTM Growth, jamais présentée comme mesurée. Sans import, elle reste Unknown, aucune taille n’est inventée.";
+const TRAFFIC_MARKET_NOTE = "Trafic et marché calculés en local à partir des relevés importés et des observations conservées : le trafic concurrent reste toujours Estimé (méthode et source affichées), le trafic propre seul peut être Mesuré. Aucune taille de marché n’est inventée : sans import, elle reste Unknown. Le marché ne liste que les acteurs du panneau déclaré, les parts sont des parts d’observations (mots-clés observés, échantillon de backlinks) avec leur dénominateur, le recoupement est un recoupement observé, jamais une audience réelle. Des fenêtres différentes sont signalées : chaque trafic reste avec sa fenêtre, jamais fusionné en un graphique.";
 
 /** Cohort from the request body, falling back to the panel's declared
  * engine/market/locale/device/depth when the request is less specific. */
@@ -1361,6 +1540,114 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
       if (!prospectId) throw new Error("prospectId requis.");
       const prospect = setBacklinkProspectStatus(tenant.id, prospectId, "ignore", { by: ctx.user?.sub ?? null, reason });
       return { prospect, note: "Ignoré avec motif conservé : la décision reste traçable, jamais silencieuse." };
+    } },
+
+    /** Authorized, bounded traffic import (CR-09): the own domain may be
+     * imported as Measured (GA4, GSC or a manual reading), a competitor only
+     * ever as an Estimate with its method and source — a measured competitor
+     * record is refused, never stored. Duplicates are reported with the kept
+     * record, never merged. */
+    { path: "/competitor-research/traffic/import", needsUrl: false, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const rawRows = Array.isArray(ctx.body.rows) ? (ctx.body.rows as unknown[]) : [];
+      if (!rawRows.length) throw new Error("Au moins un relevé de trafic est requis.");
+      if (rawRows.length > TRAFFIC_IMPORT_MAX) throw new Error(`${TRAFFIC_IMPORT_MAX} relevés maximum par import.`);
+      const rows: TrafficRecordInput[] = rawRows.map((raw): TrafficRecordInput => {
+        const row = (typeof raw === "object" && raw ? raw : {}) as Record<string, unknown>;
+        return {
+          domain: typeof row.domain === "string" ? row.domain : "",
+          kind: row.kind === "measured" ? "measured" : row.kind === "estimated" ? "estimated" : ("" as unknown as TrafficKind),
+          periodStart: typeof row.periodStart === "string" ? row.periodStart : "",
+          periodEnd: typeof row.periodEnd === "string" ? row.periodEnd : "",
+          visitsLow: (row.visitsLow ?? null) as number | null,
+          visitsHigh: (row.visitsHigh ?? null) as number | null,
+          visitsPoint: (row.visitsPoint ?? null) as number | null,
+          channels: (row.channels && typeof row.channels === "object" && !Array.isArray(row.channels) ? row.channels : undefined) as Record<string, number | null> | undefined,
+          confidence: (typeof row.confidence === "string" ? row.confidence : undefined) as TrafficConfidence | undefined,
+          method: typeof row.method === "string" ? row.method : undefined,
+          sampleSize: (row.sampleSize ?? null) as number | null,
+          source: (typeof row.source === "string" ? row.source : undefined) as TrafficSource | undefined,
+        };
+      });
+      const result = importTrafficRecords(tenant.id, panelId, rows, ctx.user?.sub ?? null);
+      return { ...result, note: TRAFFIC_IMPORT_NOTE };
+    } },
+
+    /** One operator-imported market size: it only ever exists imported, with
+     * its source and observation date — never computed by GTM Growth. */
+    { path: "/competitor-research/market-size/import", needsUrl: false, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const marketSize = importMarketSize(tenant.id, {
+        panelId,
+        marketName: str(ctx.body.marketName),
+        sizeLow: ctx.body.sizeLow,
+        sizeHigh: ctx.body.sizeHigh,
+        unit: str(ctx.body.unit),
+        source: str(ctx.body.source) ?? "",
+        observedAt: str(ctx.body.observedAt),
+        note: str(ctx.body.note),
+      }, ctx.user?.sub ?? null);
+      return { marketSize, note: MARKET_SIZE_NOTE };
+    } },
+
+    /** Deterministic traffic and market overview (`traffic-market-v1`) from
+     * the retained traffic records, the retained observations of one matched
+     * cohort and the retained backlink sample of one method cohort. Competitor
+     * traffic is only ever Estimated; without an import a side stays Unknown
+     * with its reason, never zero; different windows are signalled, never
+     * merged into one chart. */
+    { path: "/competitor-research/traffic-market", needsUrl: false, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const panel = getCompetitorPanel(tenant.id, panelId);
+      if (panel.status !== "active") throw new Error("Panneau archivé : les preuves et calculs conservés restent consultables, aucune nouvelle comparaison.");
+      const cohorts = listPanelCohorts(tenant.id, panelId);
+      // Without an explicit window, the latest retained cohort of the panel is
+      // the only honest default: the market shares never cross cohorts.
+      const requested = str(ctx.body.windowStart) && str(ctx.body.windowEnd)
+        ? cohortFromBody(ctx.body, panel)
+        : cohorts.length ? cohorts[cohorts.length - 1].cohort : null;
+      let observations: RankObservationRow[] = [];
+      if (requested) {
+        observations = listPanelObservations(tenant.id, panelId, requested);
+        if (!observations.length) {
+          if (cohorts.length) {
+            const last = cohorts[cohorts.length - 1];
+            return {
+              refused: true,
+              incompatibilities: cohortIncompatibilities(requested, last.cohort),
+              observedCohort: last.cohort,
+              note: "Cohortes non appariées : la vue trafic et marché est refusée avec les incompatibilités listées, jamais fusionnée en un graphique.",
+            };
+          }
+          // A requested window without any import keeps the keyword side
+          // Unknown: nothing is invented, no share is guessed.
+          observations = [];
+        }
+      }
+      const methodCohorts = listPanelMethodCohorts(tenant.id, panelId);
+      const methodCohort = str(ctx.body.methodCohort) || (methodCohorts.length ? methodCohorts[methodCohorts.length - 1].methodCohort : "");
+      const edges = methodCohort ? listPanelBacklinks(tenant.id, panelId, methodCohort) : [];
+      const records = listTrafficRecords(tenant.id, panelId);
+      const marketSize = listMarketSizes(tenant.id, panelId)[0] ?? null;
+      const computation = computeTrafficMarket({
+        panel, records, cohort: requested, observations,
+        methodCohort: methodCohort || null, edges, marketSize,
+      });
+      return {
+        panel: { id: panel.id, version: panel.version, ownDomain: panel.ownDomain, competitors: panel.competitors.map((c) => c.domain) },
+        cohort: requested,
+        observedCohorts: cohorts.map((c) => c.cohort),
+        methodCohort: methodCohort || null,
+        methodCohorts,
+        ...computation, // carries metricVersion: TRAFFIC_MARKET_METRIC_VERSION
+        note: TRAFFIC_MARKET_NOTE,
+      };
     } },
   ];
 }
