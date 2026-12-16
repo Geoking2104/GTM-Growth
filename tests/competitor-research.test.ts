@@ -678,7 +678,7 @@ describe("position-tracking-v1 engine (CR-05)", () => {
     expect(byKeyword.get("logiciel")!.ownChange).toBeNull();
     expect(byKeyword.get("logiciel")!.pairNotes.map((note) => note.reason)).toContain("aucune observation dans aucune des deux fenêtres");
     expect(byKeyword.get("comparatif")!.ownChange).toBeNull(); // method mismatch: not strictly comparable
-    expect(byKeyword.get("comparatif")!.pairNotes.map((note) => note.reason)).toContain(/méthodes différentes/);
+    expect(byKeyword.get("comparatif")!.pairNotes.map((note) => note.reason).join(" ")).toMatch(/méthodes différentes/);
     expect(computation.alerts.map((alert) => alert.kind).sort()).toEqual(["critical", "new-competitor-top-3"]);
     const critical = computation.alerts.find((alert) => alert.kind === "critical")!;
     expect(critical).toMatchObject({ keyword: "crm pme", domain: "acme.fr", fromPosition: 4, toPosition: 14 });
@@ -708,9 +708,9 @@ describe("position-tracking-v1 engine (CR-05)", () => {
   });
 
   it("lists the window incompatibilities explicitly instead of merging", () => {
-    expect(trackingIncompatibilities(COHORT, { ...COHORT, depth: 20, windowStart: "2026-10-02", windowEnd: "2026-10-31" })).toContain(/profondeur : top 10 ≠ top 20/);
-    expect(trackingIncompatibilities(COHORT, { ...COHORT, windowStart: "2026-10-01", windowEnd: "2026-10-31" })).toContain(/longueurs différentes : 30 j ≠ 31 j/);
-    expect(trackingIncompatibilities(COHORT, { ...COHORT, windowStart: "2026-11-15", windowEnd: "2026-12-14" })).toContain(/chevauchantes/);
+    expect(trackingIncompatibilities(COHORT, { ...COHORT, depth: 20, windowStart: "2026-10-02", windowEnd: "2026-10-31" }).join(" ")).toMatch(/profondeur : top 10 ≠ top 20/);
+    expect(trackingIncompatibilities(COHORT, { ...COHORT, windowStart: "2026-10-01", windowEnd: "2026-10-31" }).join(" ")).toMatch(/longueurs différentes : 30 j ≠ 31 j/);
+    expect(trackingIncompatibilities(COHORT, { ...COHORT, windowStart: "2026-11-15", windowEnd: "2026-12-14" }).join(" ")).toMatch(/chevauchantes/);
     expect(trackingIncompatibilities(COHORT, PREV)).toEqual([]); // strictly comparable: no refusal
   });
 });
@@ -794,7 +794,11 @@ describe("position tracking routes (CR-05)", () => {
     const panelId = created.panel.id;
     const set = createKeywordSet("acme", "Suivi CRM");
     addKeywordsToSet("acme", set.id, "manual", [{ keyword: "crm pme" }]);
-    const unknown = await routes.get("/competitor-research/position-tracking")!.handler(ctx({ body: { panelId, keywordSetId: set.id } })) as { rows: unknown[]; unknownReason: string };
+    const unknown = await routes.get("/competitor-research/position-tracking")!.handler(ctx({ body: {
+      panelId, keywordSetId: set.id,
+      windowStart: COHORT.windowStart, windowEnd: COHORT.windowEnd,
+      engine: "google", market: "FR", locale: "fr-FR", device: "all", depth: 10,
+    } })) as { rows: unknown[]; unknownReason: string };
     expect(unknown.rows).toEqual([]);
     expect(unknown.unknownReason).toMatch(/Aucun import pour cette cohorte/);
     await routes.get("/competitor-research/observations/import")!.handler(ctx({ body: {
