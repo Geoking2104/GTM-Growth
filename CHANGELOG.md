@@ -206,6 +206,26 @@
   observed cohort offered, never pooled. Everything is exposed to the
   tenant-scoped competition MCP (`competitor_traffic_get`) and to member-level
   console routes; nothing is fetched before an operator-triggered import.
+- Competitor Research Studio: traffic and market console UI (CR-10): the
+  studio screens of the CR-09 backend, as a panel-view block: a one-row
+  operator-triggered traffic record import (the own domain alone can be
+  Measured with a point; a competitor only Estimated with a range, its method
+  and its source, never a point — the backend refusal is displayed verbatim,
+  nothing is smoothed), a market-size import (a range with its source and
+  observation date, never computed), and the `traffic-market-v1` view: per
+  domain cards carrying their kind, window, point or range, method, source,
+  confidence, sample and evidence record, channels as imported, Unknown with
+  its reason when no record exists (never zero), a signal (never a merge) on
+  different traffic windows, the observed market card with declared panel
+  players only, keyword and backlink shares each with their denominator, the
+  imported market size with its source and date or Unknown (never invented),
+  the observed overlap of keyword sets and referring domains labelled as
+  observed recoupement, never an audience, and the medium-confidence rule
+  spelled out. A mismatched explicit window is a refusal card listing the
+  incompatibilities with a one-click reuse of the observed cohort; nothing is
+  auto-fetched, every view and every import is triggered by the operator.
+  FR/EN parity, CSP-safe styling, member-level screens over member-level
+  routes.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —

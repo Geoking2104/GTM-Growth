@@ -499,7 +499,133 @@ export function renderCompetitorResearch({ api, me }) {
       });
     }
 
-    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, computationsBox);
+    /* ---- traffic and market (traffic-market-v1): measured own only, estimated competitors, nothing invented ---- */
+    const trafficBox = el("details");
+    trafficBox.open = true;
+    trafficBox.append(el("summary", "", L("Trafic et marché (traffic-market-v1)", "Traffic and market (traffic-market-v1)")), el("p", "c-note", L(
+      "Le domaine propre seul peut être importé comme Mesuré (GA4, GSC ou relevé manuel) ; un concurrent uniquement comme Estimé, avec sa méthode et sa source, toujours en fourchette, jamais en point. Une taille de marché n’existe qu’importée avec sa source et sa date. Les parts sont des parts d’observations avec leur dénominateur, le recoupement est un recoupement observé, jamais une audience réelle. Des fenêtres différentes sont signalées, jamais fusionnées.",
+      "Only the own domain can be imported as Measured (GA4, GSC or a manual reading); a competitor only as Estimated, with its method and source, always a range, never a point. A market size only exists imported with its source and date. Shares are observed shares with their denominator, the overlap is an observed overlap, never a real audience. Different windows are signalled, never merged.",
+    )));
+
+    /* traffic record import: operator-triggered, one honest row per run */
+    const trafficImportBox = el("details");
+    trafficImportBox.append(el("summary", "", L("Importer un relevé de trafic", "Import a traffic record")), el("p", "c-note", L(
+      "Import autorisé, borné et déclenché par vous : le trafic d’un concurrent n’est jamais mesuré, seul le domaine propre peut l’être. Une estimation exige une fourchette, jamais un point. Les doublons (domaine, période, nature) sont signalés avec le relevé conservé, jamais fusionnés.",
+      "Authorized, bounded import triggered by you: a competitor's traffic is never measured, only the own domain can be. An estimate requires a range, never a point. Duplicates (domain, period, kind) are reported with the kept record, never merged.",
+    )));
+    const trafficDomain = select([[panel.ownDomain, `${panel.ownDomain} (${L("domaine propre", "own domain")})`], ...panel.competitors.map((competitor) => [competitor.domain, `${competitor.domain} (${L("concurrent", "competitor")})`])], panel.ownDomain, () => {});
+    const trafficKind = select([["measured", L("Mesuré (domaine propre uniquement)", "Measured (own domain only)")], ["estimated", L("Estimé (fourchette)", "Estimated (range)")]], "measured", () => {});
+    const trafficStart = el("input"); trafficStart.setAttribute("type", "date");
+    const trafficEnd = el("input"); trafficEnd.setAttribute("type", "date");
+    const trafficPeriodBox = el("div"); trafficPeriodBox.style.display = "flex"; trafficPeriodBox.style.gap = "8px"; trafficPeriodBox.append(trafficStart, trafficEnd);
+    const trafficLow = el("input"); trafficLow.setAttribute("type", "number"); trafficLow.min = "0"; trafficLow.style.width = "90px";
+    const trafficHigh = el("input"); trafficHigh.setAttribute("type", "number"); trafficHigh.min = "0"; trafficHigh.style.width = "90px";
+    const trafficRangeBox = el("div"); trafficRangeBox.style.display = "flex"; trafficRangeBox.style.gap = "8px"; trafficRangeBox.append(trafficLow, trafficHigh);
+    const trafficPoint = el("input"); trafficPoint.setAttribute("type", "number"); trafficPoint.min = "0"; trafficPoint.style.width = "90px";
+    const trafficMethod = el("input"); trafficMethod.size = 18; trafficMethod.placeholder = L("Méthode (ex. panel-tiers)", "Method (e.g. third-party panel)");
+    const trafficSample = el("input"); trafficSample.setAttribute("type", "number"); trafficSample.min = "0"; trafficSample.style.width = "90px";
+    const trafficSource = select([["ga4", "ga4"], ["gsc", "gsc"], ["manual", L("relevé manuel", "manual reading")], ["import", "import"]], "ga4", () => {});
+    const trafficImportResult = el("div");
+    trafficImportBox.append(
+      field(L("Domaine", "Domain"), trafficDomain),
+      field(L("Nature du relevé", "Record kind"), trafficKind),
+      field(L("Période (du → au)", "Period (from → to)"), trafficPeriodBox),
+      field(L("Fourchette de visites (bas ; haut)", "Visits range (low; high)"), trafficRangeBox),
+      field(L("Visites mesurées (point, domaine propre uniquement)", "Measured visits (point, own domain only)"), trafficPoint),
+      field(L("Méthode", "Method"), trafficMethod),
+      field(L("Taille d’échantillon (optionnel)", "Sample size (optional)"), trafficSample),
+      field(L("Source", "Source"), trafficSource),
+      button(L("Importer le relevé", "Import the record"), () => {
+        const row = {
+          domain: trafficDomain.value, kind: trafficKind.value,
+          periodStart: trafficStart.value, periodEnd: trafficEnd.value,
+          visitsLow: trafficLow.value === "" ? null : Number(trafficLow.value),
+          visitsHigh: trafficHigh.value === "" ? null : Number(trafficHigh.value),
+          visitsPoint: trafficPoint.value === "" ? null : Number(trafficPoint.value),
+          method: trafficMethod.value || undefined,
+          sampleSize: trafficSample.value === "" ? null : Number(trafficSample.value),
+          source: trafficSource.value,
+        };
+        run(() => api("/competitor-research/traffic/import", { panelId: panel.id, rows: [row] }),
+          (result) => { trafficImportResult.replaceChildren(drawTrafficImportResult(result)); runTraffic(); });
+      }),
+      trafficImportResult,
+    );
+
+    /* market size import: only ever imported, never computed */
+    const marketSizeBox = el("details");
+    marketSizeBox.append(el("summary", "", L("Importer une taille de marché", "Import a market size")), el("p", "c-note", L(
+      "Une taille de marché n’est jamais calculée par GTM Growth : elle existe uniquement importée, en fourchette, avec sa source et sa date d’observation. Sans import, elle reste Unknown.",
+      "A market size is never computed by GTM Growth: it only exists imported, as a range, with its source and observation date. Without an import it stays Unknown.",
+    )));
+    const marketName = el("input"); marketName.size = 18; marketName.placeholder = L("Nom du marché (optionnel)", "Market name (optional)");
+    const sizeLow = el("input"); sizeLow.setAttribute("type", "number"); sizeLow.min = "0"; sizeLow.style.width = "110px";
+    const sizeHigh = el("input"); sizeHigh.setAttribute("type", "number"); sizeHigh.min = "0"; sizeHigh.style.width = "110px";
+    const sizeRangeBox = el("div"); sizeRangeBox.style.display = "flex"; sizeRangeBox.style.gap = "8px"; sizeRangeBox.append(sizeLow, sizeHigh);
+    const sizeUnit = el("input"); sizeUnit.size = 10; sizeUnit.value = "visits";
+    const sizeSource = el("input"); sizeSource.size = 24; sizeSource.placeholder = L("Source (obligatoire)", "Source (required)");
+    const sizeObservedAt = el("input"); sizeObservedAt.setAttribute("type", "date");
+    const marketSizeResult = el("div");
+    marketSizeBox.append(
+      field(L("Nom du marché", "Market name"), marketName),
+      field(L("Fourchette (bas ; haut)", "Range (low; high)"), sizeRangeBox),
+      field(L("Unité", "Unit"), sizeUnit),
+      field(L("Source", "Source"), sizeSource),
+      field(L("Date d’observation", "Observation date"), sizeObservedAt),
+      button(L("Importer la taille de marché", "Import the market size"), () => {
+        run(() => api("/competitor-research/market-size/import", {
+          panelId: panel.id,
+          marketName: marketName.value || undefined,
+          sizeLow: sizeLow.value === "" ? null : Number(sizeLow.value),
+          sizeHigh: sizeHigh.value === "" ? null : Number(sizeHigh.value),
+          unit: sizeUnit.value || undefined,
+          source: sizeSource.value,
+          observedAt: sizeObservedAt.value || undefined,
+        }), (result) => { marketSizeResult.replaceChildren(drawMarketSizeImportResult(result)); runTraffic(); });
+      }),
+      marketSizeResult,
+    );
+
+    /* the deterministic traffic and market view itself */
+    const trafficMethodCohorts = [];
+    const trafficMethodSelect = el("select");
+    trafficMethodSelect.setAttribute("aria-label", L("Cohorte de méthode", "Method cohort"));
+    const fillTrafficMethodOptions = (value) => {
+      trafficMethodSelect.replaceChildren();
+      const latest = el("option", "", L("Dernière cohorte observée", "Latest observed cohort"));
+      latest.value = "";
+      trafficMethodSelect.append(latest);
+      for (const cohort of trafficMethodCohorts) { const option = el("option", "", cohort); option.value = cohort; trafficMethodSelect.append(option); }
+      trafficMethodSelect.value = value ?? "";
+    };
+    fillTrafficMethodOptions("");
+    const trafficCohort = cohortControls(panel);
+    const trafficOutput = el("div");
+    const trafficViewBox = el("details");
+    trafficViewBox.append(el("summary", "", L("Vue trafic et marché", "Traffic and market view")));
+    trafficViewBox.append(
+      field(L("Cohorte de méthode (backlinks)", "Method cohort (backlinks)"), trafficMethodSelect),
+      trafficCohort.box,
+      button(L("Ouvrir la vue trafic et marché", "Open the traffic and market view"), () => runTraffic()),
+      trafficOutput,
+    );
+
+    function runTraffic() {
+      const body = { panelId: panel.id, ...trafficCohort.values() };
+      if (trafficMethodSelect.value) body.methodCohort = trafficMethodSelect.value;
+      run(() => api("/competitor-research/traffic-market", body), (result) => {
+        if (result.methodCohorts) {
+          trafficMethodCohorts.length = 0;
+          for (const cohort of result.methodCohorts) trafficMethodCohorts.push(cohort.methodCohort);
+          fillTrafficMethodOptions(result.methodCohort ?? trafficMethodSelect.value);
+        }
+        trafficOutput.replaceChildren(drawTrafficMarketOutput(result, { fillCohort: (cohort) => trafficCohort.fill(cohort), rerun: runTraffic }));
+      });
+    }
+
+    trafficBox.append(trafficImportBox, marketSizeBox, trafficViewBox);
+
+    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, trafficBox, computationsBox);
 
     function runGap() {
       if (!setSelect.value) { gapOutput.replaceChildren(note(L("Un ensemble de mots-clés déclaré est requis.", "A declared keyword set is required."))); return; }
@@ -1214,6 +1340,103 @@ export function renderCompetitorResearch({ api, me }) {
     }
     output.append(table);
     output.append(note(L("Aucun Authority Score n’est calculé ; un score importé d’un tiers serait affiché Importé avec sa source, jamais calculé par GTM Growth.", "No Authority Score is computed; an imported third-party score would be shown as Imported with its source, never computed by GTM Growth.")));
+    if (data.note) output.append(note(data.note));
+    return output;
+  };
+
+  /* ---- traffic and market output (CR-10): measured own point only, estimated competitor ranges, denominators everywhere ---- */
+  const drawTrafficImportResult = (result) => {
+    const wrap = el("div");
+    wrap.append(el("p", "c-note", L(`${result.added} relevé(s) ajouté(s), ${result.total} conservé(s).`, `${result.added} record(s) added, ${result.total} retained.`)));
+    if (result.duplicates?.length) {
+      wrap.append(el("p", "c-note", L("Doublons signalés avec le relevé conservé, jamais fusionnés :", "Duplicates reported with the kept record, never merged:")));
+      const list = el("ul", "c-list");
+      for (const duplicate of result.duplicates) list.append(el("li", "", `${duplicate.domain} — ${duplicate.periodStart} → ${duplicate.periodEnd} — ${duplicate.kind} (${L("relevé conservé", "kept record")} : ${duplicate.keptRecordId})`));
+      wrap.append(list);
+    }
+    wrap.append(note(result.note));
+    return wrap;
+  };
+
+  const drawMarketSizeImportResult = (result) => {
+    const wrap = el("div");
+    const marketSize = result.marketSize;
+    wrap.append(el("p", "c-note", L(
+      `Taille de marché importée : ${marketSize.marketName} — ${marketSize.sizeLow} → ${marketSize.sizeHigh} ${marketSize.unit} · ${L("source", "source")} : ${marketSize.source} · ${L("observée le", "observed on")} ${marketSize.observedAt}.`,
+      `Market size imported: ${marketSize.marketName} — ${marketSize.sizeLow} → ${marketSize.sizeHigh} ${marketSize.unit} · source: ${marketSize.source} · observed on ${marketSize.observedAt}.`,
+    )));
+    wrap.append(note(result.note));
+    return wrap;
+  };
+
+  const drawTrafficMarketOutput = (data, helpers) => {
+    const output = el("div");
+    if (data.refused) {
+      const refusal = el("section");
+      refusal.append(el("h4", "", L("Vue refusée : cohortes non appariées", "View refused: unmatched cohorts")));
+      const list = el("ul", "c-list");
+      for (const reason of data.incompatibilities ?? []) list.append(el("li", "", reason));
+      refusal.append(list, note(L("La vue trafic et marché est refusée avec les incompatibilités listées, jamais fusionnée en un graphique.", "The traffic and market view is refused with the incompatibilities listed, never merged into one chart.")));
+      if (data.observedCohort && helpers.fillCohort) refusal.append(button(L("Utiliser la cohorte observée", "Use the observed cohort"), () => { helpers.fillCohort(data.observedCohort); if (helpers.rerun) helpers.rerun(); }));
+      if (data.note) refusal.append(note(data.note));
+      output.append(refusal);
+      return output;
+    }
+    const unknownCell = (value) => (value === null || value === undefined ? L("Inconnu", "Unknown") : String(value));
+    const cohort = data.cohort;
+    output.append(el("h4", "", `${data.metricVersion} · ${cohort ? `${cohort.engine} · ${cohort.market} · ${cohort.locale} · ${cohort.device} · top ${cohort.depth} · ${cohort.windowStart} → ${cohort.windowEnd}` : L("aucune cohorte d’observations retenue", "no retained observation cohort")} · ${L("cohorte de méthode", "method cohort")} : ${data.methodCohort ?? L("aucune", "none")} · ${L("panneau v", "panel v")}${data.panel?.version ?? "—"}`));
+    if (data.comparableWindows === false) output.append(note(L("Fenêtres de trafic différentes : chaque relevé garde sa fenêtre, elles ne sont jamais fusionnées en un graphique.", "Different traffic windows: every record keeps its window, they are never merged into one chart.")));
+    // Per-domain traffic: the own domain alone can be Measured with a point; a
+    // competitor is only ever Estimated with a range; no record = Unknown.
+    for (const row of data.rows ?? []) {
+      const card = el("section");
+      card.append(el("h5", "", `${row.domain}${row.isOwn ? L(" (nous)", " (us)") : ""}`));
+      if (row.kind === null || row.kind === undefined) {
+        card.append(el("p", "", `${L("Trafic", "Traffic")} : ${L("Inconnu", "Unknown")}`));
+        if (row.unknownReason) card.append(note(row.unknownReason));
+      } else {
+        const range = `${unknownCell(row.visitsLow)} → ${unknownCell(row.visitsHigh)}`;
+        const visits = row.kind === "measured" ? (row.visitsPoint === null || row.visitsPoint === undefined ? range : String(row.visitsPoint)) : range;
+        const kindLabel = row.kind === "measured" ? L("Mesuré", "Measured") : L("Estimé", "Estimated");
+        card.append(el("p", "", `${L("Visites", "Visits")} : ${visits} (${kindLabel}) · ${row.periodStart} → ${row.periodEnd}`));
+        card.append(el("p", "", `${L("Méthode", "Method")} : ${row.method ?? L("aucune", "none")} · ${L("source", "source")} : ${row.source ?? L("aucune", "none")} · ${L("confiance", "confidence")} : ${unknownCell(row.confidence)}${row.sampleSize === null || row.sampleSize === undefined ? "" : ` · ${L("échantillon", "sample")} : ${row.sampleSize}`}`));
+        if (row.kind === "estimated") card.append(note(L("Estimation importée avec sa méthode et sa source : jamais un point mesuré, jamais le trafic réel du concurrent.", "An imported estimate with its method and source: never a measured point, never the competitor's real traffic.")));
+        if (row.channels && Object.keys(row.channels).length) {
+          card.append(el("p", "c-note", L("Canaux (tels qu’importés) :", "Channels (as imported):")));
+          const channels = el("ul", "c-list");
+          for (const [channel, value] of Object.entries(row.channels)) channels.append(el("li", "", `${channel} : ${value === null || value === undefined ? L("Inconnu", "Unknown") : String(value)}`));
+          card.append(channels);
+        }
+      }
+      const drawer = el("details");
+      drawer.append(el("summary", "", L("Preuves", "Evidence")));
+      const evidenceList = el("ul", "c-list");
+      evidenceList.append(el("li", "", `${L("Relevé (preuve)", "Record (evidence)")} : ${row.evidenceId ?? L("aucune", "none")}`));
+      drawer.append(evidenceList);
+      card.append(drawer);
+      output.append(card);
+    }
+    // Observed market: declared panel players only, shares with their
+    // denominators, an imported market size or Unknown, never an audience.
+    const market = data.market ?? {};
+    const marketCard = el("section");
+    marketCard.append(el("h5", "", L("Marché observé (acteurs du panneau déclaré uniquement)", "Observed market (declared panel players only)")));
+    marketCard.append(el("p", "", `${L("Acteurs", "Players")} : ${(market.players ?? []).map((player) => player.domain).join(", ") || L("aucun", "none")}`));
+    const keywordTotal = data.summary?.observedKeywordsTotal ?? null;
+    const keywordShares = (market.keywordShares ?? []).map((share) => `${share.domain} : ${share.observedKeywords === null || share.observedKeywords === undefined ? L("Inconnu", "Unknown") : share.observedKeywords} / ${unknownCell(keywordTotal)} = ${share.share === null || share.share === undefined ? L("Inconnue", "Unknown") : `${share.share}%`}`);
+    marketCard.append(el("p", "", `${L("Part de mots-clés observés", "Share of observed keywords")} (${L("dénominateur", "denominator")} : ${unknownCell(keywordTotal)}) — ${keywordShares.join(" · ") || L("aucune cohorte", "no cohort")}`));
+    const edgesTotal = data.summary?.edgesTotal ?? null;
+    const backlinkShares = (market.backlinkShares ?? []).map((share) => `${share.domain} : ${share.edges === null || share.edges === undefined ? L("Inconnu", "Unknown") : share.edges} / ${unknownCell(edgesTotal)} = ${share.share === null || share.share === undefined ? L("Inconnue", "Unknown") : `${share.share}%`}`);
+    marketCard.append(el("p", "", `${L("Part de l’échantillon de backlinks", "Share of the backlink sample")} (${L("dénominateur", "denominator")} : ${unknownCell(edgesTotal)}) — ${backlinkShares.join(" · ") || L("aucun échantillon", "no sample")}`));
+    const marketSize = market.marketSize;
+    if (marketSize) marketCard.append(el("p", "", `${L("Taille de marché importée", "Imported market size")} : ${marketSize.marketName} — ${marketSize.sizeLow} → ${marketSize.sizeHigh} ${marketSize.unit} · ${L("source", "source")} : ${marketSize.source} · ${L("observée le", "observed on")} ${marketSize.observedAt}`));
+    else marketCard.append(note(L("Aucune taille de marché importée : elle reste Unknown, jamais calculée, jamais inventée.", "No market size imported: it stays Unknown, never computed, never invented.")));
+    const overlap = data.overlap ?? {};
+    marketCard.append(el("p", "", `${L("Recoupement de mots-clés avec le domaine propre", "Keyword overlap with the own domain")} : ${(overlap.keywords ?? []).map((entry) => `${entry.domain} : ${entry.sharedWithOwn === null || entry.sharedWithOwn === undefined ? L("Inconnu", "Unknown") : entry.sharedWithOwn}`).join(" · ") || L("aucun concurrent déclaré", "no competitor declared")}`));
+    marketCard.append(el("p", "", `${L("Domaines référents partagés", "Shared referring domains")} : ${(overlap.referringDomains ?? []).map((entry) => `${entry.domain} : ${entry.sharedWithOwn === null || entry.sharedWithOwn === undefined ? L("Inconnu", "Unknown") : entry.sharedWithOwn}`).join(" · ") || L("aucun concurrent déclaré", "no competitor declared")}`));
+    marketCard.append(note(L("Le recoupement est un recoupement observé de mots-clés et de domaines référents, jamais une audience réelle.", "The overlap is an observed overlap of keywords and referring domains, never a real audience.")));
+    output.append(marketCard);
+    output.append(note(`${L("Confiance", "Confidence")} : ${unknownCell(data.summary?.confidence)} — ${L("moyenne uniquement si chaque côté déclaré a un relevé dans une seule fenêtre identique, sinon faible.", "medium only when every declared side has a record in one identical window, otherwise low.")}`));
     if (data.note) output.append(note(data.note));
     return output;
   };
