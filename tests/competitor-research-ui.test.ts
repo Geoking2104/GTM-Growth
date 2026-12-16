@@ -9,7 +9,13 @@ function dom(lang = "en") {
   Object.defineProperty(window.HTMLSelectElement.prototype, "value", {
     configurable: true,
     get() { return [...this.options].find(o => o.selected)?.value || ""; },
-    set(value) { for (const option of this.options) option.selected = option.value === value; },
+    // linkedom's option.selected setter deselects the currently selected sibling as a
+    // side effect, so a naive per-option loop loses the target selection: clear every
+    // option first, then select the matching one last.
+    set(value) {
+      for (const option of this.options) option.removeAttribute("selected");
+      for (const option of this.options) if (option.value === value) { option.setAttribute("selected", ""); break; }
+    },
   });
   vi.stubGlobal("document", document);
   vi.stubGlobal("window", window);
@@ -80,7 +86,7 @@ const openPanelView = async (api: any, document: Document, me = admin) => {
   document.body.append(box);
   await vi.waitFor(() => expect(box.textContent).toContain("Offre CRM — acme.fr"));
   (box.querySelector("button") as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(box.textContent).toContain("Concurrents déclarés"));
+  await vi.waitFor(() => expect(box.textContent).toContain("beta.fr — Beta"));
   return box;
 };
 

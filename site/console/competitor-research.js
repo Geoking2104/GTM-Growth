@@ -30,7 +30,12 @@ const METHOD_LABELS = { "serp-import": ["Import SERP", "SERP import"], "partner-
 
 const gapBadge = (type) => {
   const b = el("span", "cr-gap-badge");
-  b.setAttribute("style", `border:1px solid ${GAP_COLOURS[type]};color:${GAP_COLOURS[type]};border-radius:999px;padding:0 8px;font-size:12px;white-space:nowrap`);
+  b.style.border = `1px solid ${GAP_COLOURS[type]}`;
+  b.style.color = GAP_COLOURS[type];
+  b.style.borderRadius = "999px";
+  b.style.padding = "0 8px";
+  b.style.fontSize = "12px";
+  b.style.whiteSpace = "nowrap";
   b.textContent = L(...GAP_LABELS[type]);
   b.setAttribute("aria-label", `${L("Type d’écart", "Gap type")} : ${L(...GAP_LABELS[type])}`);
   return b;
@@ -45,7 +50,18 @@ const select = (options, value, change, ariaLabel) => {
   return s;
 };
 
-const dot = (colour) => { const d = el("span"); d.setAttribute("aria-hidden", "true"); d.setAttribute("style", `display:inline-block;width:10px;height:10px;border-radius:50%;background:${colour || "#5f6368"};margin-right:6px;vertical-align:middle`); return d; };
+const dot = (colour) => {
+  const d = el("span");
+  d.setAttribute("aria-hidden", "true");
+  d.style.display = "inline-block";
+  d.style.width = "10px";
+  d.style.height = "10px";
+  d.style.borderRadius = "50%";
+  d.style.background = colour || "#5f6368";
+  d.style.marginRight = "6px";
+  d.style.verticalAlign = "middle";
+  return d;
+};
 
 /** One cohort bar (engine, market, locale, device, depth, equal window): a
  * comparison only ever lives inside one matched cohort, so the import and the
@@ -59,7 +75,10 @@ const cohortControls = (panel) => {
   const start = el("input"); start.setAttribute("type", "date");
   const end = el("input"); end.setAttribute("type", "date");
   const box = el("div");
-  box.setAttribute("style", "display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end");
+  box.style.display = "flex";
+  box.style.flexWrap = "wrap";
+  box.style.gap = "8px";
+  box.style.alignItems = "flex-end";
   box.append(field(L("Moteur", "Engine"), engine), field(L("Marché", "Market"), market), field(L("Langue", "Locale"), locale), field(L("Appareil", "Device"), device), field(L("Profondeur", "Depth"), depth), field(L("Du", "From"), start), field(L("Au", "To"), end));
   return {
     box,
@@ -71,11 +90,22 @@ const cohortControls = (panel) => {
 /** Parse one authorized import from documented lines:
  * `keyword; domain; position; date (YYYY-MM-DD); url (optional)`.
  * An empty position means "observed, outside the declared depth": it stays an
- * observation, never a zero position. */
+ * observation, never a zero position. The position field may also be omitted
+ * entirely (`keyword; domain; date; url`): a third field that is not a number
+ * is the date, the position stays unknown, never guessed, never zero. */
 export function parseObservations(text) {
   return text.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
-    const [keyword = "", domain = "", position = "", observedAt = "", url = ""] = line.split(";").map((part) => part.trim());
-    return { keyword, domain, position: position === "" ? null : Number(position), observedAt, url: url || null };
+    const parts = line.split(";").map((part) => part.trim());
+    const [keyword = "", domain = ""] = parts;
+    const noPosition = parts.length > 2 && parts[2] !== "" && Number.isNaN(Number(parts[2]));
+    const rawPosition = noPosition ? "" : parts[2] ?? "";
+    return {
+      keyword,
+      domain,
+      position: rawPosition === "" ? null : Number(rawPosition),
+      observedAt: (noPosition ? parts[2] : parts[3]) ?? "",
+      url: (noPosition ? parts[3] : parts[4]) || null,
+    };
   });
 }
 
@@ -237,7 +267,7 @@ export function renderCompetitorResearch({ api, me }) {
 
     /* authorized import: bounded, operator-triggered, one cohort per run */
     const importBox = el("details");
-    importBox.append(el("summary", "", L("Importer des observations", "Import observations")), el("p", "c-note", L("Import autorisé, borné (1000 par lot), déclenché par vous : aucun scraping, aucune collecte autonome. Une observation par ligne : mot-clé ; domaine ; position (1 à 1000, vide = non observé dans la profondeur) ; date (AAAA-MM-JJ) ; URL (optionnelle).", "Authorized, bounded import (1000 per run), triggered by you: no scraping, no autonomous collection. One observation per line: keyword; domain; position (1 to 1000, empty = not observed within the depth); date (YYYY-MM-DD); URL (optional).")));
+    importBox.append(el("summary", "", L("Importer des observations", "Import observations")), el("p", "c-note", L("Import autorisé, borné (1000 par lot), déclenché par vous : aucun scraping, aucune collecte autonome. Une observation par ligne : mot-clé ; domaine ; position (1 à 1000, vide = non observé dans la profondeur) ; date (AAAA-MM-JJ) ; URL (optionnelle). La position peut être omise : mot-clé ; domaine ; date ; URL.", "Authorized, bounded import (1000 per run), triggered by you: no scraping, no autonomous collection. One observation per line: keyword; domain; position (1 to 1000, empty = not observed within the depth); date (YYYY-MM-DD); URL (optional). The position may be omitted: keyword; domain; date; URL.")));
     const importCohort = cohortControls(panel);
     if (imported?.cohort) importCohort.fill(imported.cohort);
     const method = select(Object.entries(METHOD_LABELS).map(([v, lab]) => [v, L(...lab)]), "serp-import", () => {});
