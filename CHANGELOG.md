@@ -226,6 +226,32 @@
   auto-fetched, every view and every import is triggered by the operator.
   FR/EN parity, CSP-safe styling, member-level screens over member-level
   routes.
+- Competitor Research Studio: advertising research backend (CR-11): a
+  versioned (`ads-v1`) deterministic advertising research module behind the
+  fail-closed `COMPETITOR_ADS_V1` flag (off by default, a missing or mistyped
+  value never enables it): a bounded operator-triggered paid observation
+  import (SERP ad sighting, Google Ads read-only export or manual ad library
+  reading — no scraping, no autonomous collection) of paid keywords per panel
+  domain with their ad-block position (1-10), landing page and copy, where
+  ad copies are stored verbatim with their method and their sighting dates and
+  are never rewritten — a copy seen again only gains a dated sighting, its
+  text never moves — and duplicates (keyword, domain, date) are reported with
+  the kept observation, never merged; an imported spend range per domain
+  (a range with its source, period and currency, or a refusal — spend is
+  never estimated by GTM Growth, without an import it stays Unknown); and the
+  `ads-v1` view: paid keywords with their first/last seen dates and latest
+  observed position, a position change only on matched equal windows of the
+  same length (previous auto-selected or explicit, an explicit previous window
+  without import is a refusal, never zero-filled), the verbatim ad copy
+  gallery with its sighting history, the competitors tab with observed paid
+  keyword overlap (shared and unique, null when the own side has no paid
+  observation, never a zero overlap), the landing pages tab with observed
+  keyword and copy counts, imported spend ranges or null, and Unknown with
+  its reason when nothing was imported (never zero). An unmatched requested
+  window is refused with the incompatibilities listed and the observed cohort
+  offered. Everything is exposed to the tenant-scoped competition MCP
+  (`competitor_ads_get`) and to member-level console routes; nothing is
+  fetched before an operator-triggered import.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —

@@ -25,14 +25,22 @@ import {
   GAP_RETAINED_MAX,
   GAP_SAMPLE_MINIMUM_DEFAULT,
   OBSERVATION_IMPORT_MAX,
+  ADS_IMPORT_MAX,
+  ADS_METRIC_VERSION,
   POSITION_TRACKING_METRIC_VERSION,
   TRAFFIC_IMPORT_MAX,
   TRAFFIC_MARKET_METRIC_VERSION,
   createBacklinkProspect,
+  importAdObservations,
+  importAdSpend,
   importBacklinkEdges,
   importMarketSize,
   importTrafficRecords,
   listBacklinkProspects,
+  listAdCohorts,
+  listAdCopies,
+  listAdObservations,
+  listAdSpends,
   listMarketSizes,
   listPanelBacklinks,
   listPanelMethodCohorts,
@@ -59,6 +67,11 @@ import {
   type BacklinkVerification,
   type CohortDescriptor,
   type CompetitorPanelRow,
+  type AdCopyRow,
+  type AdObservationInput,
+  type AdObservationRow,
+  type AdSpendRow,
+  type AdsMethod,
   type FeasibilityKind,
   type GapType,
   type IntentKind,
@@ -944,6 +957,184 @@ export function computeTrafficMarket(input: {
   };
 }
 
+/* ---------------- ads-v1 engine (CR-11) ---------------- */
+
+/** The advertising research module is behind an explicit, fail-closed flag:
+ * off unless the operator sets COMPETITOR_ADS_V1=true. A missing or mistyped
+ * value never enables the module. */
+export function adsFlagEnabled(): boolean {
+  return String(process.env.COMPETITOR_ADS_V1 ?? "").trim().toLowerCase() === "true";
+}
+
+/** One paid keyword row: the latest retained paid sighting of one (domain,
+ * keyword) pair inside the window. firstSeen/lastSeen are the retained
+ * sighting dates of the pair in the window; the position change is only ever
+ * computed on a matched equal window, never across a gap. */
+export interface AdsPaidKeywordRow {
+  domain: string;
+  keyword: string;
+  norm: string;
+  position: number | null;
+  observedAt: string | null;
+  firstSeenAt: string | null;
+  lastSeenAt: string | null;
+  landingPage: string | null;
+  adCopyId: string | null;
+  previousPosition: number | null;
+  /** previous - current, matched equal windows only: positive = moved up,
+   * negative = moved down. Null = no matched pair: never zero, never a proof
+   * of absence. */
+  positionChange: number | null;
+}
+
+/** Competitors tab: observed paid keyword overlap. sharedWithOwn is null when
+ * the own domain has no paid observation in the window: an absent own side is
+ * never a zero overlap. spend is the latest imported range or null: never
+ * estimated by GTM Growth. */
+export interface AdsCompetitorRow {
+  domain: string;
+  isOwn: boolean;
+  paidKeywords: number;
+  sharedWithOwn: number | null;
+  uniqueKeywords: number | null;
+  spend: AdSpendRow | null;
+}
+
+/** Landing pages tab: observed paid landing pages, with their observed
+ * keyword and copy counts and their latest retained sighting. */
+export interface AdsLandingPageRow {
+  landingPage: string;
+  domains: string[];
+  paidKeywords: number;
+  adCopies: number;
+  lastSeenAt: string;
+}
+
+export interface AdsComputation {
+  computationId: string;
+  panelId: string;
+  panelVersion: number;
+  metricVersion: string;
+  cohort: CohortDescriptor | null;
+  previousCohort: CohortDescriptor | null;
+  paidKeywords: AdsPaidKeywordRow[];
+  adCopies: AdCopyRow[];
+  competitors: AdsCompetitorRow[];
+  landingPages: AdsLandingPageRow[];
+  unknownReason: string | null;
+  confidence: "low" | "medium";
+  summary: { observations: number; copies: number; spends: number; matchedPairs: number };
+}
+
+/** Deterministic advertising research (`ads-v1`): paid keywords observed in
+ * the window, verbatim ad copies with their sighting history, observed
+ * keyword overlap between the panel domains, observed landing pages and the
+ * imported spend ranges. Spend is never estimated; an unobserved side stays
+ * Unknown with its reason, never zero; a position change only exists on a
+ * matched equal window. */
+export function computeAds(input: {
+  panel: CompetitorPanelRow;
+  cohort: CohortDescriptor | null;
+  previousCohort: CohortDescriptor | null;
+  observations: AdObservationRow[];
+  previousObservations: AdObservationRow[];
+  copies: AdCopyRow[];
+  spends: AdSpendRow[];
+}): AdsComputation {
+  const panel = input.panel;
+  const domains = [panel.ownDomain, ...panel.competitors.map((c) => c.domain)];
+  // Latest retained sighting per (domain, keyword) inside the window.
+  const latest = new Map<string, AdObservationRow>();
+  for (const obs of [...input.observations].sort((a, b) => a.observedAt.localeCompare(b.observedAt) || a.observationId.localeCompare(b.observationId))) {
+    latest.set(`${obs.domain}|${obs.norm}`, obs);
+  }
+  const latestPrevious = new Map<string, AdObservationRow>();
+  for (const obs of [...input.previousObservations].sort((a, b) => a.observedAt.localeCompare(b.observedAt) || a.observationId.localeCompare(b.observationId))) {
+    latestPrevious.set(`${obs.domain}|${obs.norm}`, obs);
+  }
+  let matchedPairs = 0;
+  const paidKeywords: AdsPaidKeywordRow[] = [...latest.entries()].map(([pairKey, obs]) => {
+    const seen = input.observations.filter((o) => o.domain === obs.domain && o.norm === obs.norm);
+    const firstSeenAt = seen.reduce((min, o) => (o.observedAt < min ? o.observedAt : min), seen[0].observedAt);
+    const lastSeenAt = seen.reduce((max, o) => (o.observedAt > max ? o.observedAt : max), seen[0].observedAt);
+    const previous = latestPrevious.get(pairKey) ?? null;
+    if (previous) matchedPairs += 1;
+    return {
+      domain: obs.domain,
+      keyword: obs.keyword,
+      norm: obs.norm,
+      position: obs.position,
+      observedAt: obs.observedAt,
+      firstSeenAt,
+      lastSeenAt,
+      landingPage: obs.landingPage,
+      adCopyId: obs.adCopyId,
+      previousPosition: previous ? previous.position : null,
+      positionChange: previous ? previous.position - obs.position : null,
+    };
+  }).sort((a, b) => a.domain.localeCompare(b.domain) || a.keyword.localeCompare(b.keyword));
+  // Observed paid keyword sets per domain: the denominator of the overlap.
+  const normsByDomain = new Map<string, Set<string>>(domains.map((d): [string, Set<string>] => [d, new Set()]));
+  for (const obs of input.observations) normsByDomain.get(obs.domain)!.add(obs.norm);
+  const ownNorms = normsByDomain.get(panel.ownDomain)!;
+  const ownHasAds = ownNorms.size > 0;
+  // Latest imported spend range per domain: imported or null, never estimated.
+  const spendByDomain = new Map<string, AdSpendRow>();
+  for (const spend of [...input.spends].sort((a, b) => a.periodEnd.localeCompare(b.periodEnd) || a.periodStart.localeCompare(b.periodStart) || a.spendId.localeCompare(b.spendId))) {
+    spendByDomain.set(spend.domain, spend);
+  }
+  const competitors: AdsCompetitorRow[] = domains.map((domain) => {
+    const norms = normsByDomain.get(domain)!;
+    // An observed overlap, never an audience overlap; null when the own side
+    // has no paid observation in the window.
+    const shared = ownHasAds ? [...norms].filter((norm) => ownNorms.has(norm)).length : null;
+    return {
+      domain,
+      isOwn: domain === panel.ownDomain,
+      paidKeywords: norms.size,
+      sharedWithOwn: shared,
+      uniqueKeywords: shared !== null ? norms.size - shared : null,
+      spend: spendByDomain.get(domain) ?? null,
+    };
+  });
+  const landingMap = new Map<string, { domains: Set<string>; norms: Set<string>; copies: Set<string>; lastSeenAt: string }>();
+  for (const obs of input.observations) {
+    if (!obs.landingPage) continue;
+    const entry = landingMap.get(obs.landingPage) ?? { domains: new Set(), norms: new Set(), copies: new Set(), lastSeenAt: obs.observedAt };
+    entry.domains.add(obs.domain);
+    entry.norms.add(obs.norm);
+    if (obs.adCopyId) entry.copies.add(obs.adCopyId);
+    if (obs.observedAt > entry.lastSeenAt) entry.lastSeenAt = obs.observedAt;
+    landingMap.set(obs.landingPage, entry);
+  }
+  const landingPages: AdsLandingPageRow[] = [...landingMap.entries()].map(([landingPage, entry]) => ({
+    landingPage,
+    domains: [...entry.domains].sort(),
+    paidKeywords: entry.norms.size,
+    adCopies: entry.copies.size,
+    lastSeenAt: entry.lastSeenAt,
+  })).sort((a, b) => b.paidKeywords - a.paidKeywords || a.landingPage.localeCompare(b.landingPage));
+  const anyObservations = input.observations.length > 0;
+  const everyDomainObserved = domains.every((domain) => normsByDomain.get(domain)!.size > 0);
+  return {
+    computationId: hash(`${panel.id}|${panel.version}|ads|${input.cohort ? cohortKey(input.cohort) : "none"}|${input.previousCohort ? cohortKey(input.previousCohort) : "none"}|${input.observations.length}|${input.previousObservations.length}|${input.copies.length}|${input.spends.length}`).slice(0, 32),
+    panelId: panel.id,
+    panelVersion: panel.version,
+    metricVersion: ADS_METRIC_VERSION,
+    cohort: input.cohort,
+    previousCohort: input.previousCohort,
+    paidKeywords,
+    // Verbatim gallery: every retained copy with its own sighting history,
+    // latest sighting first. The text never changes after import.
+    adCopies: [...input.copies].sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt) || a.copyId.localeCompare(b.copyId)),
+    competitors,
+    landingPages,
+    unknownReason: anyObservations ? null : "aucune observation publicitaire importée pour cette fenêtre : les mots-clés payants restent Unknown, jamais zéro, jamais devinés",
+    confidence: anyObservations && everyDomainObserved ? "medium" : "low",
+    summary: { observations: input.observations.length, copies: input.copies.length, spends: input.spends.length, matchedPairs },
+  };
+}
+
 /* ---------------- console routes ---------------- */
 
 const tenantOf = (ctx: HandlerContext) => {
@@ -963,6 +1154,9 @@ const ATLAS_NOTE = "Atlas calculé en local dans une seule cohorte appariée et 
 const TRAFFIC_IMPORT_NOTE = "Import autorisé de relevés de trafic, borné et déclenché par vous : le domaine propre seul peut être importé comme mesuré (GA4, GSC ou relevé manuel), un concurrent uniquement comme estimé avec sa méthode et sa source, jamais comme mesuré. Les doublons (domaine, période, nature) sont signalés avec le relevé conservé, jamais fusionnés. Rien n’est récupéré sans un import que vous déclenchez.";
 const MARKET_SIZE_NOTE = "Taille de marché importée avec sa source et sa date d’observation : jamais calculée par GTM Growth, jamais présentée comme mesurée. Sans import, elle reste Unknown, aucune taille n’est inventée.";
 const TRAFFIC_MARKET_NOTE = "Trafic et marché calculés en local à partir des relevés importés et des observations conservées : le trafic concurrent reste toujours Estimé (méthode et source affichées), le trafic propre seul peut être Mesuré. Aucune taille de marché n’est inventée : sans import, elle reste Unknown. Le marché ne liste que les acteurs du panneau déclaré, les parts sont des parts d’observations (mots-clés observés, échantillon de backlinks) avec leur dénominateur, le recoupement est un recoupement observé, jamais une audience réelle. Des fenêtres différentes sont signalées : chaque trafic reste avec sa fenêtre, jamais fusionné en un graphique.";
+const ADS_IMPORT_NOTE = "Import publicitaire autorisé, borné et déclenché par vous (observation d’annonce SERP datée, export Google Ads en lecture seule ou relevé manuel de bibliothèque d’annonces) : aucun scraping, aucune collecte autonome. Les copies publicitaires sont conservées verbatim avec leur méthode et leurs dates, jamais réécrites ; une copie revue gagne une observation datée, son texte ne change jamais. Les doublons (mot-clé, domaine, date) sont signalés avec l’observation conservée, jamais fusionnés. La dépense n’est jamais estimée par GTM Growth : elle n’existe qu’importée, avec sa source et sa fourchette.";
+const ADS_SPEND_NOTE = "Dépense publicitaire importée en fourchette avec sa source, sa période et sa devise : jamais estimée par GTM Growth, jamais présentée comme mesurée. Sans import, la dépense reste Unknown, aucun montant n’est inventé.";
+const ADS_NOTE = "Vue publicitaire calculée en local à partir des observations importées : mots-clés payants observés, copies verbatim jamais réécrites sans approbation, pages de destination observées. Le changement de position n’est comparé que sur des fenêtres appariées de même longueur (même domaine, même mot-clé) : une paire non appariée reste Unknown, jamais zéro. Le recoupement de mots-clés payants est un recoupement observé avec son dénominateur, jamais une part d’audience. La dépense n’est jamais estimée : elle n’apparaît qu’importée avec sa source et sa fourchette. Le module publicitaire est derrière le drapeau COMPETITOR_ADS_V1, désactivé par défaut.";
 
 /** Cohort from the request body, falling back to the panel's declared
  * engine/market/locale/device/depth when the request is less specific. */
@@ -1647,6 +1841,142 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
         methodCohorts,
         ...computation, // carries metricVersion: TRAFFIC_MARKET_METRIC_VERSION
         note: TRAFFIC_MARKET_NOTE,
+      };
+    } },
+
+    /** Bounded paid observation import (flag-gated): SERP ad sightings, Google
+     * Ads read-only exports or manual ad library readings. Copies are stored
+     * verbatim with their source and dates; duplicates are reported with the
+     * retained observation, never merged; spend is never estimated. */
+    { path: "/competitor-research/ads/import", needsUrl: false, handler: async (ctx) => {
+      if (!adsFlagEnabled()) throw new Error("Module publicitaire non activé : définissez COMPETITOR_ADS_V1=true pour activer les imports et vues publicitaires (désactivé par défaut).");
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const cohort = cohortFromBody(ctx.body);
+      const rawRows = Array.isArray(ctx.body.rows) ? (ctx.body.rows as unknown[]) : [];
+      if (!rawRows.length) throw new Error("Au moins une observation publicitaire est requise.");
+      if (rawRows.length > ADS_IMPORT_MAX) throw new Error(`${ADS_IMPORT_MAX} observations publicitaires maximum par import.`);
+      const rows: AdObservationInput[] = rawRows.map((raw) => {
+        const row = (typeof raw === "string" ? { keyword: raw } : raw) as Record<string, unknown>;
+        const keyword = typeof row.keyword === "string" ? row.keyword : "";
+        if (!keyword.trim()) throw new Error("Mot-clé requis pour chaque observation publicitaire.");
+        const method = typeof row.method === "string" ? row.method : "serp-ad-import";
+        if (!["serp-ad-import", "google-ads-import", "manual"].includes(method)) throw new Error("Méthode publicitaire non autorisée (serp-ad-import, google-ads-import ou manual).");
+        return {
+          keyword,
+          domain: typeof row.domain === "string" ? row.domain : "",
+          position: row.position,
+          landingPage: typeof row.landingPage === "string" ? row.landingPage : undefined,
+          headline: typeof row.headline === "string" ? row.headline : undefined,
+          description: typeof row.description === "string" ? row.description : undefined,
+          displayUrl: typeof row.displayUrl === "string" ? row.displayUrl : undefined,
+          observedAt: typeof row.observedAt === "string" ? row.observedAt : "",
+          method: method as AdsMethod,
+        };
+      });
+      const result = importAdObservations(tenant.id, panelId, cohort, rows, ctx.user?.sub ?? null);
+      return {
+        ...result,
+        cohort,
+        note: ADS_IMPORT_NOTE,
+      };
+    } },
+
+    /** One operator-imported spend range (flag-gated): a range with its source,
+     * period and currency, or a refusal. Spend is never estimated by GTM
+     * Growth, so without an import it simply stays Unknown. */
+    { path: "/competitor-research/ads/spend/import", needsUrl: false, handler: async (ctx) => {
+      if (!adsFlagEnabled()) throw new Error("Module publicitaire non activé : définissez COMPETITOR_ADS_V1=true pour activer les imports et vues publicitaires (désactivé par défaut).");
+      const tenant = tenantOf(ctx);
+      const spend = importAdSpend(tenant.id, {
+        panelId: str(ctx.body.panelId) ?? "",
+        domain: str(ctx.body.domain) ?? "",
+        spendLow: ctx.body.spendLow,
+        spendHigh: ctx.body.spendHigh,
+        currency: str(ctx.body.currency),
+        periodStart: str(ctx.body.periodStart) ?? "",
+        periodEnd: str(ctx.body.periodEnd) ?? "",
+        source: str(ctx.body.source) ?? "",
+        confidence: str(ctx.body.confidence),
+        note: str(ctx.body.note),
+      }, ctx.user?.sub ?? null);
+      return { spend, note: ADS_SPEND_NOTE };
+    } },
+
+    /** Deterministic advertising research view (`ads-v1`, flag-gated): paid
+     * keywords observed in the window, verbatim ad copies, observed keyword
+     * overlap between panel domains, observed landing pages and imported
+     * spend ranges. A position change only exists on matched equal windows;
+     * without an import the view answers Unknown, never zero. */
+    { path: "/competitor-research/ads", needsUrl: false, handler: async (ctx) => {
+      if (!adsFlagEnabled()) throw new Error("Module publicitaire non activé : définissez COMPETITOR_ADS_V1=true pour activer les imports et vues publicitaires (désactivé par défaut).");
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const panel = getCompetitorPanel(tenant.id, panelId);
+      if (panel.status !== "active") throw new Error("Panneau archivé : les preuves et calculs conservés restent consultables, aucune nouvelle comparaison.");
+      const adCohorts = listAdCohorts(tenant.id, panelId);
+      // Without an explicit window, the latest observed ad window of the panel
+      // is the only honest default: the view never crosses cohorts.
+      const explicit = Boolean(str(ctx.body.windowStart) && str(ctx.body.windowEnd));
+      const requested = explicit ? cohortFromBody(ctx.body, panel) : adCohorts.length ? adCohorts[0].cohort : null;
+      let observations: AdObservationRow[] = [];
+      if (requested) {
+        observations = listAdObservations(tenant.id, panelId).filter((o) => cohortKey(o.cohort) === cohortKey(requested));
+        if (!observations.length && adCohorts.length) {
+          return {
+            refused: true,
+            incompatibilities: cohortIncompatibilities(requested, adCohorts[0].cohort),
+            observedCohort: adCohorts[0].cohort,
+            note: "Cohortes publicitaires non appariées : la vue Ads est refusée avec les incompatibilités listées, jamais fusionnée.",
+          };
+        }
+      }
+      // Previous window: explicit, or the latest other window of the same
+      // length strictly before the requested one. An explicit previous window
+      // without any retained import is a refusal, never an empty comparison.
+      let previousCohort: CohortDescriptor | null = null;
+      let previousObservations: AdObservationRow[] = [];
+      const explicitPrevious = Boolean(str(ctx.body.previousWindowStart) && str(ctx.body.previousWindowEnd));
+      if (requested && explicitPrevious) {
+        const prev = validateCohort({
+          engine: str(ctx.body.engine) ?? requested.engine,
+          market: str(ctx.body.market) ?? requested.market,
+          locale: str(ctx.body.locale) ?? requested.locale,
+          device: str(ctx.body.device) ?? requested.device,
+          depth: ctx.body.depth !== undefined ? ctx.body.depth : requested.depth,
+          windowStart: str(ctx.body.previousWindowStart) ?? "",
+          windowEnd: str(ctx.body.previousWindowEnd) ?? "",
+        });
+        previousCohort = prev;
+        const previousIncompatibilities = trackingIncompatibilities(requested, prev);
+        if (previousIncompatibilities.length) throw new Error(`Fenêtre précédente non comparable : ${previousIncompatibilities.join(" ; ")}.`);
+        previousObservations = listAdObservations(tenant.id, panelId).filter((o) => cohortKey(o.cohort) === cohortKey(prev));
+        if (!previousObservations.length) {
+          return {
+            refused: true,
+            incompatibilities: ["fenêtre précédente demandée sans observation publicitaire importée"],
+            requestedCohort: requested,
+            previousCohort,
+            note: "Fenêtre précédente sans import publicitaire conservé : la comparaison de positions est refusée, jamais remplie de zéros.",
+          };
+        }
+      } else if (requested) {
+        const candidate = adCohorts.find((c) => cohortKey(c.cohort) !== cohortKey(requested) && trackingIncompatibilities(requested, c.cohort).length === 0);
+        if (candidate) {
+          previousCohort = candidate.cohort;
+          previousObservations = listAdObservations(tenant.id, panelId).filter((o) => cohortKey(o.cohort) === cohortKey(candidate.cohort));
+        }
+      }
+      const copies = listAdCopies(tenant.id, panelId);
+      const spends = listAdSpends(tenant.id, panelId);
+      const computation = computeAds({ panel, cohort: requested, previousCohort, observations, previousObservations, copies, spends });
+      return {
+        panel: { id: panel.id, version: panel.version, ownDomain: panel.ownDomain, competitors: panel.competitors.map((c) => c.domain) },
+        observedCohorts: adCohorts.map((c) => c.cohort),
+        ...computation, // carries metricVersion: ADS_METRIC_VERSION
+        note: ADS_NOTE,
       };
     } },
   ];
