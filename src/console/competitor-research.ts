@@ -1645,8 +1645,7 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
         observedCohorts: cohorts.map((c) => c.cohort),
         methodCohort: methodCohort || null,
         methodCohorts,
-        metricVersion: TRAFFIC_MARKET_METRIC_VERSION,
-        ...computation,
+        ...computation, // carries metricVersion: TRAFFIC_MARKET_METRIC_VERSION
         note: TRAFFIC_MARKET_NOTE,
       };
     } },
