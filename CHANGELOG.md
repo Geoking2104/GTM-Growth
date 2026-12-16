@@ -32,6 +32,32 @@
   used. Two read-only tools (`competitor_panel_list`,
   `competitor_keyword_gap`) expose the panels and the gap to the
   tenant-scoped competition MCP.
+- Competitor Research Studio: console UI (CR-02): the studio screens of the
+  foundation built in CR-01, as a "Recherche concurrentielle" tab of the
+  Competition section, reachable from the Intelligence area palette. The
+  panel picker lists the declared panels with their version and never
+  offers an inferred competitor; panel creation, competitor
+  add/remove and archiving are administrator writes, each creating a new
+  panel version. The authorized import is an explicit form: one matched
+  cohort (engine, market, locale, device, depth, equal window), a declared
+  method and provider, documented one-observation-per-line parsing, and a
+  bounded batch; duplicates come back listed with the kept evidence,
+  never merged, and the import result stays on screen after the reload.
+  The keyword gap screen refuses a mismatched cohort with a refusal card
+  listing the incompatibilities and a call-to-action to reuse the observed
+  cohort — never a merged chart; a cohort without import answers Unknown.
+  The gap table shows every position as an observation or an explicit
+  "no observation" (never a zero), sorts by keyword, own position, gap
+  type or opportunity, opens per-row evidence drawers (evidence IDs,
+  observed URL, domains without observation), and lets the operator
+  declare the intent and feasibility of each keyword: an unknown intent
+  keeps the opportunity Unknown — it is never guessed — and declaring one
+  recomputes the transparent `GapWeight x IntentWeight x Feasibility`
+  hypothesis, with no volume, CPC or difficulty anywhere. Retained
+  computations are listed with their panel version, metric version and
+  cohort, and open read-only with the same evidence. Labels are FR/EN,
+  badges pair colour and text, and the table is keyboard navigable with
+  ARIA labels.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —
