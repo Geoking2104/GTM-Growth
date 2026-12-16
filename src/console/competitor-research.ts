@@ -24,6 +24,7 @@ import {
   GAP_RETAINED_MAX,
   GAP_SAMPLE_MINIMUM_DEFAULT,
   OBSERVATION_IMPORT_MAX,
+  POSITION_TRACKING_METRIC_VERSION,
   createBacklinkProspect,
   importBacklinkEdges,
   listBacklinkProspects,
@@ -375,6 +376,218 @@ export function computeBacklinkGap(input: {
   };
 }
 
+/* ---------------- position-tracking-v1 engine (CR-05) ---------------- */
+
+/** Length of one cohort window in days: two windows are only comparable when
+ * they are equal, never when one is a month and the other a quarter. */
+export function cohortWindowDays(cohort: CohortDescriptor): number {
+  return Math.round((Date.parse(cohort.windowEnd) - Date.parse(cohort.windowStart)) / 86_400_000) + 1;
+}
+
+/** Why two windows cannot be compared for tracking, listed explicitly: a
+ * mismatched pair is a refusal, never a merged chart. */
+export function trackingIncompatibilities(current: CohortDescriptor, previous: CohortDescriptor): string[] {
+  const out: string[] = [];
+  if (current.engine !== previous.engine) out.push(`moteur : ${current.engine} ≠ ${previous.engine}`);
+  if (current.market !== previous.market) out.push(`marché : ${current.market} ≠ ${previous.market}`);
+  if (current.locale !== previous.locale) out.push(`langue : ${current.locale} ≠ ${previous.locale}`);
+  if (current.device !== previous.device) out.push(`appareil : ${current.device} ≠ ${previous.device}`);
+  if (current.depth !== previous.depth) out.push(`profondeur : top ${current.depth} ≠ top ${previous.depth}`);
+  if (cohortWindowDays(current) !== cohortWindowDays(previous)) {
+    out.push(`fenêtres de longueurs différentes : ${cohortWindowDays(current)} j ≠ ${cohortWindowDays(previous)} j`);
+  }
+  if (previous.windowEnd >= current.windowStart) {
+    out.push(`fenêtres chevauchantes ou inversées : ${previous.windowStart} → ${previous.windowEnd} n’est pas avant ${current.windowStart} → ${current.windowEnd}`);
+  }
+  return out;
+}
+
+export interface TrackingPairNote { domain: string; reason: string }
+
+export interface PositionTrackingRow {
+  trackingId: string;
+  keyword: string;
+  norm: string;
+  ownDomain: string;
+  ownPosition: number | null;
+  ownPreviousPosition: number | null;
+  /** Positions lost vs the previous equal window (positive = dropped). Null = no strictly comparable pair: never a zero, never a proof of absence. */
+  ownChange: number | null;
+  competitorPositions: Record<string, number | null>;
+  competitorPreviousPositions: Record<string, number | null>;
+  competitorChanges: Record<string, number | null>;
+  /** Own alert level: a drop of 3+ positions is a warning, 10+ is critical, never a causal claim. */
+  alert: "none" | "warning" | "critical";
+  /** Domains without an observation in the current cohort: absence of observation is never a proof of absence. */
+  noObservation: string[];
+  /** Why a change is Unknown: an unmatched or method-mismatched pair stays Unknown, never guessed. */
+  pairNotes: TrackingPairNote[];
+  evidenceIds: string[];
+}
+
+export interface PositionTrackingAlert {
+  alertId: string;
+  kind: "warning" | "critical" | "new-competitor-top-3";
+  keyword: string;
+  norm: string;
+  domain: string;
+  fromPosition: number;
+  toPosition: number;
+  /** Before/after evidence: the pair's previous then current observation identifiers. */
+  evidenceIds: string[];
+}
+
+export interface PositionTrackingComputation {
+  computationId: string;
+  panelId: string;
+  panelVersion: number;
+  metricVersion: string;
+  cohort: CohortDescriptor;
+  previousCohort: CohortDescriptor | null;
+  rows: PositionTrackingRow[];
+  alerts: PositionTrackingAlert[];
+  summary: {
+    keywords: number;
+    /** Strictly comparable pairs per domain: the denominator of every change. */
+    matchedPairs: Array<{ domain: string; matched: number }>;
+    alertCounts: Record<"warning" | "critical" | "new-competitor-top-3", number>;
+    samples: Array<{ domain: string; observed: number }>;
+    sampleMinimum: number;
+    insufficientSample: boolean;
+    confidence: "low" | "medium";
+  };
+}
+
+/** Compute the position tracking vs competitors from the retained observations
+ * of two strictly comparable windows. Pure and deterministic: same panel
+ * version, same windows, same observations → byte-identical rows and alert
+ * identifiers. A pair only compares when both windows hold an observation of
+ * the same keyword, domain and method — anything else stays Unknown with its
+ * reason, never a zero and never a proof of absence. */
+export function computePositionTracking(input: {
+  panel: CompetitorPanelRow;
+  cohort: CohortDescriptor;
+  previousCohort: CohortDescriptor | null;
+  keywords: GapKeywordInput[];
+  observations: RankObservationRow[];
+  previousObservations: RankObservationRow[];
+  sampleMinimum?: number;
+}): PositionTrackingComputation {
+  const panel = input.panel;
+  const sampleMinimum = input.sampleMinimum ?? GAP_SAMPLE_MINIMUM_DEFAULT;
+  const domains = [panel.ownDomain, ...panel.competitors.map((c) => c.domain)];
+  const current = latestObservations(input.observations.filter((o) => domains.includes(o.domain)));
+  const previous = input.previousCohort
+    ? latestObservations(input.previousObservations.filter((o) => domains.includes(o.domain)))
+    : new Map<string, RankObservationRow>();
+  const key = cohortKey(input.cohort);
+  const prevKey = input.previousCohort ? cohortKey(input.previousCohort) : "";
+  const alertCounts: Record<"warning" | "critical" | "new-competitor-top-3", number> = { warning: 0, critical: 0, "new-competitor-top-3": 0 };
+  const matched = new Map<string, number>(domains.map((domain): [string, number] => [domain, 0]));
+  const alerts: PositionTrackingAlert[] = [];
+  const rows: PositionTrackingRow[] = input.keywords
+    .slice()
+    .sort((a, b) => a.norm.localeCompare(b.norm))
+    .map((kw): PositionTrackingRow => {
+      const positions: Record<string, number | null> = {};
+      const previousPositions: Record<string, number | null> = {};
+      const changes: Record<string, number | null> = {};
+      const pairNotes: TrackingPairNote[] = [];
+      const evidenceIds: string[] = [];
+      const noObservation: string[] = [];
+      for (const domain of domains) {
+        const now = current.get(`${kw.norm}|${domain}`) ?? null;
+        const before = previous.get(`${kw.norm}|${domain}`) ?? null;
+        if (now) evidenceIds.push(now.observationId); else noObservation.push(domain);
+        if (before) evidenceIds.push(before.observationId);
+        positions[domain] = now ? now.position : null;
+        previousPositions[domain] = before ? before.position : null;
+        if (!now && !before) {
+          changes[domain] = null;
+          pairNotes.push({ domain, reason: "aucune observation dans aucune des deux fenêtres" });
+          continue;
+        }
+        if (!now || !before) {
+          changes[domain] = null;
+          pairNotes.push({ domain, reason: now ? "aucune observation dans la fenêtre précédente" : "aucune observation dans la fenêtre courante" });
+          continue;
+        }
+        if (now.method !== before.method) {
+          // Same keyword, same domain, different method: the pair is not strictly comparable and stays Unknown.
+          changes[domain] = null;
+          pairNotes.push({ domain, reason: `méthodes différentes (${before.method} puis ${now.method}) : la paire n’est pas strictement comparable` });
+          continue;
+        }
+        if (before.position === null || now.position === null) {
+          changes[domain] = null;
+          pairNotes.push({
+            domain,
+            reason: before.position === null && now.position === null
+              ? "position non observée dans les deux fenêtres"
+              : before.position === null ? "position non observée dans la fenêtre précédente" : "position non observée dans la fenêtre courante",
+          });
+          continue;
+        }
+        matched.set(domain, (matched.get(domain) ?? 0) + 1);
+        const change = now.position - before.position; // positive = positions lost
+        changes[domain] = change;
+        if (domain === panel.ownDomain && change >= 10) {
+          alertCounts.critical += 1;
+          alerts.push({ alertId: hash(`critical|${key}|${prevKey}|${kw.norm}|${domain}`).slice(0, 32), kind: "critical", keyword: kw.keyword, norm: kw.norm, domain, fromPosition: before.position, toPosition: now.position, evidenceIds: [before.observationId, now.observationId] });
+        } else if (domain === panel.ownDomain && change >= 3) {
+          alertCounts.warning += 1;
+          alerts.push({ alertId: hash(`warning|${key}|${prevKey}|${kw.norm}|${domain}`).slice(0, 32), kind: "warning", keyword: kw.keyword, norm: kw.norm, domain, fromPosition: before.position, toPosition: now.position, evidenceIds: [before.observationId, now.observationId] });
+        }
+        if (domain !== panel.ownDomain && now.position <= 3 && before.position > 3) {
+          alertCounts["new-competitor-top-3"] += 1;
+          alerts.push({ alertId: hash(`new-competitor-top-3|${key}|${prevKey}|${kw.norm}|${domain}`).slice(0, 32), kind: "new-competitor-top-3", keyword: kw.keyword, norm: kw.norm, domain, fromPosition: before.position, toPosition: now.position, evidenceIds: [before.observationId, now.observationId] });
+        }
+      }
+      const ownChange = changes[panel.ownDomain];
+      return {
+        trackingId: hash(`${panel.version}|${key}|${prevKey}|${kw.norm}`).slice(0, 32),
+        keyword: kw.keyword,
+        norm: kw.norm,
+        ownDomain: panel.ownDomain,
+        ownPosition: positions[panel.ownDomain],
+        ownPreviousPosition: previousPositions[panel.ownDomain],
+        ownChange,
+        competitorPositions: Object.fromEntries(panel.competitors.map((c) => [c.domain, positions[c.domain]])),
+        competitorPreviousPositions: Object.fromEntries(panel.competitors.map((c) => [c.domain, previousPositions[c.domain]])),
+        competitorChanges: Object.fromEntries(panel.competitors.map((c) => [c.domain, changes[c.domain]])),
+        alert: ownChange !== null && ownChange >= 10 ? "critical" : ownChange !== null && ownChange >= 3 ? "warning" : "none",
+        noObservation,
+        pairNotes,
+        evidenceIds: evidenceIds.sort(),
+      };
+    });
+  const observedPerDomain = new Map<string, number>();
+  for (const obs of current.values()) observedPerDomain.set(obs.domain, (observedPerDomain.get(obs.domain) ?? 0) + 1);
+  const samples = domains.map((domain) => ({ domain, observed: observedPerDomain.get(domain) ?? 0 }));
+  const insufficientSample = samples.some((s) => s.observed < sampleMinimum);
+  const kindOrder: Record<PositionTrackingAlert["kind"], string> = { critical: "1", warning: "2", "new-competitor-top-3": "3" };
+  alerts.sort((a, b) => kindOrder[a.kind].localeCompare(kindOrder[b.kind]) || a.norm.localeCompare(b.norm) || a.domain.localeCompare(b.domain));
+  return {
+    computationId: hash(`${panel.id}|${panel.version}|tracking|${key}|${prevKey}|${input.keywords.length}`).slice(0, 32),
+    panelId: panel.id,
+    panelVersion: panel.version,
+    metricVersion: POSITION_TRACKING_METRIC_VERSION,
+    cohort: input.cohort,
+    previousCohort: input.previousCohort,
+    rows,
+    alerts,
+    summary: {
+      keywords: rows.length,
+      matchedPairs: domains.map((domain) => ({ domain, matched: matched.get(domain) ?? 0 })),
+      alertCounts,
+      samples,
+      sampleMinimum,
+      insufficientSample,
+      confidence: insufficientSample ? "low" : "medium",
+    },
+  };
+}
+
 /* ---------------- console routes ---------------- */
 
 const tenantOf = (ctx: HandlerContext) => {
@@ -389,6 +602,7 @@ const BACKLINK_IMPORT_NOTE = "Import autorisé, borné et déclenché par vous :
 const BACKLINK_GAP_NOTE = "Écart de backlinks calculé en local dans une seule cohorte de méthode, à partir de l’échantillon importé : l’absence de lien dans l’échantillon n’est jamais une preuve d’absence. Score d’écart = nombre de concurrents liens (0-4) × pertinence (0-1, manuelle) × qualité éditoriale (1.0 confirmé, 0.5 graphe d’hôtes), formule affichée en clair : jamais un score d’autorité, jamais une mesure de popularité inventée.";
 const PROSPECT_NOTE = "Prospect CRM en brouillon avec preuve publique obligatoire : aucun prospect sans preuve d’un lien concurrent importé. Au plus un brouillon actif par prospect, rien n’est envoyé depuis GTM Growth, aucun contact n’est créé sans approbation administrateur.";
 const GAP_NOTE = "Écart calculé en local à partir des observations importées, dans une seule cohorte appariée (moteur, marché, langue, appareil, profondeur, fenêtres égales). Une position absente est une absence d’observation, jamais une preuve d’absence. L’opportunité est une hypothèse pondérée transparente, jamais une mesure de volume.";
+const TRACKING_NOTE = "Suivi de positions comparé uniquement sur des paires strictement comparables (même mot-clé, même domaine, même cohorte, même méthode, fenêtres de même longueur) : une paire non appariée reste Unknown avec son motif, jamais un zéro, jamais une preuve d’absence. Une baisse ou une entrée d’un concurrent dans le top 3 est une différence mesurée avec ses preuves avant/après, jamais une affirmation de causalité (conflitants possibles : méthode et profondeur de l’import, concurrence, saisonnalité, sorties de produit). Aucune planification n’est active par défaut : chaque comparaison est déclenchée par vous, à partir des imports autorisés conservés.";
 
 /** Cohort from the request body, falling back to the panel's declared
  * engine/market/locale/device/depth when the request is less specific. */
@@ -580,6 +794,131 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
         summary: computation.summary,
         computations: listGapComputations(tenant.id, panelId),
         note: GAP_NOTE,
+      };
+    } },
+
+    /** Deterministic position tracking vs competitors (`position-tracking-v1`):
+     * the current window against one strictly comparable previous equal window,
+     * from retained imports only. A mismatched previous window is a refusal
+     * listing the incompatibilities; a pair without a matched observation in
+     * both windows keeps its change Unknown with the reason, never a zero. */
+    { path: "/competitor-research/position-tracking", needsUrl: false, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      const keywordSetId = str(ctx.body.keywordSetId);
+      if (!panelId) throw new Error("panelId requis.");
+      const panel = getCompetitorPanel(tenant.id, panelId);
+      if (panel.status !== "active") throw new Error("Panneau archivé : les calculs conservés restent consultables, aucune nouvelle comparaison.");
+      if (!keywordSetId) throw new Error("Un ensemble de mots-clés déclaré est requis (keywordSetId) : le suivi compare une demande déclarée, jamais une base inventée.");
+      const set = getKeywordSet(tenant.id, keywordSetId);
+      if (!set.items.length) throw new Error("L’ensemble de mots-clés déclaré est vide.");
+      const sampleMinimum = num(ctx.body.sampleMinimum, GAP_SAMPLE_MINIMUM_DEFAULT, 5, 500);
+      const cohorts = listPanelCohorts(tenant.id, panelId);
+      // Without an explicit window, the latest retained cohort of the panel is
+      // the only honest default: a comparison never crosses cohorts.
+      const requested = str(ctx.body.windowStart) && str(ctx.body.windowEnd)
+        ? cohortFromBody(ctx.body, panel)
+        : cohorts.length ? cohorts[cohorts.length - 1].cohort : cohortFromBody(ctx.body, panel);
+      const observations = listPanelObservations(tenant.id, panelId, requested);
+      if (!observations.length) {
+        if (cohorts.length) {
+          const last = cohorts[cohorts.length - 1];
+          return {
+            refused: true,
+            incompatibilities: cohortIncompatibilities(requested, last.cohort),
+            observedCohort: last.cohort,
+            note: "Cohortes non appariées : la comparaison est refusée avec les incompatibilités listées, jamais fusionnée en un graphique.",
+          };
+        }
+        return { data: [], rows: [], unknownReason: "Aucun import pour cette cohorte sur cette fenêtre : rien n’est inventé.", panel: { id: panel.id, version: panel.version }, cohort: requested, note: TRACKING_NOTE };
+      }
+      const previousWindowStart = str(ctx.body.previousWindowStart);
+      const previousWindowEnd = str(ctx.body.previousWindowEnd);
+      let previousCohort: CohortDescriptor | null = null;
+      let previousObservations: RankObservationRow[] = [];
+      if (previousWindowStart && previousWindowEnd) {
+        previousCohort = validateCohort({
+          engine: requested.engine, market: requested.market, locale: requested.locale, device: requested.device, depth: requested.depth,
+          windowStart: previousWindowStart, windowEnd: previousWindowEnd,
+        });
+        const incompatibilities = trackingIncompatibilities(requested, previousCohort);
+        if (incompatibilities.length) {
+          return {
+            refused: true,
+            incompatibilities,
+            requestedCohort: requested,
+            requestedPreviousCohort: previousCohort,
+            observedCohorts: cohorts.map((c) => c.cohort),
+            note: "Fenêtres non comparables : le suivi est refusé avec les incompatibilités listées, jamais fusionné en un graphique.",
+          };
+        }
+        previousObservations = listPanelObservations(tenant.id, panelId, previousCohort);
+        if (!previousObservations.length) {
+          return {
+            refused: true,
+            incompatibilities: [`aucun import pour la fenêtre précédente ${previousCohort.windowStart} → ${previousCohort.windowEnd}`],
+            requestedCohort: requested,
+            requestedPreviousCohort: previousCohort,
+            observedCohorts: cohorts.map((c) => c.cohort),
+            note: "Aucune observation conservée pour la fenêtre précédente : la comparaison est refusée avec les cohortes observées listées, jamais fusionnée.",
+          };
+        }
+      } else {
+        // Deterministic default: the latest observed strictly comparable window
+        // before the current one (same engine, market, locale, device, depth,
+        // same window length). Without one, every change stays Unknown.
+        const candidates = cohorts
+          .map((c) => c.cohort)
+          .filter((c) => c.engine === requested.engine && c.market === requested.market && c.locale === requested.locale
+            && c.device === requested.device && c.depth === requested.depth
+            && cohortWindowDays(c) === cohortWindowDays(requested) && c.windowEnd < requested.windowStart);
+        if (candidates.length) {
+          previousCohort = candidates[candidates.length - 1];
+          previousObservations = listPanelObservations(tenant.id, panelId, previousCohort);
+        }
+      }
+      const computation = computePositionTracking({
+        panel,
+        cohort: requested,
+        previousCohort,
+        keywords: set.items.map((item) => ({ keyword: item.keyword, norm: item.norm })),
+        observations,
+        previousObservations,
+        sampleMinimum,
+      });
+      // Position history per keyword across the strictly comparable observed
+      // windows (same engine, market, locale, device, depth, same window
+      // length, ending at or before the current one): equal windows only, the
+      // chart data behind the history drawers, never merged across cohorts.
+      const domains = [panel.ownDomain, ...panel.competitors.map((c) => c.domain)];
+      const history: Array<{ cohort: CohortDescriptor; perKeyword: Array<{ norm: string; keyword: string; positions: Record<string, number | null> }> }> = cohorts
+        .map((c) => c.cohort)
+        .filter((c) => c.engine === requested.engine && c.market === requested.market && c.locale === requested.locale
+          && c.device === requested.device && c.depth === requested.depth
+          && cohortWindowDays(c) === cohortWindowDays(requested) && c.windowEnd <= requested.windowEnd)
+        .sort((a, b) => a.windowEnd.localeCompare(b.windowEnd))
+        .map((cohort) => {
+          const latest = latestObservations(listPanelObservations(tenant.id, panelId, cohort).filter((o) => domains.includes(o.domain)));
+          return {
+            cohort,
+            perKeyword: set.items.map((item) => {
+              const positions: Record<string, number | null> = {};
+              for (const domain of domains) positions[domain] = latest.get(`${item.norm}|${domain}`)?.position ?? null;
+              return { norm: item.norm, keyword: item.keyword, positions };
+            }),
+          };
+        });
+      return {
+        panel: { id: panel.id, version: panel.version, ownDomain: panel.ownDomain, competitors: panel.competitors.map((c) => c.domain) },
+        cohort: requested,
+        previousCohort,
+        observedCohorts: cohorts.map((c) => c.cohort),
+        history,
+        metricVersion: POSITION_TRACKING_METRIC_VERSION,
+        rows: computation.rows,
+        alerts: computation.alerts,
+        summary: computation.summary,
+        note: TRACKING_NOTE,
       };
     } },
 
