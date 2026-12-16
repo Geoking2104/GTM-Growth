@@ -16,11 +16,20 @@ import { str, num } from "./util.js";
 import { tenantOwnsUrl } from "../tenants/store.js";
 import { getKeywordSet } from "./keyword-sets-store.js";
 import {
+  BACKLINK_GAP_METRIC_VERSION,
+  BACKLINK_IMPORT_MAX,
+  BACKLINK_SAMPLE_MINIMUM_DEFAULT,
   COMPETITORS_MAX,
   GAP_METRIC_VERSION,
   GAP_RETAINED_MAX,
   GAP_SAMPLE_MINIMUM_DEFAULT,
   OBSERVATION_IMPORT_MAX,
+  createBacklinkProspect,
+  importBacklinkEdges,
+  listBacklinkProspects,
+  listPanelBacklinks,
+  listPanelMethodCohorts,
+  setBacklinkProspectStatus,
   addCompetitorToPanel,
   archiveCompetitorPanel,
   cohortKey,
@@ -36,6 +45,9 @@ import {
   removeCompetitorFromPanel,
   retainGapComputation,
   validateCohort,
+  type BacklinkEdgeRow,
+  type BacklinkProspectRow,
+  type BacklinkVerification,
   type CohortDescriptor,
   type CompetitorPanelRow,
   type FeasibilityKind,
@@ -249,6 +261,119 @@ export function computeKeywordGap(input: {
   };
 }
 
+/* ---------------- backlink-gap-v1 engine (CR-03) ---------------- */
+
+/** Editorial quality is never a score of authority: a confirmed editorial link
+ * counts 1.0, a host-graph edge counts 0.5, and the distinction stays visible. */
+export const EDITORIAL_QUALITY: Record<BacklinkVerification, number> = { "confirmed-editorial": 1.0, "host-graph": 0.5 };
+
+export interface BacklinkGapRow {
+  gapId: string;
+  referringDomain: string;
+  linksToOwn: number;
+  linksToCompetitors: Record<string, number>;
+  /** Number of declared competitors earning at least one link from this referring domain (0-4). */
+  competitorsLinking: number;
+  editorialQuality: number;
+  /** Manual relevance (0-1) declared by the operator: null keeps the score Unknown, it is never guessed. */
+  relevance: number | null;
+  /** Gap = competitors linking (0-4) x relevance (0-1) x editorial quality (1.0 confirmed, 0.5 host-graph). */
+  gapScore: number | null;
+  anchors: string[];
+  /** Source URL of the first competitor edge: the public proof page, never invented. */
+  proofPage: string | null;
+  prospectStatus: "none" | "draft" | "approved" | "revoked" | "ignored";
+  evidenceIds: string[];
+}
+
+export interface BacklinkGapSummary {
+  referringDomains: number;
+  /** Observed edges per target domain: the sample is disclosed, never inflated. */
+  edges: Array<{ domain: string; edges: number }>;
+  sampleMinimum: number;
+  insufficientSample: boolean;
+  confidence: "low" | "medium";
+}
+
+export interface BacklinkGapComputation {
+  computationId: string;
+  panelId: string;
+  panelVersion: number;
+  metricVersion: string;
+  methodCohort: string;
+  rows: BacklinkGapRow[];
+  summary: BacklinkGapSummary;
+}
+
+/** Compute the backlink gap from retained edges of one method cohort. Pure and
+ * deterministic: same panel version, same method cohort, same edges →
+ * byte-identical rows and identifiers. An unobserved side is an absence inside
+ * the disclosed sample, never a proof of absence. */
+export function computeBacklinkGap(input: {
+  panel: CompetitorPanelRow;
+  methodCohort: string;
+  edges: BacklinkEdgeRow[];
+  relevance?: Record<string, number>;
+  prospects?: BacklinkProspectRow[];
+  sampleMinimum?: number;
+}): BacklinkGapComputation {
+  const panel = input.panel;
+  const sampleMinimum = input.sampleMinimum ?? BACKLINK_SAMPLE_MINIMUM_DEFAULT;
+  const competitors = panel.competitors.map((c) => c.domain);
+  const byReferring = new Map<string, BacklinkEdgeRow[]>();
+  for (const edge of input.edges) {
+    const list = byReferring.get(edge.sourceDomain) ?? [];
+    list.push(edge);
+    byReferring.set(edge.sourceDomain, list);
+  }
+  const prospectsFor = (referringDomain: string): BacklinkProspectRow | null => {
+    const matches = (input.prospects ?? []).filter((p) => p.methodCohort === input.methodCohort && p.referringDomain === referringDomain);
+    return matches.sort((a, b) => (a.updatedAt === b.updatedAt ? a.prospectId.localeCompare(b.prospectId) : a.updatedAt.localeCompare(b.updatedAt)))[0] ?? null;
+  };
+  const rows: BacklinkGapRow[] = [...byReferring.entries()]
+    .map(([referringDomain, edges]): BacklinkGapRow => {
+      const toCompetitor = edges.filter((e) => competitors.includes(e.targetDomain));
+      const linksToCompetitors: Record<string, number> = {};
+      for (const domain of competitors) linksToCompetitors[domain] = edges.filter((e) => e.targetDomain === domain).length;
+      const competitorsLinking = competitors.filter((domain) => linksToCompetitors[domain] > 0).length;
+      const editorialQuality = toCompetitor.some((e) => e.verification === "confirmed-editorial") ? EDITORIAL_QUALITY["confirmed-editorial"] : EDITORIAL_QUALITY["host-graph"];
+      const relevance = input.relevance?.[referringDomain] ?? null;
+      const proofEdge = toCompetitor.slice().sort((a, b) => a.edgeId.localeCompare(b.edgeId))[0] ?? null;
+      return {
+        gapId: hash(`${panel.version}|${input.methodCohort}|${referringDomain}`).slice(0, 32),
+        referringDomain,
+        linksToOwn: edges.filter((e) => e.targetDomain === panel.ownDomain).length,
+        linksToCompetitors,
+        competitorsLinking,
+        editorialQuality,
+        relevance,
+        gapScore: relevance === null ? null : Math.round(competitorsLinking * relevance * editorialQuality * 100) / 100,
+        anchors: [...new Set(edges.map((e) => e.anchor).filter((a): a is string => !!a))].sort().slice(0, 3),
+        proofPage: proofEdge ? proofEdge.sourceUrl : null,
+        prospectStatus: prospectsFor(referringDomain)?.status ?? "none",
+        evidenceIds: edges.map((e) => e.evidenceId).sort(),
+      };
+    })
+    .sort((a, b) => (b.gapScore ?? -1) - (a.gapScore ?? -1) || b.competitorsLinking - a.competitorsLinking || a.referringDomain.localeCompare(b.referringDomain));
+  const edgesPerDomain = [panel.ownDomain, ...competitors].map((domain) => ({ domain, edges: input.edges.filter((e) => e.targetDomain === domain).length }));
+  const insufficientSample = edgesPerDomain.some((s) => s.edges < sampleMinimum);
+  return {
+    computationId: hash(`${panel.id}|${panel.version}|backlink|${input.methodCohort}|${input.edges.length}`).slice(0, 32),
+    panelId: panel.id,
+    panelVersion: panel.version,
+    metricVersion: BACKLINK_GAP_METRIC_VERSION,
+    methodCohort: input.methodCohort,
+    rows,
+    summary: {
+      referringDomains: rows.length,
+      edges: edgesPerDomain,
+      sampleMinimum,
+      insufficientSample,
+      confidence: insufficientSample ? "low" : "medium",
+    },
+  };
+}
+
 /* ---------------- console routes ---------------- */
 
 const tenantOf = (ctx: HandlerContext) => {
@@ -259,6 +384,9 @@ const tenantOf = (ctx: HandlerContext) => {
 
 const PANEL_NOTE = "Un concurrent n’est jamais deviné : il est déclaré par un administrateur. Aucune donnée n’est récupérée avant un import que vous déclenchez.";
 const IMPORT_NOTE = "Import autorisé, borné et déclenché par vous (aucun scraping, aucune collecte autonome). Les doublons sont signalés avec la preuve conservée, jamais fusionnés.";
+const BACKLINK_IMPORT_NOTE = "Import autorisé, borné et déclenché par vous : aucun scraping, aucune collecte autonome. Les doublons (source, cible, ancre) sont signalés avec l’arête conservée, jamais fusionnés. Une arête de graphe d’hôtes n’est pas un lien éditorial confirmé : la distinction est conservée partout.";
+const BACKLINK_GAP_NOTE = "Écart de backlinks calculé en local dans une seule cohorte de méthode, à partir de l’échantillon importé : l’absence de lien dans l’échantillon n’est jamais une preuve d’absence. Score d’écart = nombre de concurrents liens (0-4) × pertinence (0-1, manuelle) × qualité éditoriale (1.0 confirmé, 0.5 graphe d’hôtes), formule affichée en clair : jamais un score d’autorité, jamais une mesure de popularité inventée.";
+const PROSPECT_NOTE = "Prospect CRM en brouillon avec preuve publique obligatoire : aucun prospect sans preuve d’un lien concurrent importé. Au plus un brouillon actif par prospect, rien n’est envoyé depuis GTM Growth, aucun contact n’est créé sans approbation administrateur.";
 const GAP_NOTE = "Écart calculé en local à partir des observations importées, dans une seule cohorte appariée (moteur, marché, langue, appareil, profondeur, fenêtres égales). Une position absente est une absence d’observation, jamais une preuve d’absence. L’opportunité est une hypothèse pondérée transparente, jamais une mesure de volume.";
 
 /** Cohort from the request body, falling back to the panel's declared
@@ -468,5 +596,157 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
       const record = getGapComputation(tenant.id, computationId);
       return { computation: record, metricVersion: record.metricVersion, note: GAP_NOTE };
     } },
+    /** Authorized, bounded backlink sample import (CR-03): duplicates are
+     * reported with the kept edge, a host-graph edge never becomes a confirmed
+    { path: "/competitor-research/backlinks/import", needsUrl: false, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const rawRows = Array.isArray(ctx.body.rows) ? (ctx.body.rows as unknown[]) : [];
+      if (!rawRows.length) throw new Error("Au moins une arête de backlink est requise.");
+      if (rawRows.length > BACKLINK_IMPORT_MAX) throw new Error(`${BACKLINK_IMPORT_MAX} arêtes maximum par import.`);
+      const rows = rawRows.map((raw) => {
+        const row = (typeof raw === "object" && raw ? raw : {}) as Record<string, unknown>;
+        return {
+          sourceUrl: typeof row.sourceUrl === "string" ? row.sourceUrl : "",
+          targetUrl: typeof row.targetUrl === "string" ? row.targetUrl : "",
+          anchor: typeof row.anchor === "string" ? row.anchor : null,
+          follow: typeof row.follow === "boolean" ? row.follow : null,
+          firstSeen: typeof row.firstSeen === "string" ? row.firstSeen : "",
+          lastSeen: typeof row.lastSeen === "string" ? row.lastSeen : undefined,
+          verification: row.verification === "confirmed-editorial" ? "confirmed-editorial" : row.verification === "host-graph" ? "host-graph" : undefined,
+          method: row.method === "common-crawl" ? "common-crawl" : row.method === "manual" ? "manual" : row.method === "import" ? "import" : undefined,
+        };
+      });
+      const result = importBacklinkEdges(tenant.id, panelId, ctx.body.methodCohort, rows);
+      return {
+        ...result,
+        methodCohorts: listPanelMethodCohorts(tenant.id, panelId),
+        note: BACKLINK_IMPORT_NOTE,
+      };
+    } },
+
+    /** Deterministic backlink gap (`backlink-gap-v1`) from the retained edges
+     * of one method cohort. A method cohort without import answers Unknown or
+     * is refused with the observed cohorts listed; a side under the disclosed
+     * sample minimum is flagged, never dropped. */
+    { path: "/competitor-research/backlink-gap", needsUrl: false, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const panel = getCompetitorPanel(tenant.id, panelId);
+      if (panel.status !== "active") throw new Error("Panneau archivé : les calculs conservés restent consultables, aucune nouvelle comparaison.");
+      const methodCohorts = listPanelMethodCohorts(tenant.id, panelId);
+      if (!methodCohorts.length) {
+        return {
+          rows: [], data: [],
+          unknownReason: "Aucun échantillon de backlinks importé pour ce panneau : rien n’est inventé, aucun score d’autorité n’est estimé.",
+          panel: { id: panel.id, version: panel.version, ownDomain: panel.ownDomain, competitors: panel.competitors.map((c) => c.domain) },
+          methodCohorts: [],
+          note: BACKLINK_GAP_NOTE,
+        };
+      }
+      const requested = str(ctx.body.methodCohort) ?? methodCohorts[methodCohorts.length - 1].methodCohort;
+      const edges = listPanelBacklinks(tenant.id, panelId, requested);
+      if (!edges.length) {
+        return {
+          refused: true,
+          requestedMethodCohort: requested,
+          observedMethodCohorts: methodCohorts.map((c) => c.methodCohort),
+          note: "Cohorte de méthode non appariée : aucun échantillon importé pour cette cohorte, la comparaison est refusée avec les cohortes observées listées, jamais fusionnée.",
+        };
+      }
+      const relevanceRaw = (ctx.body.relevance ?? {}) as Record<string, unknown>;
+      const relevance: Record<string, number> = {};
+      for (const [domain, value] of Object.entries(relevanceRaw)) {
+        const n = typeof value === "number" ? value : Number(value);
+        if (Number.isFinite(n) && n >= 0 && n <= 1) relevance[domain.trim().toLowerCase()] = n;
+      }
+      const sampleMinimum = num(ctx.body.sampleMinimum, BACKLINK_SAMPLE_MINIMUM_DEFAULT, 5, 500);
+      const computation = computeBacklinkGap({
+        panel, methodCohort: requested, edges, relevance,
+        prospects: listBacklinkProspects(tenant.id, panelId),
+        sampleMinimum,
+      });
+      retainGapComputation(tenant.id, {
+        computationId: computation.computationId,
+        panelId: computation.panelId,
+        panelVersion: computation.panelVersion,
+        kind: "backlink",
+        cohort: null,
+        methodCohort: computation.methodCohort,
+        keywordSetId: "",
+        keywordCount: 0,
+        metricVersion: computation.metricVersion,
+        computedAt: new Date().toISOString(),
+        payload: { rows: computation.rows, summary: computation.summary },
+      });
+      return {
+        panel: { id: panel.id, version: panel.version, ownDomain: panel.ownDomain, competitors: panel.competitors.map((c) => c.domain) },
+        methodCohort: requested,
+        methodCohorts,
+        metricVersion: BACKLINK_GAP_METRIC_VERSION,
+        rows: computation.rows,
+        summary: computation.summary,
+        prospects: listBacklinkProspects(tenant.id, panelId),
+        computations: listGapComputations(tenant.id, panelId, "backlink"),
+        note: BACKLINK_GAP_NOTE,
+      };
+    } },
+
+    { path: "/competitor-research/backlink-gap/prospects", needsUrl: false, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      return { prospects: listBacklinkProspects(tenant.id, panelId || undefined), note: PROSPECT_NOTE };
+    } },
+
+    /** A member drafts a CRM prospect only from an imported edge's public proof
+     * page: no prospect without evidence, at most one active draft per
+     * prospect, nothing ever sent from GTM Growth. */
+    { path: "/competitor-research/backlink-gap/prospect-draft", needsUrl: false, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      const methodCohort = str(ctx.body.methodCohort);
+      const referringDomain = str(ctx.body.referringDomain);
+      const proofPage = str(ctx.body.proofPage);
+      const relevanceText = str(ctx.body.relevanceText);
+      const rationale = str(ctx.body.rationale);
+      if (!panelId || !methodCohort || !referringDomain || !proofPage || !relevanceText || !rationale) {
+        throw new Error("panelId, methodCohort, referringDomain, proofPage, relevanceText et rationale requis.");
+      }
+      const prospect = createBacklinkProspect(tenant.id, {
+        panelId, methodCohort, referringDomain, proofPage, relevanceText, rationale,
+        crmContact: str(ctx.body.crmContact) ?? null,
+        draftedBy: ctx.user?.sub ?? null,
+      });
+      return { prospect, note: PROSPECT_NOTE };
+    } },
+
+    { path: "/competitor-research/backlink-gap/prospect-approve", needsUrl: false, adminOnly: true, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const prospectId = str(ctx.body.prospectId);
+      if (!prospectId) throw new Error("prospectId requis.");
+      const prospect = setBacklinkProspectStatus(tenant.id, prospectId, "approve", { by: ctx.user?.sub ?? null });
+      return { prospect, note: "Approuvé pour traitement hors de GTM Growth : aucun envoi, aucun contact n’est créé depuis la plateforme." };
+    } },
+
+    { path: "/competitor-research/backlink-gap/prospect-revoke", needsUrl: false, adminOnly: true, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const prospectId = str(ctx.body.prospectId);
+      const reason = str(ctx.body.reason);
+      if (!prospectId) throw new Error("prospectId requis.");
+      const prospect = setBacklinkProspectStatus(tenant.id, prospectId, "revoke", { by: ctx.user?.sub ?? null, reason });
+      return { prospect, note: "Révocation durable avec trace complète : l’historique du prospect est conservé, jamais réécrit." };
+    } },
+
+    { path: "/competitor-research/backlink-gap/prospect-ignore", needsUrl: false, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const prospectId = str(ctx.body.prospectId);
+      const reason = str(ctx.body.reason);
+      if (!prospectId) throw new Error("prospectId requis.");
+      const prospect = setBacklinkProspectStatus(tenant.id, prospectId, "ignore", { by: ctx.user?.sub ?? null, reason });
+      return { prospect, note: "Ignoré avec motif conservé : la décision reste traçable, jamais silencieuse." };
+    } },
   ];
 }
+

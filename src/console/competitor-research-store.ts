@@ -19,6 +19,10 @@ export type ObservationMethod = "serp-import" | "partner-api" | "manual";
 export type GapType = "missing" | "weak" | "strong" | "shared" | "untapped";
 export type IntentKind = "discovery" | "comparison" | "transactional" | "navigational";
 export type FeasibilityKind = "asset" | "memory" | "none";
+export type BacklinkVerification = "host-graph" | "confirmed-editorial";
+export type BacklinkMethod = "common-crawl" | "import" | "manual";
+export type ProspectStatus = "draft" | "approved" | "revoked" | "ignored";
+export type GapKind = "keyword" | "backlink";
 
 export const COMPETITOR_PANELS_MAX = 20;
 export const COMPETITORS_MAX = 4;
@@ -30,6 +34,12 @@ export const GAP_METRIC_VERSION = "gap-v1";
 export const OBSERVATION_METHODS: readonly ObservationMethod[] = ["serp-import", "partner-api", "manual"];
 export const DEPTHS: readonly Depth[] = [10, 20, 50, 100];
 export const COMPETITOR_COLOURS = ["#7c3aed", "#ec4899", "#08734c", "#b45309"] as const;
+export const BACKLINK_IMPORT_MAX = 2000;
+export const BACKLINKS_MAX = 50000;
+export const BACKLINK_GAP_METRIC_VERSION = "backlink-gap-v1";
+export const BACKLINK_SAMPLE_MINIMUM_DEFAULT = 30;
+export const BACKLINK_METHODS: readonly BacklinkMethod[] = ["common-crawl", "import", "manual"];
+export const BACKLINK_VERIFICATIONS: readonly BacklinkVerification[] = ["host-graph", "confirmed-editorial"];
 
 export interface CohortDescriptor {
   engine: Engine;
@@ -80,11 +90,56 @@ export interface RankObservationRow {
   provider: string | null;
 }
 
+export interface BacklinkEdgeRow {
+  edgeId: string;
+  panelId: string;
+  /** Same-method sample identity (e.g. "cc-2026-11"): a backlink comparison
+   * only ever lives inside one method cohort. */
+  methodCohort: string;
+  sourceUrl: string;
+  sourceDomain: string;
+  targetUrl: string;
+  targetDomain: string;
+  anchor: string | null;
+  follow: boolean | null;
+  firstSeen: string;
+  lastSeen: string;
+  verification: BacklinkVerification;
+  method: BacklinkMethod;
+  /** The edge is its own evidence: host-graph edge vs confirmed editorial link stays distinguishable. */
+  evidenceId: string;
+}
+
+export interface BacklinkProspectRow {
+  prospectId: string;
+  panelId: string;
+  methodCohort: string;
+  referringDomain: string;
+  /** Public page proving the competitor link, always an imported edge's source URL. */
+  proofPage: string;
+  relevanceText: string;
+  rationale: string;
+  /** Explicit operator-provided contact, never scraped, never invented. */
+  crmContact: string | null;
+  status: ProspectStatus;
+  reason: string | null;
+  /** Durable audit trail: every status change is appended, never rewritten. */
+  history: Array<{ at: string; by: string | null; action: "draft" | "approve" | "revoke" | "ignore"; reason: string | null }>;
+  draftedBy: string | null;
+  approvedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface GapComputationRecord {
   computationId: string;
   panelId: string;
   panelVersion: number;
-  cohort: CohortDescriptor;
+  /** Keyword computations keep their matched cohort; backlink computations
+   * carry a method cohort instead and no matched cohort. */
+  kind?: GapKind;
+  cohort?: CohortDescriptor | null;
+  methodCohort?: string | null;
   keywordSetId: string;
   keywordCount: number;
   metricVersion: string;
@@ -101,7 +156,10 @@ function ensureSchema(): void {
   database().exec(`CREATE TABLE IF NOT EXISTS competitor_panels (tenant_id TEXT NOT NULL, id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, id));
                    CREATE TABLE IF NOT EXISTS competitor_observations (tenant_id TEXT NOT NULL, observation_id TEXT NOT NULL, panel_id TEXT NOT NULL, cohort_key TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, observation_id));
                    CREATE INDEX IF NOT EXISTS competitor_observations_cohort ON competitor_observations (tenant_id, panel_id, cohort_key);
-                   CREATE TABLE IF NOT EXISTS competitor_gap_computations (tenant_id TEXT NOT NULL, computation_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, computation_id));`);
+                   CREATE TABLE IF NOT EXISTS competitor_gap_computations (tenant_id TEXT NOT NULL, computation_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, computation_id));
+                   CREATE TABLE IF NOT EXISTS competitor_backlinks (tenant_id TEXT NOT NULL, edge_id TEXT NOT NULL, panel_id TEXT NOT NULL, method_cohort TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, edge_id));
+                   CREATE INDEX IF NOT EXISTS competitor_backlinks_cohort ON competitor_backlinks (tenant_id, panel_id, method_cohort);
+                   CREATE TABLE IF NOT EXISTS competitor_backlink_prospects (tenant_id TEXT NOT NULL, prospect_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, prospect_id));`);
 }
 
 /* ---------------- validation (French errors, fail-closed) ---------------- */
@@ -367,6 +425,228 @@ export function listPanelCohorts(tenantId: string, panelId: string): PanelCohort
   return [...byKey.values()].sort((a, b) => (a.cohort.windowEnd === b.cohort.windowEnd ? cohortKey(a.cohort).localeCompare(cohortKey(b.cohort)) : a.cohort.windowEnd.localeCompare(b.cohort.windowEnd)));
 }
 
+/* ---------------- authorized backlink imports (CR-03) ---------------- */
+
+export interface BacklinkEdgeInput {
+  sourceUrl: string;
+  targetUrl: string;
+  anchor?: string | null;
+  follow?: boolean | null;
+  firstSeen: string;
+  lastSeen?: string;
+  verification?: BacklinkVerification;
+  method?: BacklinkMethod;
+}
+
+export interface BacklinkImportResult {
+  added: number;
+  /** Same (method cohort, source URL, target URL, anchor) already retained:
+   * the first import wins, the retry is reported with the kept edge, never merged. */
+  duplicates: Array<{ sourceUrl: string; targetUrl: string; anchor: string | null; keptEdgeId: string }>;
+  methodCohort: string;
+  total: number;
+}
+
+const cleanMethodCohort = (raw: unknown): string => {
+  const clean = typeof raw === "string" ? raw.trim().slice(0, 60) : "";
+  if (!clean) throw new Error("Cohorte de méthode requise (ex. cc-2026-11) : une comparaison de backlinks vit dans une seule cohorte de méthode.");
+  if (/["\\]/.test(clean)) throw new Error("Cohorte de méthode invalide.");
+  return clean;
+};
+
+const httpUrl = (raw: string, label: string): string => {
+  const url = raw.trim().slice(0, 2000);
+  if (!url) throw new Error(`${label} requise.`);
+  try {
+    const parsed = new URL(url);
+    if (!["http:", "https:"].includes(parsed.protocol)) throw new Error();
+    return parsed.toString();
+  } catch {
+    throw new Error(`${label} invalide : ${raw}`);
+  }
+};
+
+export function importBacklinkEdges(tenantId: string, panelId: string, rawMethodCohort: unknown, rows: BacklinkEdgeInput[]): BacklinkImportResult {
+  validateTenant(tenantId);
+  if (!rows.length) throw new Error("Au moins une arête de backlink est requise.");
+  if (rows.length > BACKLINK_IMPORT_MAX) throw new Error(`${BACKLINK_IMPORT_MAX} arêtes maximum par import.`);
+  const methodCohort = cleanMethodCohort(rawMethodCohort);
+  const panel = readPanel(tenantId, panelId);
+  if (panel.status !== "active") throw new Error("Panneau archivé : aucun nouvel import autorisé.");
+  const allowed = new Set([panel.ownDomain, ...panel.competitors.map((c) => c.domain)]);
+  ensureSchema();
+  const db = database();
+  const existing = new Map<string, string>();
+  for (const row of db.prepare("SELECT edge_id, payload FROM competitor_backlinks WHERE tenant_id = ? AND panel_id = ? AND method_cohort = ?").all(tenantId, panelId, methodCohort) as Array<{ edge_id: string; payload: string }>) {
+    const stored = JSON.parse(row.payload) as BacklinkEdgeRow;
+    existing.set(`${stored.sourceUrl}|${stored.targetUrl}|${stored.anchor ?? ""}`, row.edge_id);
+  }
+  const counted = (db.prepare("SELECT COUNT(*) AS n FROM competitor_backlinks WHERE tenant_id = ?").get(tenantId) as { n: number }).n;
+  const insert = db.prepare("INSERT INTO competitor_backlinks (tenant_id, edge_id, panel_id, method_cohort, created_at, payload) VALUES (?, ?, ?, ?, ?, ?)");
+  const result: BacklinkImportResult = { added: 0, duplicates: [], methodCohort, total: existing.size };
+  const seen = new Map<string, string>(); // batch-local: dupKey -> kept edgeId
+  for (const row of rows) {
+    const sourceUrl = httpUrl(row.sourceUrl, "URL source");
+    const targetUrl = httpUrl(row.targetUrl, "URL cible");
+    const sourceDomain = normalizeDomain(sourceUrl);
+    const targetDomain = normalizeDomain(targetUrl);
+    if (!allowed.has(targetDomain)) throw new Error(`Domaine cible hors panneau : ${targetDomain}. Seuls le domaine propre et les concurrents déclarés sont comparés.`);
+    const anchor = typeof row.anchor === "string" && row.anchor.trim() ? row.anchor.trim().slice(0, 200) : null;
+    const follow = row.follow === undefined || row.follow === null ? null : Boolean(row.follow);
+    const firstSeen = isoDate(row.firstSeen);
+    const lastSeen = row.lastSeen === undefined || row.lastSeen === null ? firstSeen : isoDate(row.lastSeen);
+    if (lastSeen < firstSeen) throw new Error("Fenêtre invalide : lastSeen est avant firstSeen.");
+    const verification = row.verification === undefined || row.verification === null ? "host-graph" : row.verification;
+    if (!BACKLINK_VERIFICATIONS.includes(verification)) throw new Error("Vérification invalide (host-graph ou confirmed-editorial) : une arête de graphe d’hôtes n’est pas un lien éditorial confirmé.");
+    const method = row.method === undefined || row.method === null ? "import" : row.method;
+    if (!BACKLINK_METHODS.includes(method)) throw new Error("Méthode d’import invalide (common-crawl, import ou manual).");
+    const dupKey = `${sourceUrl}|${targetUrl}|${anchor ?? ""}`;
+    const keptId = existing.get(dupKey) ?? seen.get(dupKey);
+    if (keptId) {
+      // Same (cohort, source, target, anchor) retained already or asked twice in
+      // this batch: the first row wins with its firstSeen, the retry is reported, never merged.
+      result.duplicates.push({ sourceUrl, targetUrl, anchor, keptEdgeId: keptId });
+      continue;
+    }
+    if (counted + result.added >= BACKLINKS_MAX) throw new Error(`Limite de ${BACKLINKS_MAX} arêtes conservées atteinte.`);
+    const edge: BacklinkEdgeRow = {
+      edgeId: crypto.randomUUID(), panelId, methodCohort,
+      sourceUrl, sourceDomain, targetUrl, targetDomain,
+      anchor, follow, firstSeen, lastSeen, verification, method,
+      evidenceId: "",
+    };
+    edge.evidenceId = edge.edgeId; // the edge is its own evidence
+    insert.run(tenantId, edge.edgeId, panelId, methodCohort, now(), JSON.stringify(edge));
+    existing.set(dupKey, edge.edgeId);
+    seen.set(dupKey, edge.edgeId);
+    result.added += 1;
+  }
+  result.total = existing.size;
+  return result;
+}
+
+/** Retained backlink edges of one panel for one method cohort. */
+export function listPanelBacklinks(tenantId: string, panelId: string, methodCohort: string): BacklinkEdgeRow[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  return (database().prepare("SELECT payload FROM competitor_backlinks WHERE tenant_id = ? AND panel_id = ? AND method_cohort = ? ORDER BY created_at, edge_id").all(tenantId, panelId, methodCohort) as PayloadRow[])
+    .map((row) => JSON.parse(row.payload) as BacklinkEdgeRow);
+}
+
+export interface PanelMethodCohortSummary { methodCohort: string; edges: number; lastSeen: string }
+
+/** Method cohorts with retained backlink edges for one panel, sorted by label
+ * (chronological for dated labels like cc-2026-11). */
+export function listPanelMethodCohorts(tenantId: string, panelId: string): PanelMethodCohortSummary[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  const rows = database().prepare("SELECT payload FROM competitor_backlinks WHERE tenant_id = ? AND panel_id = ?").all(tenantId, panelId) as PayloadRow[];
+  const byCohort = new Map<string, PanelMethodCohortSummary>();
+  for (const row of rows) {
+    const stored = JSON.parse(row.payload) as BacklinkEdgeRow;
+    const entry = byCohort.get(stored.methodCohort) ?? { methodCohort: stored.methodCohort, edges: 0, lastSeen: stored.lastSeen };
+    entry.edges += 1;
+    if (stored.lastSeen > entry.lastSeen) entry.lastSeen = stored.lastSeen;
+    byCohort.set(stored.methodCohort, entry);
+  }
+  return [...byCohort.values()].sort((a, b) => a.methodCohort.localeCompare(b.methodCohort));
+}
+
+/* ---------------- CRM prospect drafts (CR-03) ---------------- */
+
+const readProspects = (tenantId: string, panelId?: string): BacklinkProspectRow[] => {
+  ensureSchema();
+  const rows = (panelId
+    ? database().prepare("SELECT payload FROM competitor_backlink_prospects WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at, prospect_id").all(tenantId, panelId) as PayloadRow[]
+    : database().prepare("SELECT payload FROM competitor_backlink_prospects WHERE tenant_id = ? ORDER BY created_at, prospect_id").all(tenantId) as PayloadRow[]);
+  return rows.map((row) => JSON.parse(row.payload) as BacklinkProspectRow);
+};
+
+export function listBacklinkProspects(tenantId: string, panelId?: string): BacklinkProspectRow[] {
+  validateTenant(tenantId);
+  return readProspects(tenantId, panelId);
+}
+
+export function getBacklinkProspect(tenantId: string, prospectId: string): BacklinkProspectRow {
+  validateTenant(tenantId);
+  ensureSchema();
+  const row = database().prepare("SELECT payload FROM competitor_backlink_prospects WHERE tenant_id = ? AND prospect_id = ?").get(tenantId, prospectId) as PayloadRow | undefined;
+  if (!row) throw new Error("Prospect introuvable.");
+  return JSON.parse(row.payload) as BacklinkProspectRow;
+}
+
+function writeProspect(tenantId: string, prospect: BacklinkProspectRow): void {
+  database().prepare("INSERT INTO competitor_backlink_prospects (tenant_id, prospect_id, panel_id, created_at, payload) VALUES (?, ?, ?, ?, ?) ON CONFLICT (tenant_id, prospect_id) DO UPDATE SET payload = excluded.payload")
+    .run(tenantId, prospect.prospectId, prospect.panelId, prospect.createdAt, JSON.stringify(prospect));
+}
+
+/** Draft a CRM prospect for one referring domain. Fail-closed on evidence: the
+ * proof page must be the source URL of a retained edge of the same method
+ * cohort proving that a declared competitor earns a link there — no prospect
+ * without evidence, at most one active draft per prospect. */
+export function createBacklinkProspect(
+  tenantId: string,
+  input: { panelId: string; methodCohort: string; referringDomain: string; proofPage: string; relevanceText: string; rationale: string; crmContact?: string | null; draftedBy?: string | null },
+): BacklinkProspectRow {
+  validateTenant(tenantId);
+  const panel = readPanel(tenantId, input.panelId);
+  if (panel.status !== "active") throw new Error("Panneau archivé : aucun nouveau prospect.");
+  const methodCohort = cleanMethodCohort(input.methodCohort);
+  const referringDomain = normalizeDomain(input.referringDomain);
+  const competitors = new Set(panel.competitors.map((c) => c.domain));
+  const proof = input.proofPage.trim();
+  const evidence = listPanelBacklinks(tenantId, input.panelId, methodCohort)
+    .find((edge) => edge.sourceDomain === referringDomain && edge.sourceUrl === proof && competitors.has(edge.targetDomain));
+  if (!evidence) throw new Error("Page de preuve introuvable dans l’échantillon importé : aucun prospect sans preuve publique d’un lien concurrent.");
+  if (!relevanceText) throw new Error("Texte de pertinence requis : la pertinence est manuelle, jamais devinée.");
+  const rationale = input.rationale.trim().slice(0, 1000);
+  if (!rationale) throw new Error("Justification requise.");
+  const crmContact = typeof input.crmContact === "string" && input.crmContact.trim() ? input.crmContact.trim().slice(0, 200) : null;
+  // At most one pitch draft per prospect: an active draft, approval or ignore
+  // blocks the key; only a durable revocation frees it for a new draft.
+  if (readProspects(tenantId, input.panelId).some((p) => p.methodCohort === methodCohort && p.referringDomain === referringDomain && p.status !== "revoked")) {
+    throw new Error("Un prospect actif existe déjà pour ce domaine référent (au plus un brouillon, jamais doublé).");
+  }
+  const at = now();
+  const prospect: BacklinkProspectRow = {
+    prospectId: crypto.randomUUID(), panelId: input.panelId, methodCohort, referringDomain,
+    proofPage: evidence.sourceUrl, relevanceText, rationale, crmContact,
+    status: "draft", reason: null,
+    history: [{ at, by: input.draftedBy ?? null, action: "draft", reason: null }],
+    draftedBy: input.draftedBy ?? null, approvedBy: null, createdAt: at, updatedAt: at,
+  };
+  writeProspect(tenantId, prospect);
+  return prospect;
+}
+
+/** Approve, revoke or ignore a prospect: every transition is appended to the
+ * durable history and nothing is ever sent from GTM Growth. */
+export function setBacklinkProspectStatus(
+  tenantId: string,
+  prospectId: string,
+  action: "approve" | "revoke" | "ignore",
+  input: { by?: string | null; reason?: string | null },
+): BacklinkProspectRow {
+  validateTenant(tenantId);
+  const prospect = getBacklinkProspect(tenantId, prospectId);
+  if (action === "approve") {
+    if (prospect.status !== "draft") throw new Error("Seul un brouillon peut être approuvé.");
+    prospect.status = "approved";
+    prospect.approvedBy = input.by ?? null;
+  } else {
+    if (prospect.status === "revoked" || prospect.status === "ignored") throw new Error(`Prospect déjà ${prospect.status === "revoked" ? "révoqué" : "ignoré"}.`);
+    const reason = typeof input.reason === "string" && input.reason.trim() ? input.reason.trim().slice(0, 300) : null;
+    if (!reason) throw new Error(action === "revoke" ? "Motif de révocation requis : la révocation est durable avec trace complète." : "Motif d’ignorance requis.");
+    prospect.status = action === "revoke" ? "revoked" : "ignored";
+    prospect.reason = reason;
+  }
+  const at = now();
+  prospect.history.push({ at, by: input.by ?? null, action, reason: prospect.reason });
+  prospect.updatedAt = at;
+  writeProspect(tenantId, prospect);
+  return prospect;
+}
+
 /* ---------------- retained gap computations ---------------- */
 
 export function retainGapComputation(tenantId: string, record: GapComputationRecord): void {
@@ -383,25 +663,30 @@ export function retainGapComputation(tenantId: string, record: GapComputationRec
   }
 }
 
-export function listGapComputations(tenantId: string, panelId?: string): Array<Omit<GapComputationRecord, "payload">> {
+/** Retained computation metadata. `kind` defaults to "keyword": legacy rows
+ * and the keyword-gap screens only ever see keyword computations, backlink
+ * computations are listed by their own route. */
+export function listGapComputations(tenantId: string, panelId?: string, kind: GapKind = "keyword"): Array<Omit<GapComputationRecord, "payload">> {
   validateTenant(tenantId);
   ensureSchema();
   const rows = (panelId
     ? database().prepare("SELECT payload FROM competitor_gap_computations WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, computation_id").all(tenantId, panelId) as PayloadRow[]
     : database().prepare("SELECT payload FROM competitor_gap_computations WHERE tenant_id = ? ORDER BY created_at DESC, computation_id").all(tenantId) as PayloadRow[]);
-  return rows.map((row) => {
-    const stored = JSON.parse(row.payload) as GapComputationRecord;
-    return {
+  return rows
+    .map((row) => JSON.parse(row.payload) as GapComputationRecord)
+    .filter((stored) => (stored.kind ?? "keyword") === kind)
+    .map((stored) => ({
       computationId: stored.computationId,
       panelId: stored.panelId,
       panelVersion: stored.panelVersion,
-      cohort: stored.cohort,
+      kind: stored.kind ?? "keyword",
+      cohort: stored.cohort ?? null,
+      methodCohort: stored.methodCohort ?? null,
       keywordSetId: stored.keywordSetId,
       keywordCount: stored.keywordCount,
       metricVersion: stored.metricVersion,
       computedAt: stored.computedAt,
-    };
-  });
+    }));
 }
 
 export function getGapComputation(tenantId: string, computationId: string): GapComputationRecord {
