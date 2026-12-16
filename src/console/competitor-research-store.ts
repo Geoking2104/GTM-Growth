@@ -23,6 +23,9 @@ export type BacklinkVerification = "host-graph" | "confirmed-editorial";
 export type BacklinkMethod = "common-crawl" | "import" | "manual";
 export type ProspectStatus = "draft" | "approved" | "revoked" | "ignored";
 export type GapKind = "keyword" | "backlink";
+export type TrafficKind = "measured" | "estimated";
+export type TrafficConfidence = "high" | "medium" | "low" | "unknown";
+export type TrafficSource = "ga4" | "gsc" | "import" | "manual";
 
 export const COMPETITOR_PANELS_MAX = 20;
 export const COMPETITORS_MAX = 4;
@@ -42,6 +45,12 @@ export const BACKLINK_GAP_METRIC_VERSION = "backlink-gap-v1";
 export const BACKLINK_SAMPLE_MINIMUM_DEFAULT = 30;
 export const BACKLINK_METHODS: readonly BacklinkMethod[] = ["common-crawl", "import", "manual"];
 export const BACKLINK_VERIFICATIONS: readonly BacklinkVerification[] = ["host-graph", "confirmed-editorial"];
+export const TRAFFIC_IMPORT_MAX = 200;
+export const TRAFFIC_RECORDS_MAX = 5000;
+export const TRAFFIC_MARKET_METRIC_VERSION = "traffic-market-v1";
+export const TRAFFIC_SOURCES: readonly TrafficSource[] = ["ga4", "gsc", "import", "manual"];
+export const TRAFFIC_CONFIDENCES: readonly TrafficConfidence[] = ["high", "medium", "low", "unknown"];
+export const MARKET_SIZES_MAX = 100;
 
 export interface CohortDescriptor {
   engine: Engine;
@@ -161,7 +170,10 @@ function ensureSchema(): void {
                    CREATE TABLE IF NOT EXISTS competitor_gap_computations (tenant_id TEXT NOT NULL, computation_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, computation_id));
                    CREATE TABLE IF NOT EXISTS competitor_backlinks (tenant_id TEXT NOT NULL, edge_id TEXT NOT NULL, panel_id TEXT NOT NULL, method_cohort TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, edge_id));
                    CREATE INDEX IF NOT EXISTS competitor_backlinks_cohort ON competitor_backlinks (tenant_id, panel_id, method_cohort);
-                   CREATE TABLE IF NOT EXISTS competitor_backlink_prospects (tenant_id TEXT NOT NULL, prospect_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, prospect_id));`);
+                   CREATE TABLE IF NOT EXISTS competitor_backlink_prospects (tenant_id TEXT NOT NULL, prospect_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, prospect_id));
+                   CREATE TABLE IF NOT EXISTS competitor_traffic_records (tenant_id TEXT NOT NULL, record_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, record_id));
+                   CREATE INDEX IF NOT EXISTS competitor_traffic_records_panel ON competitor_traffic_records (tenant_id, panel_id);
+                   CREATE TABLE IF NOT EXISTS competitor_market_sizes (tenant_id TEXT NOT NULL, market_size_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, market_size_id));`);
 }
 
 /* ---------------- validation (French errors, fail-closed) ---------------- */
@@ -698,4 +710,213 @@ export function getGapComputation(tenantId: string, computationId: string): GapC
   const row = database().prepare("SELECT payload FROM competitor_gap_computations WHERE tenant_id = ? AND computation_id = ?").get(tenantId, computationId) as PayloadRow | undefined;
   if (!row) throw new Error("Calcul d’écart introuvable.");
   return JSON.parse(row.payload) as GapComputationRecord;
+}
+
+/* ---------------- traffic and market (CR-09) ---------------- */
+
+/** One retained traffic record. A competitor's traffic is only ever an
+ * estimate imported by the operator with its method and source: it is never
+ * Measured, never scraped, never invented. The record is its own evidence. */
+export interface TrafficRecordRow {
+  recordId: string;
+  panelId: string;
+  domain: string;
+  kind: TrafficKind;
+  periodStart: string;
+  periodEnd: string;
+  /** Estimate range (low, high): an estimate is never a point value. */
+  visitsLow: number | null;
+  visitsHigh: number | null;
+  /** Point value, only for Measured: never a competitor's traffic. */
+  visitsPoint: number | null;
+  channels: Record<string, number | null>;
+  confidence: TrafficConfidence;
+  method: string;
+  sampleSize: number | null;
+  source: TrafficSource;
+  evidenceId: string;
+  importedBy: string | null;
+  importedAt: string;
+}
+
+export interface TrafficRecordInput {
+  domain: string;
+  kind: TrafficKind;
+  periodStart: string;
+  periodEnd: string;
+  visitsLow?: number | null;
+  visitsHigh?: number | null;
+  visitsPoint?: number | null;
+  channels?: Record<string, number | null>;
+  confidence?: TrafficConfidence;
+  method?: string;
+  sampleSize?: number | null;
+  source?: TrafficSource;
+}
+
+export interface TrafficImportResult {
+  added: number;
+  /** Same (domain, period, kind) already retained: the first import wins, the
+   * retry is reported with the kept record, never merged. */
+  duplicates: Array<{ domain: string; periodStart: string; periodEnd: string; kind: TrafficKind; keptRecordId: string }>;
+  total: number;
+}
+
+const cleanTrafficNumber = (raw: unknown): number | null => {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) throw new Error(`Valeur de trafic invalide : ${String(raw)}.`);
+  return Math.round(n);
+};
+
+/** Authorized, bounded traffic import. Own-domain traffic may be Measured
+ * (source GA4, GSC or a manual reading); a competitor's traffic is only ever
+ * an Estimate with its method and source — a measured competitor record is
+ * refused, never stored. Duplicates are reported, never merged. */
+export function importTrafficRecords(tenantId: string, panelId: string, rows: TrafficRecordInput[], importedBy: string | null = null): TrafficImportResult {
+  validateTenant(tenantId);
+  if (!rows.length) throw new Error("Au moins un relevé de trafic est requis.");
+  if (rows.length > TRAFFIC_IMPORT_MAX) throw new Error(`${TRAFFIC_IMPORT_MAX} relevés maximum par import.`);
+  const panel = readPanel(tenantId, panelId);
+  if (panel.status !== "active") throw new Error("Panneau archivé : aucun nouvel import autorisé.");
+  ensureSchema();
+  const db = database();
+  const existing = new Map<string, string>();
+  for (const row of db.prepare("SELECT record_id, payload FROM competitor_traffic_records WHERE tenant_id = ? AND panel_id = ?").all(tenantId, panelId) as Array<{ record_id: string; payload: string }>) {
+    const stored = JSON.parse(row.payload) as TrafficRecordRow;
+    existing.set(`${stored.domain}|${stored.periodStart}|${stored.periodEnd}|${stored.kind}`, row.record_id);
+  }
+  const counted = (db.prepare("SELECT COUNT(*) AS n FROM competitor_traffic_records WHERE tenant_id = ?").get(tenantId) as { n: number }).n;
+  const insert = db.prepare("INSERT INTO competitor_traffic_records (tenant_id, record_id, panel_id, created_at, payload) VALUES (?, ?, ?, ?, ?)");
+  const result: TrafficImportResult = { added: 0, duplicates: [], total: existing.size };
+  const seen = new Map<string, string>(); // batch-local: dupKey -> kept recordId
+  for (const row of rows) {
+    const domain = normalizeDomain(typeof row.domain === "string" ? row.domain : "");
+    if (domain !== panel.ownDomain && !panel.competitors.some((c) => c.domain === domain)) {
+      throw new Error(`Domaine hors panneau : ${domain}. Seuls le domaine propre et les concurrents déclarés sont comparés.`);
+    }
+    const kind = row.kind === "measured" ? "measured" : row.kind === "estimated" ? "estimated" : null;
+    if (!kind) throw new Error("Nature du relevé invalide (measured ou estimated).");
+    if (domain !== panel.ownDomain && kind === "measured") {
+      throw new Error("Le trafic d’un concurrent n’est jamais mesuré : seul le domaine propre peut être importé comme mesuré (GA4, GSC ou relevé manuel).");
+    }
+    const periodStart = isoDate(row.periodStart);
+    const periodEnd = isoDate(row.periodEnd);
+    if (periodEnd < periodStart) throw new Error("Période invalide : la fin est avant le début.");
+    const visitsLow = cleanTrafficNumber(row.visitsLow);
+    const visitsHigh = cleanTrafficNumber(row.visitsHigh);
+    const visitsPoint = cleanTrafficNumber(row.visitsPoint);
+    if (kind === "estimated" && (visitsLow === null || visitsHigh === null)) {
+      throw new Error("Une estimation exige une fourchette (visitsLow, visitsHigh) : un concurrent n’a jamais de point de trafic.");
+    }
+    if (kind === "measured" && visitsPoint === null && (visitsLow === null || visitsHigh === null)) {
+      throw new Error("Un relevé mesuré exige une valeur (visitsPoint) ou une fourchette (visitsLow, visitsHigh).");
+    }
+    if (visitsPoint !== null && kind === "estimated") {
+      throw new Error("Un point de trafic n’existe que pour un relevé mesuré du domaine propre.");
+    }
+    if (visitsLow !== null && visitsHigh !== null && visitsHigh < visitsLow) throw new Error("Fourchette invalide : visitsHigh est avant visitsLow.");
+    const channels: Record<string, number | null> = {};
+    if (row.channels && typeof row.channels === "object") {
+      for (const [rawKey, rawValue] of Object.entries(row.channels)) {
+        const key = rawKey.trim().slice(0, 60);
+        if (!key) continue;
+        channels[key] = rawValue === null || rawValue === undefined ? null : cleanTrafficNumber(rawValue);
+      }
+    }
+    const confidence = TRAFFIC_CONFIDENCES.includes(row.confidence as TrafficConfidence) ? (row.confidence as TrafficConfidence) : kind === "measured" ? "medium" : "low";
+    const method = typeof row.method === "string" && row.method.trim() ? row.method.trim().slice(0, 200) : "import";
+    const sampleSize = row.sampleSize === undefined || row.sampleSize === null ? null : cleanTrafficNumber(row.sampleSize);
+    const source = TRAFFIC_SOURCES.includes(row.source as TrafficSource) ? (row.source as TrafficSource) : "import";
+    const dupKey = `${domain}|${periodStart}|${periodEnd}|${kind}`;
+    const keptId = existing.get(dupKey) ?? seen.get(dupKey);
+    if (keptId) {
+      // Same (domain, period, kind) retained already or asked twice in this
+      // batch: the first row wins, the retry is reported, never merged.
+      result.duplicates.push({ domain, periodStart, periodEnd, kind, keptRecordId: keptId });
+      continue;
+    }
+    if (counted + result.added >= TRAFFIC_RECORDS_MAX) throw new Error(`Limite de ${TRAFFIC_RECORDS_MAX} relevés de trafic conservés atteinte.`);
+    const record: TrafficRecordRow = {
+      recordId: crypto.randomUUID(), panelId, domain, kind,
+      periodStart, periodEnd, visitsLow, visitsHigh, visitsPoint,
+      channels, confidence, method, sampleSize, source,
+      evidenceId: "", importedBy, importedAt: now(),
+    };
+    record.evidenceId = record.recordId; // the record is its own evidence
+    insert.run(tenantId, record.recordId, panelId, now(), JSON.stringify(record));
+    existing.set(dupKey, record.recordId);
+    seen.set(dupKey, record.recordId);
+    result.added += 1;
+  }
+  result.total = existing.size;
+  return result;
+}
+
+/** Retained traffic records of one panel, oldest first (deterministic order). */
+export function listTrafficRecords(tenantId: string, panelId: string): TrafficRecordRow[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  return (database().prepare("SELECT payload FROM competitor_traffic_records WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at, record_id").all(tenantId, panelId) as PayloadRow[])
+    .map((row) => JSON.parse(row.payload) as TrafficRecordRow);
+}
+
+/** One operator-imported market size. It never exists computed: only an
+ * import with its source and observation date is retained, and the UI shows it
+ * as Imported, never as a GTM Growth measurement. */
+export interface MarketSizeRow {
+  marketSizeId: string;
+  panelId: string;
+  marketName: string;
+  sizeLow: number;
+  sizeHigh: number;
+  unit: string;
+  source: string;
+  observedAt: string;
+  note: string | null;
+  importedBy: string | null;
+  importedAt: string;
+}
+
+export function importMarketSize(
+  tenantId: string,
+  input: { panelId: string; marketName?: string; sizeLow: unknown; sizeHigh: unknown; unit?: string; source: string; observedAt?: string; note?: string },
+  importedBy: string | null = null,
+): MarketSizeRow {
+  validateTenant(tenantId);
+  const panelId = typeof input.panelId === "string" ? input.panelId.trim() : "";
+  if (!panelId) throw new Error("panelId requis.");
+  const panel = readPanel(tenantId, panelId);
+  if (panel.status !== "active") throw new Error("Panneau archivé : aucun nouvel import autorisé.");
+  const sizeLow = cleanTrafficNumber(input.sizeLow);
+  const sizeHigh = cleanTrafficNumber(input.sizeHigh);
+  if (sizeLow === null || sizeHigh === null) throw new Error("Taille de marché importée requise en fourchette (sizeLow, sizeHigh).");
+  if (sizeHigh < sizeLow) throw new Error("Fourchette de marché invalide : sizeHigh est avant sizeLow.");
+  const source = typeof input.source === "string" ? input.source.trim().slice(0, 200) : "";
+  if (!source) throw new Error("Source de la taille de marché requise : une taille importée affiche toujours sa source, jamais une invention.");
+  ensureSchema();
+  const db = database();
+  const counted = (db.prepare("SELECT COUNT(*) AS n FROM competitor_market_sizes WHERE tenant_id = ?").get(tenantId) as { n: number }).n;
+  if (counted >= MARKET_SIZES_MAX) throw new Error(`Limite de ${MARKET_SIZES_MAX} tailles de marché conservées atteinte.`);
+  const record: MarketSizeRow = {
+    marketSizeId: crypto.randomUUID(), panelId,
+    marketName: (typeof input.marketName === "string" && input.marketName.trim() ? input.marketName.trim() : panel.market).slice(0, 100),
+    sizeLow, sizeHigh,
+    unit: (typeof input.unit === "string" && input.unit.trim() ? input.unit.trim() : "visits").slice(0, 40),
+    source,
+    observedAt: input.observedAt ? isoDate(input.observedAt) : now().slice(0, 10),
+    note: typeof input.note === "string" && input.note.trim() ? input.note.trim().slice(0, 500) : null,
+    importedBy, importedAt: now(),
+  };
+  db.prepare("INSERT INTO competitor_market_sizes (tenant_id, market_size_id, panel_id, created_at, payload) VALUES (?, ?, ?, ?, ?)")
+    .run(tenantId, record.marketSizeId, panelId, now(), JSON.stringify(record));
+  return record;
+}
+
+/** Retained market sizes of one panel, latest import first. */
+export function listMarketSizes(tenantId: string, panelId: string): MarketSizeRow[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  return (database().prepare("SELECT payload FROM competitor_market_sizes WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, market_size_id").all(tenantId, panelId) as PayloadRow[])
+    .map((row) => JSON.parse(row.payload) as MarketSizeRow);
 }

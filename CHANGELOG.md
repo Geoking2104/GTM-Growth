@@ -186,6 +186,26 @@
   Imported, never computed by GTM Growth), a refusal card on an unmatched
   window with a one-click reuse of the observed cohort, and the empty state
   inviting to declare a competitor without ever auto-fetching.
+- Competitor Research Studio: traffic and market backend (CR-09): a
+  versioned (`traffic-market-v1`) deterministic traffic and market view per
+  panel. Traffic exists only imported by the operator: the own domain alone
+  can be Measured (GA4, GSC or a manual reading, point value), a competitor is
+  only ever Estimated with its method and source — a measured competitor
+  record is refused, never stored, and an estimate is always a range, never a
+  point. A side without a record stays Unknown with its reason, never zero.
+  Different windows are signalled (`comparableWindows`) and never merged into
+  one chart; medium confidence requires every declared side to have one
+  record in one identical window. Market players come from the declared panel
+  only; keyword and backlink shares are observed shares of the matched cohort
+  and the retained backlink sample, each with its denominator; the overlap is
+  an observed recoupement of keyword sets and referring domains, never an
+  audience overlap. A market size exists only imported with its source and
+  observation date (range, never computed, never invented). Duplicates
+  (domain, period, nature) are reported with the kept record, never merged.
+  An unmatched window is refused with the incompatibilities listed and the
+  observed cohort offered, never pooled. Everything is exposed to the
+  tenant-scoped competition MCP (`competitor_traffic_get`) and to member-level
+  console routes; nothing is fetched before an operator-triggered import.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —

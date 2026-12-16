@@ -22,8 +22,10 @@ import {
   type BacklinkEdgeRow,
   type BacklinkProspectRow,
   type CompetitorPanelRow,
+  type MarketSizeRow,
   type ObservationInput,
   type RankObservationRow,
+  type TrafficRecordRow,
 } from "../src/console/competitor-research-store.js";
 import {
   EDITORIAL_QUALITY,
@@ -36,6 +38,7 @@ import {
   computeBacklinkGap,
   computeKeywordGap,
   computePositionTracking,
+  computeTrafficMarket,
   cohortWindowDays,
   latestObservations,
   opportunity,
@@ -1029,6 +1032,180 @@ describe("atlas routes (CR-07)", () => {
   });
 });
 
+/* ---------------- traffic and market (CR-09) ---------------- */
+
+describe("traffic-market-v1 engine (CR-09)", () => {
+  const trafficFixture = (overrides: Partial<TrafficRecordRow> = {}): TrafficRecordRow => ({
+    recordId: "tr-1", panelId: "panel-1", domain: "acme.fr", kind: "measured",
+    periodStart: "2026-11-01", periodEnd: "2026-11-30",
+    visitsLow: null, visitsHigh: null, visitsPoint: 12000,
+    channels: {}, confidence: "medium", method: "ga4", sampleSize: null,
+    source: "ga4", evidenceId: "tr-1", importedBy: "admin", importedAt: "2026-12-01T09:00:00.000Z",
+    ...overrides,
+  });
+  const records: TrafficRecordRow[] = [
+    trafficFixture({ recordId: "own-1" }),
+    trafficFixture({ recordId: "rival-1", domain: "rival.fr", kind: "estimated", visitsLow: 8000, visitsHigh: 20000, visitsPoint: null, confidence: "low", method: "panel-tiers", sampleSize: 120, source: "import" }),
+  ];
+  const observations: RankObservationRow[] = [
+    observationFixture({ observationId: "o1" }),
+    observationFixture({ observationId: "o2", domain: "rival.fr", position: 5 }),
+    observationFixture({ observationId: "o3", domain: "rival.fr", keyword: "logiciel crm", norm: "logiciel crm", position: 2, url: "https://rival.fr/logiciel" }),
+  ];
+  const edges: BacklinkEdgeRow[] = [
+    edgeFixture({ edgeId: "e1", targetDomain: "rival.fr" }),
+    edgeFixture({ edgeId: "e2", targetDomain: "acme.fr", targetUrl: "https://acme.fr/crm" }),
+  ];
+
+  it("keeps the own domain Measured with a point and a competitor Estimated with a range only", () => {
+    const tm = computeTrafficMarket({ panel: twoCompetitorPanel(), records, cohort: COHORT, observations, methodCohort: "cc-2026-11", edges, marketSize: null });
+    expect(tm.metricVersion).toBe("traffic-market-v1");
+    const byDomain = new Map(tm.rows.map((r) => [r.domain, r]));
+    expect(byDomain.get("acme.fr")).toMatchObject({ isOwn: true, kind: "measured", visitsPoint: 12000, visitsLow: null, visitsHigh: null, source: "ga4", evidenceId: "own-1" });
+    expect(byDomain.get("rival.fr")).toMatchObject({ isOwn: false, kind: "estimated", visitsLow: 8000, visitsHigh: 20000, visitsPoint: null, method: "panel-tiers" }); // an estimate always carries its method, never a point
+  });
+
+  it("stays Unknown without a record, never zero, and never merges different windows", () => {
+    const tm = computeTrafficMarket({ panel: twoCompetitorPanel(), records: [records[0]], cohort: COHORT, observations, methodCohort: "cc-2026-11", edges, marketSize: null });
+    const rival = tm.rows.find((r) => r.domain === "rival.fr")!;
+    expect(rival.kind).toBeNull();
+    expect(rival.visitsPoint).toBeNull(); // Unknown, never zero
+    expect(rival.unknownReason).toMatch(/Unknown/);
+    expect(tm.comparableWindows).toBe(true); // one window: comparable
+    expect(tm.summary.confidence).toBe("low"); // a side without a record: never medium
+    const shifted = computeTrafficMarket({ panel: twoCompetitorPanel(), records: [...records, trafficFixture({ recordId: "autre-1", domain: "autre.fr", kind: "estimated", visitsLow: 500, visitsHigh: 900, visitsPoint: null, periodStart: "2026-10-01", periodEnd: "2026-10-31" })], cohort: COHORT, observations, methodCohort: "cc-2026-11", edges, marketSize: null });
+    expect(shifted.comparableWindows).toBe(false); // signalled, never merged into one chart
+    expect(shifted.summary.confidence).toBe("low");
+    expect(shifted.rows.find((r) => r.domain === "autre.fr")).toMatchObject({ periodStart: "2026-10-01", periodEnd: "2026-10-31" }); // each traffic keeps its window
+    const comparable = computeTrafficMarket({ panel: twoCompetitorPanel(), records: [...records, trafficFixture({ recordId: "autre-1", domain: "autre.fr", kind: "estimated", visitsLow: 500, visitsHigh: 900, visitsPoint: null })], cohort: COHORT, observations, methodCohort: "cc-2026-11", edges, marketSize: null });
+    expect(comparable.comparableWindows).toBe(true);
+    expect(comparable.summary.confidence).toBe("medium"); // every side has a record in one identical window
+  });
+
+  it("computes observed shares with their denominators and the observed overlap only", () => {
+    const tm = computeTrafficMarket({ panel: twoCompetitorPanel(), records, cohort: COHORT, observations, methodCohort: "cc-2026-11", edges, marketSize: null });
+    expect(tm.summary.observedKeywordsTotal).toBe(2); // the denominator travels with every share
+    const kw = new Map(tm.market.keywordShares.map((s) => [s.domain, s]));
+    expect(kw.get("acme.fr")).toMatchObject({ observedKeywords: 1, share: 50 });
+    expect(kw.get("rival.fr")).toMatchObject({ observedKeywords: 2, share: 100 });
+    expect(kw.get("autre.fr")).toMatchObject({ observedKeywords: 0, share: 0 }); // observed zero, not Unknown
+    expect(tm.summary.edgesTotal).toBe(2);
+    const bl = new Map(tm.market.backlinkShares.map((s) => [s.domain, s]));
+    expect(bl.get("acme.fr")).toMatchObject({ edges: 1, share: 50 });
+    expect(bl.get("rival.fr")).toMatchObject({ edges: 1, share: 50 });
+    expect(new Map(tm.overlap.keywords.map((o) => [o.domain, o.sharedWithOwn])).get("rival.fr")).toBe(1); // an observed recoupement, never an audience overlap
+    expect(new Map(tm.overlap.referringDomains.map((o) => [o.domain, o.sharedWithOwn])).get("rival.fr")).toBe(1);
+    expect(tm.market.players).toEqual([{ domain: "acme.fr", isOwn: true }, { domain: "rival.fr", isOwn: false }, { domain: "autre.fr", isOwn: false }]); // declared panel only, never inferred
+  });
+
+  it("keeps every share Unknown without a cohort or a sample, and a market size exists only imported", () => {
+    const tm = computeTrafficMarket({ panel: twoCompetitorPanel(), records, cohort: null, observations: [], methodCohort: null, edges: [], marketSize: null });
+    expect(tm.summary.observedKeywordsTotal).toBeNull();
+    expect(tm.summary.edgesTotal).toBeNull();
+    expect(tm.market.keywordShares.every((s) => s.observedKeywords === null && s.share === null)).toBe(true);
+    expect(tm.market.backlinkShares.every((s) => s.edges === null && s.share === null)).toBe(true);
+    expect(tm.overlap.keywords.every((o) => o.sharedWithOwn === null)).toBe(true);
+    expect(tm.market.marketSize).toBeNull(); // never computed, never invented
+    const marketSize: MarketSizeRow = { marketSizeId: "ms-1", panelId: "panel-1", marketName: "FR", sizeLow: 900000, sizeHigh: 1200000, unit: "visits", source: "Xerfi 2026", observedAt: "2026-11-15", note: null, importedBy: "admin", importedAt: "2026-12-01T09:00:00.000Z" };
+    const withSize = computeTrafficMarket({ panel: twoCompetitorPanel(), records, cohort: null, observations: [], methodCohort: null, edges: [], marketSize });
+    expect(withSize.market.marketSize).toMatchObject({ sizeLow: 900000, sizeHigh: 1200000, source: "Xerfi 2026", observedAt: "2026-11-15" }); // imported with its source and observation date
+  });
+
+  it("is deterministic: same evidence, byte-identical computation", () => {
+    const run = () => computeTrafficMarket({ panel: twoCompetitorPanel(), records, cohort: COHORT, observations, methodCohort: "cc-2026-11", edges, marketSize: null });
+    expect(run()).toEqual(run());
+  });
+});
+
+describe("traffic and market routes (CR-09)", () => {
+  const routes = competitorResearchRoutes().reduce((map, route) => map.set(route.path, route), new Map<string, ConsoleRoute>());
+  const ctx = (extra: Record<string, unknown> = {}) => ({
+    url: "",
+    body: {},
+    tenancy: { tenant: { id: "acme", domains: ["acme.fr"], gscProperties: [] } },
+    ...extra,
+  }) as unknown as HandlerContext;
+
+  it("keeps the traffic import, the market-size import and the computation member-level", () => {
+    expect(routes.get("/competitor-research/traffic/import")?.adminOnly).toBeFalsy();
+    expect(routes.get("/competitor-research/market-size/import")?.adminOnly).toBeFalsy();
+    expect(routes.get("/competitor-research/traffic-market")?.adminOnly).toBeFalsy();
+  });
+
+  it("refuses a measured competitor, a point on an estimate, an estimate without a range and an off-panel domain", async () => {
+    process.env.OPS_STORE_PATH = dir();
+    const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+    const panelId = created.panel.id;
+    await routes.get("/competitor-research/panel/add-competitor")!.handler(ctx({ body: { id: panelId, domain: "rival.fr" } }));
+    const importTraffic = (rows: Record<string, unknown>[]) => routes.get("/competitor-research/traffic/import")!.handler(ctx({ body: { panelId, rows } }));
+    await expect(importTraffic([{ domain: "rival.fr", kind: "measured", periodStart: "2026-11-01", periodEnd: "2026-11-30", visitsPoint: 5000 }])).rejects.toThrow(/jamais mesuré/);
+    await expect(importTraffic([{ domain: "rival.fr", kind: "estimated", periodStart: "2026-11-01", periodEnd: "2026-11-30", visitsLow: 1000, visitsHigh: 2000, visitsPoint: 1500 }])).rejects.toThrow(/point de trafic/);
+    await expect(importTraffic([{ domain: "rival.fr", kind: "estimated", periodStart: "2026-11-01", periodEnd: "2026-11-30" }])).rejects.toThrow(/fourchette/);
+    await expect(importTraffic([{ domain: "inconnu.fr", kind: "estimated", periodStart: "2026-11-01", periodEnd: "2026-11-30", visitsLow: 1000, visitsHigh: 2000 }])).rejects.toThrow(/Domaine hors panneau/);
+    const blogilvista = { tenant: { id: "blogilvista", domains: ["blogilvista.fr"], gscProperties: [] } };
+    await expect(routes.get("/competitor-research/traffic/import")!.handler(ctx({ tenancy: blogilvista, body: { panelId, rows: [{ domain: "acme.fr", kind: "measured", periodStart: "2026-11-01", periodEnd: "2026-11-30", visitsPoint: 1 }] } }))).rejects.toThrow(/introuvable/); // tenant isolation
+  });
+
+  it("runs the honest flow: measured own, estimated competitor, duplicate reported, market size imported, retained computation", async () => {
+    process.env.OPS_STORE_PATH = dir();
+    const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+    const panelId = created.panel.id;
+    await routes.get("/competitor-research/panel/add-competitor")!.handler(ctx({ body: { id: panelId, domain: "rival.fr" } }));
+    await routes.get("/competitor-research/observations/import")!.handler(ctx({ body: {
+      panelId, engine: "google", market: "FR", locale: "fr-FR", device: "all", depth: 10,
+      windowStart: "2026-11-01", windowEnd: "2026-11-30",
+      rows: [
+        { keyword: "crm pme", domain: "acme.fr", position: 4, observedAt: "2026-11-20", method: "serp-import" },
+        { keyword: "crm pme", domain: "rival.fr", position: 5, observedAt: "2026-11-20", method: "serp-import" },
+        { keyword: "logiciel crm", domain: "rival.fr", position: 2, observedAt: "2026-11-20", method: "serp-import" },
+      ],
+    } }));
+    const imported = await routes.get("/competitor-research/traffic/import")!.handler(ctx({ body: { panelId, rows: [
+      { domain: "acme.fr", kind: "measured", periodStart: "2026-11-01", periodEnd: "2026-11-30", visitsPoint: 12000, source: "ga4" },
+      { domain: "rival.fr", kind: "estimated", periodStart: "2026-11-01", periodEnd: "2026-11-30", visitsLow: 8000, visitsHigh: 20000, method: "panel-tiers", sampleSize: 120 },
+      { domain: "acme.fr", kind: "measured", periodStart: "2026-11-01", periodEnd: "2026-11-30", visitsPoint: 99999, source: "ga4" }, // duplicate: the first import wins
+    ] } })) as { added: number; duplicates: Array<{ domain: string; kind: string; keptRecordId: string }>; total: number; note: string };
+    expect(imported.added).toBe(2);
+    expect(imported.duplicates).toHaveLength(1); // reported with the kept record, never merged
+    expect(imported.duplicates[0]).toMatchObject({ domain: "acme.fr", kind: "measured" });
+    expect(imported.note).toMatch(/jamais comme mesuré/);
+
+    await expect(routes.get("/competitor-research/market-size/import")!.handler(ctx({ body: { panelId, sizeLow: 900000 } }))).rejects.toThrow(/fourchette/i);
+    await expect(routes.get("/competitor-research/market-size/import")!.handler(ctx({ body: { panelId, sizeLow: 900000, sizeHigh: 1200000 } }))).rejects.toThrow(/Source/);
+    const size = await routes.get("/competitor-research/market-size/import")!.handler(ctx({ body: { panelId, sizeLow: 900000, sizeHigh: 1200000, unit: "visits", source: "Xerfi 2026", observedAt: "2026-11-15" } })) as { marketSize: { source: string; observedAt: string }; note: string };
+    expect(size.marketSize).toMatchObject({ source: "Xerfi 2026", observedAt: "2026-11-15" }); // imported with its source and observation date
+    expect(size.note).toMatch(/jamais calculée/);
+
+    const tm = await routes.get("/competitor-research/traffic-market")!.handler(ctx({ body: { panelId } })) as {
+      metricVersion: string; cohort: { windowStart: string } | null; methodCohort: string | null;
+      rows: Array<{ domain: string; kind: string | null; visitsPoint: number | null; visitsLow: number | null; visitsHigh: number | null }>;
+      market: { marketSize: { source: string } | null; keywordShares: Array<{ domain: string; observedKeywords: number | null; share: number | null }> };
+      summary: { observedKeywordsTotal: number | null; confidence: string };
+      note: string;
+    };
+    expect(tm.metricVersion).toBe("traffic-market-v1");
+    expect(tm.cohort).toMatchObject({ windowStart: "2026-11-01" }); // the latest retained cohort, never pooled
+    expect(tm.methodCohort).toBeNull(); // no backlink sample: the backlink side stays Unknown
+    const byDomain = new Map(tm.rows.map((r) => [r.domain, r]));
+    expect(byDomain.get("acme.fr")).toMatchObject({ kind: "measured", visitsPoint: 12000 });
+    expect(byDomain.get("rival.fr")).toMatchObject({ kind: "estimated", visitsLow: 8000, visitsHigh: 20000, visitsPoint: null });
+    expect(tm.market.marketSize).toMatchObject({ source: "Xerfi 2026" });
+    expect(tm.summary.observedKeywordsTotal).toBe(2); // shares with their denominator
+    expect(new Map(tm.market.keywordShares.map((s) => [s.domain, s])).get("rival.fr")).toMatchObject({ observedKeywords: 2, share: 100 });
+    expect(tm.summary.confidence).toBe("medium"); // every declared side has one record in one identical window
+    expect(tm.note).toMatch(/jamais une audience réelle/);
+
+    const refused = await routes.get("/competitor-research/traffic-market")!.handler(ctx({ body: { panelId, windowStart: "2026-12-01", windowEnd: "2026-12-31" } })) as { refused: boolean; incompatibilities: string[]; observedCohort: { windowStart: string }; note: string };
+    expect(refused.refused).toBe(true); // unmatched window: refused, never merged
+    expect(refused.incompatibilities.join(" ")).toMatch(/fenêtre :/);
+    expect(refused.observedCohort.windowStart).toBe("2026-11-01");
+    expect(refused.note).toMatch(/jamais fusionnée/);
+
+    const blogilvista = { tenant: { id: "blogilvista", domains: ["blogilvista.fr"], gscProperties: [] } };
+    await expect(routes.get("/competitor-research/traffic-market")!.handler(ctx({ tenancy: blogilvista, body: { panelId } }))).rejects.toThrow(/introuvable/); // tenant isolation
+  });
+});
+
 describe("competition MCP exposure (CR-01)", () => {
   it("exposes the panels and the gaps as read-only tools backed by non-admin routes", () => {
     const panelList = competitionMcpDefinitions.find((d) => d.name === "competitor_panel_list");
@@ -1041,8 +1218,10 @@ describe("competition MCP exposure (CR-01)", () => {
     expect(positionTracking?.path).toBe("/competitor-research/position-tracking");
     const atlas = competitionMcpDefinitions.find((d) => d.name === "competitor_atlas");
     expect(atlas?.path).toBe("/competitor-research/atlas");
+    const trafficGet = competitionMcpDefinitions.find((d) => d.name === "competitor_traffic_get");
+    expect(trafficGet?.path).toBe("/competitor-research/traffic-market");
     const paths = new Set(competitorResearchRoutes().map((route) => route.path));
-    for (const tool of [panelList, keywordGap, backlinkGap, positionTracking, atlas]) {
+    for (const tool of [panelList, keywordGap, backlinkGap, positionTracking, atlas, trafficGet]) {
       expect(paths.has(tool!.path)).toBe(true);
       expect(competitorResearchRoutes().find((r) => r.path === tool!.path)?.adminOnly).toBeFalsy();
     }
