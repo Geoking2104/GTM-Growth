@@ -66,6 +66,7 @@ export const DECISION_VIEWS = {
       item('#keywords','target','Prioriser les requêtes','Prioritise queries','Examinez les opportunités et les requêtes suivies.','Inspect opportunities and tracked queries.','gsc'),
       item('#bing','bing','Comparer la demande Bing','Compare Bing demand','Consultez les requêtes et clics disponibles.','Read available queries and clicks.','bing'),
       item('#competition','competition','Examiner la concurrence IA','Inspect AI competition','Relisez les mentions et les comparaisons avant de conclure.','Review mentions and comparisons before drawing conclusions.'),
+      item('#competition/research','target','Comparer les mots-clés concurrents','Compare competitor keywords','Déclarez vos panneaux, importez des observations autorisées et lisez l’écart déterministe.','Declare your panels, import authorized observations and read the deterministic gap.'),
     ] },
   ],
   visibility: [

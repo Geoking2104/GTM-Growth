@@ -20,6 +20,7 @@ import { tabIcon } from "./tab-icons.js";
 import { DECISION_AREAS, DECISION_VIEWS, decisionLocation, decisionLabel, PERSONAS, personaAreas, RETIRED_AREAS } from './decision-navigation.js';
 import { renderDecisionHub, renderDecisionPriorities } from './decision-workspace.js';
 import { renderCompetition } from "./competition.js";
+import { renderCompetitorResearch } from "./competitor-research.js";
 import { renderAiVisibility } from "./ai-visibility.js";
 import { renderAiTracker } from "./ai-tracker.js";
 import { renderAudienceOverview } from "./audience-overview.js";
@@ -300,7 +301,7 @@ const SECTIONS = {
     { id: "local_seo", icon: "local_seo", build: () => custom("local_seo", [{ id: "website", label: LANG === "fr" ? "SEO du site" : "Website SEO", needsDomain: false, async: async () => renderGlobalSeo({ state, api, scope }) }, { id: "network", label: "Google Business Profile", needsDomain: false, async: async () => renderLocalSeo({ api, me: state.me }) }, { id: "planning", label: LANG === "fr" ? "Préparer mon établissement" : "Plan my business", needsDomain: false, async: async () => renderLocalSeoWorkspace({ state }) }]) },
     { id: "catalog", icon: "products", build: () => custom("catalog", [{ id: "library", label: LANG === "fr" ? "Catalogue visuel" : "Visual catalogue", needsDomain: false, async: async () => catalogWorkspace() }]) },
     { id: "commerce", icon: "commerce", build: () => custom("commerce", [{ id: "connect", label: LANG === "fr" ? "Boutiques et revenus" : "Stores and revenue", needsDomain: false, async: async () => renderCommerce({ api, me: state.me }) }]) },
-    { id: "competition", icon: "competition", build: () => custom("competition", [{ id: "board", label: LANG === "fr" ? "Concurrence" : "Competition", needsDomain: false, async: async () => renderCompetition({ api, me: state.me, property: state.property, days: state.days, onOpenCitations: (filters) => show("ai_visibility", undefined, filters) }) }]) },
+    { id: "competition", icon: "competition", build: () => custom("competition", [{ id: "board", label: LANG === "fr" ? "Concurrence" : "Competition", needsDomain: false, async: async () => renderCompetition({ api, me: state.me, property: state.property, days: state.days, onOpenCitations: (filters) => show("ai_visibility", undefined, filters) }) }, { id: "research", label: LANG === "fr" ? "Recherche concurrentielle" : "Competitor research", needsDomain: false, async: async () => renderCompetitorResearch({ api, me: state.me }) }]) },
     { id: "ai_visibility", icon: "eye", build: () => custom("ai_visibility", [{ id: "board", label: LANG === "fr" ? "Réponses IA" : "AI answers", needsDomain: false, async: async (initialFilters) => renderAiVisibility({ api, me: state.me, initialFilters }) }]) },
     { id: "ai_tracker", icon: "tracking", build: () => custom("ai_tracker", [
       { id: "board", label: LANG === "fr" ? "Visibilité mesurée" : "Measured visibility", needsDomain: false, async: async () => renderAiTracker({ api, me: state.me, tab: "board" }) },
