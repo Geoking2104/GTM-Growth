@@ -1044,8 +1044,8 @@ describe("traffic-market-v1 engine (CR-09)", () => {
     ...overrides,
   });
   const records: TrafficRecordRow[] = [
-    trafficFixture({ recordId: "own-1" }),
-    trafficFixture({ recordId: "rival-1", domain: "rival.fr", kind: "estimated", visitsLow: 8000, visitsHigh: 20000, visitsPoint: null, confidence: "low", method: "panel-tiers", sampleSize: 120, source: "import" }),
+    trafficFixture({ recordId: "own-1", evidenceId: "own-1" }),
+    trafficFixture({ recordId: "rival-1", evidenceId: "rival-1", domain: "rival.fr", kind: "estimated", visitsLow: 8000, visitsHigh: 20000, visitsPoint: null, confidence: "low", method: "panel-tiers", sampleSize: 120, source: "import" }),
   ];
   const observations: RankObservationRow[] = [
     observationFixture({ observationId: "o1" }),
