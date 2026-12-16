@@ -745,3 +745,195 @@ it.each(["fr", "en"])("keeps every atlas KPI Unknown without an import and shows
   expect(box.textContent).toContain(lang === "fr" ? "Inconnue" : "Unknown"); // every KPI stays Unknown, never a zero
   expect(box.textContent).toContain("aucune cohorte d’observations retenue");
 });
+
+/* ---- traffic and market screens (CR-10) ---- */
+
+const trafficAnswer = (over: Record<string, unknown> = {}) => ({
+  panel: { id: "p1", version: 2, ownDomain: "acme.fr", competitors: ["beta.fr"] },
+  cohort, observedCohorts: [cohort], methodCohort: "cc-2026-11",
+  methodCohorts: [{ methodCohort: "cc-2026-11", edges: 3, lastSeen: "2026-11-20" }],
+  computationId: "tm-1", panelId: "p1", panelVersion: 2,
+  metricVersion: "traffic-market-v1", comparableWindows: true,
+  rows: [
+    { domain: "acme.fr", isOwn: true, kind: "measured", periodStart: "2026-11-01", periodEnd: "2026-11-30", visitsLow: null, visitsHigh: null, visitsPoint: 12000, channels: { organic: 9000, direct: 3000 }, confidence: "medium", method: "ga4", sampleSize: null, source: "ga4", evidenceId: "tr-own", unknownReason: null },
+    { domain: "beta.fr", isOwn: false, kind: "estimated", periodStart: "2026-11-01", periodEnd: "2026-11-30", visitsLow: 8000, visitsHigh: 20000, visitsPoint: null, channels: {}, confidence: "low", method: "panel-tiers", sampleSize: 120, source: "import", evidenceId: "tr-rival", unknownReason: null },
+  ],
+  market: {
+    players: [{ domain: "acme.fr", isOwn: true }, { domain: "beta.fr", isOwn: false }],
+    keywordShares: [{ domain: "acme.fr", observedKeywords: 2, share: 50 }, { domain: "beta.fr", observedKeywords: 2, share: 50 }],
+    backlinkShares: [{ domain: "acme.fr", edges: 1, share: 50 }, { domain: "beta.fr", edges: 1, share: 50 }],
+    marketSize: { marketSizeId: "ms-1", panelId: "p1", marketName: "FR", sizeLow: 900000, sizeHigh: 1200000, unit: "visits", source: "Xerfi 2026", observedAt: "2026-11-15", note: null, importedBy: null, importedAt: "2026-12-01T10:00:00.000Z" },
+  },
+  overlap: {
+    keywords: [{ domain: "beta.fr", sharedWithOwn: 2 }],
+    referringDomains: [{ domain: "beta.fr", sharedWithOwn: 1 }],
+  },
+  summary: { cohort, methodCohort: "cc-2026-11", observedKeywordsTotal: 4, edgesTotal: 2, confidence: "medium" },
+  note: "Trafic et marché calculés en local à partir des relevés importés.",
+  ...over,
+} as Record<string, any>);
+
+it.each(["fr", "en"])("imports a measured own record then an estimated competitor, then shows the view with denominators everywhere, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/traffic/import": { added: 1, duplicates: [], total: 2, note: "Import autorisé de relevés de trafic, borné et déclenché par vous." },
+    "/competitor-research/traffic-market": trafficAnswer(),
+  });
+  const box = await openPanelView(api, document, member);
+  const trafficBox = bySummary(box, lang === "fr" ? "Trafic et marché (traffic-market-v1)" : "Traffic and market (traffic-market-v1)")!;
+  // the honesty rule is displayed before any import
+  expect(trafficBox.textContent).toContain(lang === "fr" ? "jamais en point" : "never a point");
+  const importBox = bySummary(trafficBox, lang === "fr" ? "Importer un relevé de trafic" : "Import a traffic record")!;
+  const selects = [...importBox.querySelectorAll("select")] as HTMLSelectElement[];
+  const inputs = [...importBox.querySelectorAll("input")] as HTMLInputElement[];
+  selects[0].value = "acme.fr";
+  selects[1].value = "measured";
+  inputs[0].value = "2026-11-01"; inputs[1].value = "2026-11-30";
+  inputs[4].value = "12000"; // a measured point, own domain only
+  buttonByText(importBox, lang === "fr" ? "Importer le relevé" : "Import the record")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "1 relevé(s) ajouté(s)" : "1 record(s) added"));
+  const first = calls.find((c) => c.path === "/competitor-research/traffic/import")!;
+  expect(first.body.rows[0]).toMatchObject({ domain: "acme.fr", kind: "measured", periodStart: "2026-11-01", periodEnd: "2026-11-30", visitsPoint: 12000, visitsLow: null, visitsHigh: null, source: "ga4" });
+  selects[0].value = "beta.fr"; // a competitor: estimated with a range, never a point
+  selects[1].value = "estimated";
+  inputs[2].value = "8000"; inputs[3].value = "20000"; inputs[4].value = "";
+  inputs[5].value = "panel-tiers";
+  buttonByText(importBox, lang === "fr" ? "Importer le relevé" : "Import the record")!.click();
+  await vi.waitFor(() => expect(calls.filter((c) => c.path === "/competitor-research/traffic/import")).toHaveLength(2));
+  const second = calls.filter((c) => c.path === "/competitor-research/traffic/import")[1];
+  expect(second.body.rows[0]).toMatchObject({ domain: "beta.fr", kind: "estimated", visitsLow: 8000, visitsHigh: 20000, visitsPoint: null, method: "panel-tiers" });
+  await vi.waitFor(() => expect(box.textContent).toContain("traffic-market-v1"));
+  // own traffic: measured, a point with its window; channels travel as imported
+  expect(box.textContent).toContain(lang === "fr" ? "12000 (Mesuré) · 2026-11-01 → 2026-11-30" : "12000 (Measured) · 2026-11-01 → 2026-11-30");
+  expect(box.textContent).toContain("organic : 9000");
+  // competitor traffic: estimated range only, method and source travel, never the real traffic
+  expect(box.textContent).toContain(lang === "fr" ? "8000 → 20000 (Estimé)" : "8000 → 20000 (Estimated)");
+  expect(box.textContent).toContain("panel-tiers");
+  expect(box.textContent).toContain(lang === "fr" ? "jamais le trafic réel du concurrent" : "never the competitor's real traffic");
+  // shares carry their denominator, they are never market shares
+  expect(box.textContent).toContain(lang === "fr" ? "dénominateur : 4" : "denominator : 4");
+  expect(box.textContent).toContain("acme.fr : 2 / 4 = 50%");
+  // the market size exists only imported, with source and observation date
+  expect(box.textContent).toContain("900000 → 1200000 visits");
+  expect(box.textContent).toContain("Xerfi 2026");
+  expect(box.textContent).toContain(lang === "fr" ? "observée le 2026-11-15" : "observed on 2026-11-15");
+  // the overlap stays an observed overlap, never an audience
+  expect(box.textContent).toContain(lang === "fr" ? "jamais une audience réelle" : "never a real audience");
+});
+
+it.each(["fr", "en"])("refuses an unmatched traffic window, then reuses the observed cohort, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/traffic-market": [
+      { refused: true, incompatibilities: ["fenêtre : 2026-12-01 → 2026-12-31 ≠ 2026-11-01 → 2026-11-30"], observedCohort: cohort, note: "Cohortes non appariées." },
+      trafficAnswer(),
+    ],
+  });
+  const box = await openPanelView(api, document, member);
+  const trafficBox = bySummary(box, lang === "fr" ? "Trafic et marché (traffic-market-v1)" : "Traffic and market (traffic-market-v1)")!;
+  const viewBox = bySummary(trafficBox, lang === "fr" ? "Vue trafic et marché" : "Traffic and market view")!;
+  const inputs = [...viewBox.querySelectorAll("input")] as HTMLInputElement[];
+  inputs[2].value = "2026-12-01"; inputs[3].value = "2026-12-31";
+  buttonByText(viewBox, lang === "fr" ? "Ouvrir la vue trafic et marché" : "Open the traffic and market view")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "Vue refusée : cohortes non appariées" : "View refused: unmatched cohorts"));
+  expect(box.textContent).toContain("fenêtre : 2026-12-01 → 2026-12-31 ≠ 2026-11-01 → 2026-11-30");
+  expect(box.textContent).toContain(lang === "fr" ? "jamais fusionnée en un graphique" : "never merged into one chart");
+  buttonByText(box, lang === "fr" ? "Utiliser la cohorte observée" : "Use the observed cohort")!.click();
+  await vi.waitFor(() => expect(calls.filter((c) => c.path === "/competitor-research/traffic-market")).toHaveLength(2));
+  const last = calls.filter((c) => c.path === "/competitor-research/traffic-market")[1];
+  expect(last.body.windowStart).toBe("2026-11-01");
+  expect(last.body.windowEnd).toBe("2026-11-30");
+  await vi.waitFor(() => expect(box.textContent).toContain("traffic-market-v1"));
+});
+
+it.each(["fr", "en"])("keeps traffic Unknown without an import and the market size Unknown without one, in %s", async lang => {
+  const { document } = dom(lang);
+  const unknownRow = (domain: string, isOwn: boolean) => ({ domain, isOwn, kind: null, periodStart: null, periodEnd: null, visitsLow: null, visitsHigh: null, visitsPoint: null, channels: null, confidence: null, method: null, sampleSize: null, source: null, evidenceId: null, unknownReason: `aucun relevé de trafic importé pour ${domain} : le trafic reste Unknown, jamais zéro, jamais estimé` });
+  const { api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/traffic-market": trafficAnswer({
+      cohort: null, observedCohorts: [], methodCohort: null, methodCohorts: [], comparableWindows: true,
+      rows: [unknownRow("acme.fr", true), unknownRow("beta.fr", false)],
+      market: {
+        players: [{ domain: "acme.fr", isOwn: true }, { domain: "beta.fr", isOwn: false }],
+        keywordShares: [{ domain: "acme.fr", observedKeywords: null, share: null }, { domain: "beta.fr", observedKeywords: null, share: null }],
+        backlinkShares: [{ domain: "acme.fr", edges: null, share: null }, { domain: "beta.fr", edges: null, share: null }],
+        marketSize: null,
+      },
+      overlap: { keywords: [{ domain: "beta.fr", sharedWithOwn: null }], referringDomains: [{ domain: "beta.fr", sharedWithOwn: null }] },
+      summary: { cohort: null, methodCohort: null, observedKeywordsTotal: null, edgesTotal: null, confidence: "low" },
+    }),
+  });
+  const box = await openPanelView(api, document, member);
+  const trafficBox = bySummary(box, lang === "fr" ? "Trafic et marché (traffic-market-v1)" : "Traffic and market (traffic-market-v1)")!;
+  buttonByText(trafficBox, lang === "fr" ? "Ouvrir la vue trafic et marché" : "Open the traffic and market view")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("traffic-market-v1"));
+  // no record: Unknown with its reason, never a zero
+  expect(box.textContent).toContain(lang === "fr" ? "Trafic : Inconnu" : "Traffic : Unknown");
+  expect(box.textContent).toContain("le trafic reste Unknown, jamais zéro, jamais estimé");
+  // no market size import: Unknown, never computed, never invented
+  expect(box.textContent).toContain(lang === "fr" ? "Aucune taille de marché importée" : "No market size imported");
+  expect(box.textContent).toContain(lang === "fr" ? "jamais calculée, jamais inventée" : "never computed, never invented");
+  // shares without a cohort or a sample stay Unknown with a null denominator
+  expect(box.textContent).toContain(lang === "fr" ? "dénominateur : Inconnu" : "denominator : Unknown");
+});
+
+it.each(["fr", "en"])("shows the backend refusal verbatim when a measured competitor record is pushed, in %s", async lang => {
+  const { document } = dom(lang);
+  const base = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+  });
+  const calls: Array<{ path: string; body: any }> = [];
+  const api = (path: string, body = {}) => {
+    calls.push({ path, body });
+    if (path === "/competitor-research/traffic/import") {
+      return Promise.reject(new Error("Le trafic d’un concurrent n’est jamais mesuré : seul le domaine propre peut être importé comme mesuré (GA4, GSC ou relevé manuel)."));
+    }
+    return base.api(path, body);
+  };
+  const box = await openPanelView(api, document, member);
+  const trafficBox = bySummary(box, lang === "fr" ? "Trafic et marché (traffic-market-v1)" : "Traffic and market (traffic-market-v1)")!;
+  const importBox = bySummary(trafficBox, lang === "fr" ? "Importer un relevé de trafic" : "Import a traffic record")!;
+  const selects = [...importBox.querySelectorAll("select")] as HTMLSelectElement[];
+  const inputs = [...importBox.querySelectorAll("input")] as HTMLInputElement[];
+  selects[0].value = "beta.fr"; // a competitor declared as measured: refused, never stored
+  selects[1].value = "measured";
+  inputs[0].value = "2026-11-01"; inputs[1].value = "2026-11-30";
+  inputs[4].value = "5000";
+  buttonByText(importBox, lang === "fr" ? "Importer le relevé" : "Import the record")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("jamais mesuré"));
+  expect(box.querySelector('[role="status"]')!.textContent).toContain("GA4, GSC ou relevé manuel");
+});
+
+it.each(["fr", "en"])("imports a market size only as a range with its source and observation date, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/market-size/import": { marketSize: { marketSizeId: "ms-1", panelId: "p1", marketName: "FR", sizeLow: 900000, sizeHigh: 1200000, unit: "visits", source: "Xerfi 2026", observedAt: "2026-11-15", note: null, importedBy: null, importedAt: "2026-12-01T10:00:00.000Z" }, note: "Taille de marché importée avec sa source et sa date d’observation : jamais calculée par GTM Growth." },
+    "/competitor-research/traffic-market": trafficAnswer(),
+  });
+  const box = await openPanelView(api, document, member);
+  const trafficBox = bySummary(box, lang === "fr" ? "Trafic et marché (traffic-market-v1)" : "Traffic and market (traffic-market-v1)")!;
+  const sizeBox = bySummary(trafficBox, lang === "fr" ? "Importer une taille de marché" : "Import a market size")!;
+  const inputs = [...sizeBox.querySelectorAll("input")] as HTMLInputElement[];
+  inputs[0].value = "FR"; inputs[1].value = "900000"; inputs[2].value = "1200000";
+  inputs[4].value = "Xerfi 2026"; inputs[5].value = "2026-11-15";
+  buttonByText(sizeBox, lang === "fr" ? "Importer la taille de marché" : "Import the market size")!.click();
+  await vi.waitFor(() => expect(calls.filter((c) => c.path === "/competitor-research/market-size/import")).toHaveLength(1));
+  const call = calls.find((c) => c.path === "/competitor-research/market-size/import")!;
+  expect(call.body).toMatchObject({ panelId: "p1", marketName: "FR", sizeLow: 900000, sizeHigh: 1200000, unit: "visits", source: "Xerfi 2026", observedAt: "2026-11-15" });
+  await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "Taille de marché importée : FR — 900000 → 1200000 visits" : "Market size imported: FR — 900000 → 1200000 visits"));
+  expect(box.textContent).toContain("jamais calculée par GTM Growth");
+});
