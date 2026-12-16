@@ -738,8 +738,10 @@ it.each(["fr", "en"])("keeps every atlas KPI Unknown without an import and shows
   const box = await openPanelView(api, document, member);
   const atlasBox = bySummary(box, lang === "fr" ? "Atlas des concurrents (atlas-v1)" : "Competitor atlas (atlas-v1)")!;
   buttonByText(atlasBox, lang === "fr" ? "Ouvrir l’atlas" : "Open the atlas")!.click();
-  await vi.waitFor(() => expect(box.textContent).toContain("atlas-v1"));
+  // The empty-state invitation is the backend's note, kept verbatim (FR) in both
+  // languages: the wait itself targets the rendered atlas output, never the
+  // section summary that already carries "atlas-v1" before any response.
+  await vi.waitFor(() => expect(box.textContent).toContain("Ajoutez un concurrent pour comparer"));
   expect(box.textContent).toContain(lang === "fr" ? "Inconnue" : "Unknown"); // every KPI stays Unknown, never a zero
   expect(box.textContent).toContain("aucune cohorte d’observations retenue");
-  expect(box.textContent).toContain(lang === "fr" ? "Ajoutez un concurrent pour comparer" : "Add a competitor to compare");
 });
