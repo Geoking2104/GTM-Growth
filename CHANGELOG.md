@@ -117,6 +117,17 @@
   evidence. Labels are FR/EN, badges pair colour and text, and the table
   is keyboard navigable with ARIA labels.
 - Competitor Research Studio: position tracking vs competitors (CR-05):
+- Competitor Research Studio: position tracking console UI (CR-06):
+  the studio screens of the position tracking built in CR-05, in the
+  panel view of the competition research tab: a cohort window
+  selector, a measured-change table where a positive difference is a
+  position lost and an unmatched pair stays Unknown with its reason
+  (never a zero), an equal-window history per keyword (never merged
+  into one chart), alerts on strictly comparable pairs carrying their
+  before/after positions and evidence identifiers with suggested
+  action drafts (never auto-executed), and a refusal on an
+  incomparable previous window listing the incompatibilities with a
+  one-click reuse of an observed window.
   the deterministic, versioned position tracking
   (`position-tracking-v1`) of a declared keyword set across two strictly
   comparable windows, from retained authorized imports only. A change is
@@ -901,7 +912,6 @@
   queries for an authorised property (observed impressions for a declared
   window, never a volume estimate), a labelled import or manual entry
   (src/console/keyword-sets-store.ts, src/console/keyword-sets.ts). Duplicate
-  handling is structural: the normalised keyword is the primary key inside a
   set, the first lineage wins and later duplicates are reported with their
   existing source, never merged. Sets are user-editable (create, rename,
   add, remove keyword, delete) and bounded (20 sets, 1000 keywords per set,
@@ -1883,7 +1893,6 @@ Tests cover the pure classifier plus requestor, URL
 ### AI observation provenance and citation gaps
 
 - Added observation provenance to stored AI-answer panels: `imported`
-  (tenant-reviewed import) or `collected` (explicit bounded provider API run),
   with pre-existing datasets summarized as `unverified` instead of being
   silently relabeled. Re-importing stored observations preserves their origin.
 - Added citation gap analysis for one stored panel: every cited URL is
