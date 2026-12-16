@@ -88,6 +88,34 @@
   nothing is ever sent from GTM Growth: no contact is created, no
   outreach, no email. A read-only tool (`competitor_backlink_gap`)
   exposes the gap to the tenant-scoped competition MCP.
+- Competitor Research Studio: backlink gap console UI (CR-04): the studio
+  screens of the backlink gap built in CR-03, in the panel view of the
+  "Recherche concurrentielle" tab. The authorized import is an explicit
+  form with documented one-edge-per-line parsing (`source URL; target
+  URL; anchor; follow; first seen; last seen; method cohort`): the anchor
+  and the follow flag may stay unknown, the last seen date is optional,
+  and every line of a batch must carry the same method cohort — one
+  cohort per batch, refused before any call otherwise; duplicates come
+  back listed with the kept edge, never merged. The gap screen selects
+  one observed method cohort (empty = the latest), shows the transparent
+  formula "number of competitors linking (0-4) x relevance (0-1, manual)
+  x editorial quality (1.0 confirmed, 0.5 host-graph)" and renders the
+  sortable table: referring domain, links to you, links per competitor,
+  gap score, editorial quality with the host-graph vs confirmed
+  distinction, prospect status, and evidence drawers (edge IDs, anchors,
+  public proof page). An undeclared relevance keeps the score Unknown —
+  it is never guessed — and the per-row manual relevance (0-1) recomputes
+  the gap with the declared map; an unmatched method cohort is a refusal
+  card listing the observed cohorts with a call-to-action to reuse one,
+  never a merged chart; a cohort without import answers Unknown. CRM
+  prospects are evidence-first in the row: the draft form is prefilled
+  with the row's public proof page and refuses an empty relevance or
+  rationale; approval and durable revocation (reason required) are
+  administrator-only writes, members can ignore with a reason, and
+  nothing is ever sent from GTM Growth. Retained backlink computations
+  are listed with their method cohort and open read-only with the same
+  evidence. Labels are FR/EN, badges pair colour and text, and the table
+  is keyboard navigable with ARIA labels.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —
