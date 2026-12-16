@@ -602,6 +602,7 @@ export function renderCompetitorResearch({ api, me }) {
     const trafficCohort = cohortControls(panel);
     const trafficOutput = el("div");
     const trafficViewBox = el("details");
+    trafficViewBox.append(el("summary", "", L("Vue trafic et marché", "Traffic and market view")));
     trafficViewBox.append(
       field(L("Cohorte de méthode (backlinks)", "Method cohort (backlinks)"), trafficMethodSelect),
       trafficCohort.box,
