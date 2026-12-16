@@ -151,6 +151,7 @@ export function renderCompetitorResearch({ api, me }) {
   let backlinkCohorts = [];
   let backlinkImportResult = null;
   let backlinkPanelId = null;
+  let trackingSort = { key: "change", dir: -1 };
 
   const run = async (action, after) => {
     message.textContent = L("En cours…", "Working…");
@@ -230,6 +231,7 @@ export function renderCompetitorResearch({ api, me }) {
     sort = { key: "score", dir: -1 };
     backlinkRelevance = new Map();
     backlinkSort = { key: "score", dir: -1 };
+    trackingSort = { key: "change", dir: -1 };
     if (backlinkPanelId !== panel.id) { backlinkCohorts = []; backlinkImportResult = null; backlinkPanelId = panel.id; }
     detailBox.replaceChildren();
     const head = el("h3", "", `${panel.name} — ${panel.ownDomain}`);
@@ -407,7 +409,52 @@ export function renderCompetitorResearch({ api, me }) {
       });
     }
 
-    detailBox.append(gapBox, backlinkBox, computationsBox);
+    /* ---- position tracking (position-tracking-v1): measured differences, never causal claims ---- */
+    const trackingBox = el("details");
+    trackingBox.open = true;
+    trackingBox.append(el("summary", "", L("Suivi de positions (position-tracking-v1)", "Position tracking (position-tracking-v1)")), el("p", "c-note", L(
+      "Variations mesurées uniquement sur des paires strictement comparables (même mot-clé, même domaine, même cohorte, même méthode, fenêtres de même longueur) : une paire non appariée reste inconnue avec son motif, jamais un zéro, jamais une preuve d’absence. Une baisse est une différence mesurée avec ses preuves avant/après, jamais une affirmation de causalité. Aucune planification n’est active par défaut : chaque comparaison est déclenchée par vous.",
+      "Measured changes only on strictly comparable pairs (same keyword, same domain, same cohort, same method, equal-length windows): an unmatched pair stays Unknown with its reason, never a zero, never a proof of absence. A drop is a measured difference with its before/after evidence, never a causal claim. No schedule is active by default: every comparison is triggered by you.",
+    )));
+    const trackingSetSelect = select(keywordSets.map((set) => [set.id, `${set.name} (${set.keywords} ${L("mots-clés", "keywords")})`]), keywordSets[0]?.id ?? "", () => {});
+    const trackingCohort = cohortControls(panel);
+    const trackingSampleMinimum = el("input");
+    trackingSampleMinimum.setAttribute("type", "number");
+    trackingSampleMinimum.min = "5"; trackingSampleMinimum.max = "500"; trackingSampleMinimum.value = "30"; trackingSampleMinimum.style.width = "70px";
+    const previousStart = el("input"); previousStart.setAttribute("type", "date");
+    const previousEnd = el("input"); previousEnd.setAttribute("type", "date");
+    const previousWindowBox = el("div");
+    previousWindowBox.style.display = "flex";
+    previousWindowBox.style.gap = "8px";
+    previousWindowBox.append(previousStart, previousEnd);
+    const trackingOutput = el("div");
+    trackingBox.append(
+      field(L("Ensemble de mots-clés suivi", "Tracked keyword set"), trackingSetSelect),
+      field(L("Échantillon minimum par domaine", "Sample minimum per domain"), trackingSampleMinimum),
+      trackingCohort.box,
+      field(L("Fenêtre précédente (vide = dernière fenêtre comparable observée)", "Previous window (empty = latest comparable observed window)"), previousWindowBox),
+      button(L("Suivre les positions", "Track positions"), () => runTracking()),
+      trackingOutput,
+    );
+
+    function runTracking() {
+      if (!trackingSetSelect.value) { trackingOutput.replaceChildren(note(L("Un ensemble de mots-clés déclaré est requis.", "A declared keyword set is required."))); return; }
+      const body = {
+        panelId: panel.id, keywordSetId: trackingSetSelect.value,
+        sampleMinimum: Number(trackingSampleMinimum.value) || 30,
+        ...trackingCohort.values(),
+      };
+      if (previousStart.value && previousEnd.value) { body.previousWindowStart = previousStart.value; body.previousWindowEnd = previousEnd.value; }
+      run(() => api("/competitor-research/position-tracking", body), (result) => {
+        trackingOutput.replaceChildren(drawTrackingOutput(result, panel, {
+          fillCohort: (cohort) => trackingCohort.fill(cohort),
+          fillPrevious: (start, end) => { previousStart.value = start; previousEnd.value = end; },
+          rerun: runTracking,
+        }));
+      });
+    }
+
+    detailBox.append(gapBox, backlinkBox, trackingBox, computationsBox);
 
     function runGap() {
       if (!setSelect.value) { gapOutput.replaceChildren(note(L("Un ensemble de mots-clés déclaré est requis.", "A declared keyword set is required."))); return; }
@@ -833,6 +880,213 @@ export function renderCompetitorResearch({ api, me }) {
         if (retainedView?.isConnected) retainedView.replaceWith(view); else wrap.after(view);
         retainedView = view;
       })));
+      list.append(li);
+    }
+    wrap.append(list);
+    return wrap;
+  };
+
+  /* ---- tracking output: refusal card, unknown card, alerts, or the measured table ---- */
+  const ALERT_LABELS = { none: ["—", "—"], warning: ["Alerte : baisse de 3+ positions", "Warning: 3+ position drop"], critical: ["Critique : baisse de 10+ positions", "Critical: 10+ position drop"] };
+  const ALERT_COLOURS = { none: "#5f6368", warning: "#b45309", critical: "#b3261e" };
+
+  const trackingAlertBadge = (level) => {
+    const b = el("span", "cr-gap-badge");
+    b.style.border = `1px solid ${ALERT_COLOURS[level] ?? "#5f6368"}`;
+    b.style.color = ALERT_COLOURS[level] ?? "#5f6368";
+    b.style.borderRadius = "999px";
+    b.style.padding = "0 8px";
+    b.style.fontSize = "12px";
+    b.style.whiteSpace = "nowrap";
+    b.textContent = L(...(ALERT_LABELS[level] ?? ALERT_LABELS.none));
+    b.setAttribute("aria-label", `${L("Niveau d’alerte", "Alert level")} : ${b.textContent}`);
+    return b;
+  };
+
+  const drawTrackingOutput = (data, panel, helpers) => {
+    const output = el("div");
+    if (data.refused) {
+      const refusal = el("section");
+      if (data.requestedPreviousCohort) {
+        refusal.append(el("h4", "", L("Comparaison refusée : fenêtres non comparables", "Comparison refused: incomparable windows")));
+        const list = el("ul", "c-list");
+        for (const reason of data.incompatibilities ?? []) list.append(el("li", "", reason));
+        refusal.append(list, note(L("Le suivi est refusé avec les incompatibilités listées, jamais fusionné en un graphique. Fenêtres comparables observées :", "The tracking is refused with the incompatibilities listed, never merged into one chart. Observed comparable windows:")));
+        for (const cohort of data.observedCohorts ?? []) {
+          refusal.append(button(`${L("Comparer avec la fenêtre observée", "Compare with the observed window")} ${cohort.windowStart} → ${cohort.windowEnd}`, () => {
+            if (helpers.fillPrevious) helpers.fillPrevious(cohort.windowStart, cohort.windowEnd);
+            if (helpers.rerun) helpers.rerun();
+          }), " ");
+        }
+      } else {
+        refusal.append(el("h4", "", L("Comparaison refusée : cohortes non appariées", "Comparison refused: unmatched cohorts")));
+        const list = el("ul", "c-list");
+        for (const reason of data.incompatibilities ?? []) list.append(el("li", "", reason));
+        refusal.append(list, note(L("La comparaison est refusée avec les incompatibilités listées, jamais fusionnée en un graphique.", "The comparison is refused with the incompatibilities listed, never merged into one chart.")));
+        if (data.observedCohort && helpers.fillCohort) refusal.append(button(L("Utiliser la cohorte observée", "Use the observed cohort"), () => { helpers.fillCohort(data.observedCohort); if (helpers.rerun) helpers.rerun(); }));
+      }
+      if (data.note) refusal.append(note(data.note));
+      output.append(refusal);
+      return output;
+    }
+    if (data.unknownReason) {
+      output.append(note(data.unknownReason));
+      if (data.note) output.append(note(data.note));
+      return output;
+    }
+    output.append(drawTrackingTable(data, panel));
+    output.append(drawTrackingAlerts(data));
+    return output;
+  };
+
+  /* ---- the tracking table: measured differences on strictly comparable pairs ---- */
+  const drawTrackingTable = (data, panel) => {
+    const wrap = el("div");
+    const cohort = data.cohort;
+    const previous = data.previousCohort;
+    wrap.append(el("h4", "", `${L("Suivi", "Tracking")} ${data.metricVersion} · ${cohort.engine} · ${cohort.market} · ${cohort.locale} · ${cohort.device} · top ${cohort.depth} · ${cohort.windowStart} → ${cohort.windowEnd} · ${L("fenêtre précédente", "previous window")} ${previous ? `${previous.windowStart} → ${previous.windowEnd}` : L("aucune", "none")} · ${L("panneau v", "panel v")}${data.panel?.version ?? "—"}`));
+    wrap.append(note(`${(data.summary.matchedPairs ?? []).map((pair) => `${pair.domain} : ${pair.matched} ${L("paire(s) appariée(s)", "matched pair(s)")}`).join(" · ")} — ${(data.summary.samples ?? []).map((sample) => `${sample.domain} : ${sample.observed}`).join(" · ")} — ${L(`échantillon minimum ${data.summary.sampleMinimum} par domaine`, `sample minimum ${data.summary.sampleMinimum} per domain`)}`));
+    if (data.summary.insufficientSample) wrap.append(note(L("Échantillon insuffisant : confiance faible, le suivi est affiché mais jamais gonflé.", "Insufficient sample: low confidence, the tracking is shown but never inflated.")));
+    if (!data.rows?.length) { if (data.note) wrap.append(note(data.note)); return wrap; }
+
+    const domains = panel?.competitors?.length ? panel.competitors.map((c) => c.domain) : Object.keys(data.rows[0].competitorPositions ?? {});
+    const tableBox = el("div");
+    wrap.append(tableBox);
+    wrap.append(note(L("« — » = absence d’observation dans la fenêtre, jamais un zéro, jamais une preuve d’absence. Une variation positive est une perte de positions mesurée, jamais une affirmation de causalité.", "“—” = no observation in the window, never a zero, never a proof of absence. A positive change is a measured loss of positions, never a causal claim.")));
+    if (data.note) wrap.append(note(data.note));
+
+    const drawTable = () => {
+      const table = el("table", "c-table app-table");
+      const headRow = el("tr");
+      const head = (key, label) => {
+        const th = el("th", "", label); th.setAttribute("scope", "col");
+        if (key) {
+          th.setAttribute("aria-sort", trackingSort.key === key ? (trackingSort.dir === 1 ? "ascending" : "descending") : "none");
+          th.style.cursor = "pointer";
+          th.onclick = () => { trackingSort = { key, dir: trackingSort.key === key ? -trackingSort.dir : key === "keyword" ? 1 : -1 }; drawTable(); };
+        }
+        headRow.append(th);
+      };
+      head("keyword", L("Mot-clé", "Keyword"));
+      head("own", L("Notre position", "Our position"));
+      head(null, L("Précédente", "Previous"));
+      head("change", L("Variation", "Change"));
+      for (const domain of domains) head(`comp:${domain}`, domain);
+      head("alert", L("Alerte", "Alert"));
+      head(null, L("Preuves et historique", "Evidence and history"));
+      table.append(headRow);
+
+      const positionCell = (position) => {
+        const td = el("td");
+        if (position === null || position === undefined) {
+          td.textContent = "—";
+          td.setAttribute("aria-label", L("absence d’observation, jamais un zéro", "no observation, never a zero"));
+        } else td.textContent = String(position);
+        return td;
+      };
+
+      const ALERT_ORDER = { critical: 0, warning: 1, none: 2 };
+      const sorted = data.rows.slice().sort((a, b) => {
+        if (trackingSort.key === "keyword") return trackingSort.dir * a.norm.localeCompare(b.norm);
+        if (trackingSort.key === "own") { const av = a.ownPosition ?? Infinity; const bv = b.ownPosition ?? Infinity; return trackingSort.dir * (av - bv) || a.norm.localeCompare(b.norm); }
+        if (trackingSort.key === "change") { const av = a.ownChange ?? -Infinity; const bv = b.ownChange ?? -Infinity; return trackingSort.dir * (av - bv) || a.norm.localeCompare(b.norm); }
+        if (trackingSort.key === "alert") return trackingSort.dir * (ALERT_ORDER[a.alert] - ALERT_ORDER[b.alert]) || a.norm.localeCompare(b.norm);
+        if (typeof trackingSort.key === "string" && trackingSort.key.startsWith("comp:")) {
+          const domain = trackingSort.key.slice(5);
+          const av = (a.competitorPositions[domain] ?? Infinity); const bv = (b.competitorPositions[domain] ?? Infinity);
+          return trackingSort.dir * (av - bv) || a.norm.localeCompare(b.norm);
+        }
+        return a.norm.localeCompare(b.norm);
+      });
+
+      for (const row of sorted) {
+        const tr = el("tr");
+        tr.append(el("td", "", row.keyword), positionCell(row.ownPosition), positionCell(row.ownPreviousPosition));
+        const changeCell = el("td");
+        if (row.ownChange === null || row.ownChange === undefined) {
+          changeCell.textContent = L("Inconnue", "Unknown");
+          changeCell.title = (row.pairNotes ?? []).filter((noteItem) => noteItem.domain === row.ownDomain).map((noteItem) => noteItem.reason).join(" · ");
+        } else {
+          changeCell.textContent = row.ownChange > 0 ? `+${row.ownChange}` : String(row.ownChange);
+          changeCell.title = L("Différence mesurée (positive = positions perdues), jamais une affirmation de causalité.", "Measured difference (positive = positions lost), never a causal claim.");
+        }
+        tr.append(changeCell);
+        for (const domain of domains) {
+          const td = positionCell(row.competitorPositions[domain]);
+          if (row.competitorChanges && row.competitorChanges[domain] !== null && row.competitorChanges[domain] !== undefined && row.competitorPositions[domain] !== null && row.competitorPositions[domain] !== undefined) {
+            td.textContent = `${row.competitorPositions[domain]} (${row.competitorChanges[domain] > 0 ? "+" : ""}${row.competitorChanges[domain]})`;
+          }
+          tr.append(td);
+        }
+        const alertCell = el("td");
+        alertCell.append(trackingAlertBadge(row.alert));
+        tr.append(alertCell);
+        const evidenceCell = el("td");
+        const drawer = el("details");
+        drawer.append(el("summary", "", `${L("Preuves", "Evidence")} (${(row.evidenceIds ?? []).length})`));
+        const evidenceList = el("ul", "c-list");
+        for (const id of row.evidenceIds ?? []) evidenceList.append(el("li", "", id));
+        drawer.append(evidenceList);
+        if (row.pairNotes?.length) {
+          const pairNotes = el("ul", "c-list");
+          for (const pairNote of row.pairNotes) pairNotes.append(el("li", "", `${pairNote.domain} : ${pairNote.reason}`));
+          drawer.append(el("p", "c-note", L("Paires non appariées (variation inconnue, jamais devinée) :", "Unmatched pairs (change Unknown, never guessed):")), pairNotes);
+        }
+        if (data.history?.length) {
+          const historyList = el("ul", "c-list");
+          for (const window of data.history) {
+            const entry = window.perKeyword.find((item) => item.norm === row.norm);
+            if (!entry) continue;
+            const positions = Object.entries(entry.positions ?? {}).map(([domain, position]) => `${domain} ${position === null ? "—" : position}`).join(", ");
+            historyList.append(el("li", "", `${window.cohort.windowStart} → ${window.cohort.windowEnd} : ${positions}`));
+          }
+          drawer.append(el("p", "c-note", L("Historique (fenêtres égales uniquement, jamais fusionnées) :", "History (equal windows only, never merged):")), historyList);
+        }
+        evidenceCell.append(drawer);
+        tr.append(evidenceCell);
+        table.append(tr);
+      }
+      const scroll = el("div", "c-table-wrap"); scroll.append(table);
+      tableBox.replaceChildren(scroll);
+    };
+    drawTable();
+    return wrap;
+  };
+
+  /* ---- alerts: strictly comparable pairs only, before/after evidence, draft actions ---- */
+  const drawTrackingAlerts = (data) => {
+    const wrap = el("div");
+    wrap.append(el("h4", "", L("Alertes (paires strictement comparables)", "Alerts (strictly comparable pairs)")));
+    if (!data.alerts?.length) { wrap.append(note(L("Aucune alerte : aucune baisse appariée de 3 positions ou plus, aucune entrée d’un concurrent dans le top 3.", "No alert: no matched drop of 3 positions or more, no competitor entering the top 3."))); return wrap; }
+    const KIND_LABELS = {
+      critical: [L("Critique : baisse de 10+ positions", "Critical: 10+ position drop"), "#b3261e"],
+      warning: [L("Avertissement : baisse de 3+ positions", "Warning: 3+ position drop"), "#b45309"],
+      "new-competitor-top-3": [L("Nouveau concurrent dans le top 3", "New competitor in the top 3"), "#7c3aed"],
+    };
+    const DRAFTS = {
+      critical: L("Brouillon d’action suggéré : réviser la page observée pour ce mot-clé et comparer avec les pages gagnantes des concurrents.", "Suggested action draft: review the observed page for this keyword and compare with the competitors' winning pages."),
+      warning: L("Brouillon d’action suggéré : surveiller ce mot-clé et renforcer la page observée (angle, preuves, fraîcheur).", "Suggested action draft: watch this keyword and strengthen the observed page (angle, evidence, freshness)."),
+      "new-competitor-top-3": L("Brouillon d’action suggéré : analyser la page entrée dans le top 3 et couvrir l’angle manquant.", "Suggested action draft: analyze the page that entered the top 3 and cover the missing angle."),
+    };
+    const list = el("ul", "c-list");
+    for (const alert of data.alerts) {
+      const li = el("li");
+      const badge = el("span", "cr-gap-badge");
+      const [label, colour] = KIND_LABELS[alert.kind] ?? KIND_LABELS.warning;
+      badge.style.border = `1px solid ${colour}`;
+      badge.style.color = colour;
+      badge.style.borderRadius = "999px";
+      badge.style.padding = "0 8px";
+      badge.style.fontSize = "12px";
+      badge.style.whiteSpace = "nowrap";
+      badge.textContent = label;
+      li.append(badge, " ", el("span", "", `${alert.keyword} — ${alert.domain} : ${alert.fromPosition} → ${alert.toPosition}`));
+      const drawer = el("details");
+      drawer.append(el("summary", "", L("Avant / après et comparabilité", "Before / after and comparability")));
+      const evidenceList = el("ul", "c-list");
+      for (const id of alert.evidenceIds ?? []) evidenceList.append(el("li", "", id));
+      drawer.append(evidenceList, note(L("Comparabilité : même mot-clé, même domaine, même cohorte, même méthode, fenêtres de même longueur.", "Comparability: same keyword, same domain, same cohort, same method, equal-length windows.")), note(L("Conflitants possibles : méthode et profondeur de l’import, concurrence, saisonnalité, sorties de produit. Une différence mesurée n’est jamais une affirmation de causalité.", "Possible confounders: import method and depth, competition, seasonality, product launches. A measured difference is never a causal claim.")), note(`${L("Brouillon d’action suggéré (hypothèse, jamais exécuté depuis GTM Growth)", "Suggested action draft (hypothesis, never executed from GTM Growth)")} : ${DRAFTS[alert.kind] ?? ""}`));
+      li.append(" ", drawer);
       list.append(li);
     }
     wrap.append(list);

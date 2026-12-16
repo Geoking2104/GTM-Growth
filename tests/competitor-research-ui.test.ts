@@ -510,3 +510,115 @@ it.each(["fr", "en"])("answers Unknown without any imported sample and opens a r
   expect([...retainedView.querySelectorAll("input")].some((i) => i.getAttribute("aria-label")?.includes(lang === "fr" ? "Pertinence pour" : "Relevance for"))).toBe(false);
   expect([...retainedView.querySelectorAll("button")].some((b) => b.textContent === (lang === "fr" ? "Recalculer" : "Recompute"))).toBe(false);
 });
+
+/* ---- position tracking screens (CR-06) ---- */
+
+const trackingRow = (over: Record<string, unknown> = {}) => ({
+  trackingId: "t1", keyword: "crm pour pme", norm: "crm pour pme", ownDomain: "acme.fr",
+  ownPosition: 14, ownPreviousPosition: 4, ownChange: 10,
+  competitorPositions: { "beta.fr": 2 }, competitorPreviousPositions: { "beta.fr": 5 }, competitorChanges: { "beta.fr": -3 },
+  alert: "critical", noObservation: [], pairNotes: [], evidenceIds: ["obs-1", "obs-2"], ...over,
+} as Record<string, any>);
+
+const trackingAnswer = (rows: Record<string, any>[], over: Record<string, unknown> = {}) => ({
+  panel: { id: "p1", version: 2, ownDomain: "acme.fr", competitors: ["beta.fr"] },
+  cohort, previousCohort: { ...cohort, windowStart: "2026-10-02", windowEnd: "2026-10-31" },
+  observedCohorts: [cohort],
+  history: [
+    { cohort: { ...cohort, windowStart: "2026-10-02", windowEnd: "2026-10-31" }, perKeyword: [{ norm: "crm pour pme", keyword: "crm pour pme", positions: { "acme.fr": 4, "beta.fr": 5 } }] },
+    { cohort, perKeyword: [{ norm: "crm pour pme", keyword: "crm pour pme", positions: { "acme.fr": 14, "beta.fr": 2 } }] },
+  ],
+  metricVersion: "position-tracking-v1", rows,
+  alerts: rows.some((row) => row.alert === "critical")
+    ? [{ alertId: "a1", kind: "critical", keyword: "crm pour pme", norm: "crm pour pme", domain: "acme.fr", fromPosition: 4, toPosition: 14, evidenceIds: ["obs-1", "obs-2"] }]
+    : [],
+  summary: {
+    keywords: rows.length, matchedPairs: [{ domain: "acme.fr", matched: 1 }, { domain: "beta.fr", matched: 1 }],
+    alertCounts: { warning: 0, critical: 1, "new-competitor-top-3": 0 },
+    samples: [{ domain: "acme.fr", observed: 30 }, { domain: "beta.fr", observed: 30 }],
+    sampleMinimum: 30, insufficientSample: false, confidence: "medium",
+  },
+  note: "Suivi de positions comparé uniquement sur des paires strictement comparables.",
+  ...over,
+});
+
+it.each(["fr", "en"])("tracks positions with measured changes, Unknown unmatched pairs, alerts with before/after evidence and draft actions, in %s", async lang => {
+  const { document } = dom(lang);
+  const answered = trackingAnswer([
+    trackingRow(),
+    trackingRow({
+      keyword: "audit dpe", norm: "audit dpe", ownPosition: 8, ownPreviousPosition: null, ownChange: null, alert: "none",
+      competitorPositions: { "beta.fr": null }, competitorPreviousPositions: { "beta.fr": null }, competitorChanges: { "beta.fr": null },
+      pairNotes: [
+        { domain: "acme.fr", reason: "aucune observation dans la fenêtre précédente" },
+        { domain: "beta.fr", reason: "aucune observation dans aucune des deux fenêtres" },
+      ], evidenceIds: ["obs-3"],
+    }),
+  ]);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/position-tracking": answered,
+  });
+  const box = await openPanelView(api, document, member);
+  const trackingBox = bySummary(box, lang === "fr" ? "Suivi de positions (position-tracking-v1)" : "Position tracking (position-tracking-v1)")!;
+  buttonByText(trackingBox, lang === "fr" ? "Suivre les positions" : "Track positions")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("crm pour pme"));
+  expect(calls.find((c) => c.path === "/competitor-research/position-tracking")!.body.keywordSetId).toBe("s1");
+  expect(box.textContent).toContain("+10"); // a measured difference, positive = positions lost
+  expect(box.textContent).toContain(lang === "fr" ? "Inconnue" : "Unknown"); // an unmatched pair stays Unknown, never a zero
+  expect(box.textContent).toContain("aucune observation dans la fenêtre précédente"); // with its reason
+  expect(box.textContent).toContain(lang === "fr" ? "Critique : baisse de 10+ positions" : "Critical: 10+ position drop");
+  expect(box.textContent).toContain(lang === "fr" ? "jamais un zéro" : "never a zero");
+  expect(box.textContent).toContain("2026-10-02 → 2026-10-31 : acme.fr 4, beta.fr 5"); // equal-windows history, never merged
+  // Alerts: strictly comparable pairs, before/after evidence, confounders, a draft action never executed.
+  expect(box.textContent).toContain(lang === "fr" ? "Alertes (paires strictement comparables)" : "Alerts (strictly comparable pairs)");
+  expect(box.textContent).toContain("4 → 14");
+  expect(box.textContent).toContain(lang === "fr" ? "jamais une affirmation de causalité" : "never a causal claim");
+  expect(box.textContent).toContain(lang === "fr" ? "Brouillon d’action suggéré" : "Suggested action draft");
+});
+
+it.each(["fr", "en"])("refuses an incomparable previous window with the incompatibilities listed, then reuses an observed window, in %s", async lang => {
+  const { document } = dom(lang);
+  const refusal = {
+    refused: true,
+    incompatibilities: ["fenêtres de longueurs différentes : 30 j ≠ 31 j"],
+    requestedCohort: cohort,
+    requestedPreviousCohort: { ...cohort, windowStart: "2026-10-01", windowEnd: "2026-10-31" },
+    observedCohorts: [{ ...cohort, windowStart: "2026-10-02", windowEnd: "2026-10-31" }],
+    note: "Fenêtres non comparables.",
+  };
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/position-tracking": [refusal, trackingAnswer([trackingRow()])],
+  });
+  const box = await openPanelView(api, document, member);
+  const trackingBox = bySummary(box, lang === "fr" ? "Suivi de positions (position-tracking-v1)" : "Position tracking (position-tracking-v1)")!;
+  buttonByText(trackingBox, lang === "fr" ? "Suivre les positions" : "Track positions")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "Comparaison refusée : fenêtres non comparables" : "Comparison refused: incomparable windows"));
+  expect(box.textContent).toContain("fenêtres de longueurs différentes : 30 j ≠ 31 j");
+  expect(box.textContent).toContain(lang === "fr" ? "jamais fusionné en un graphique" : "never merged into one chart");
+  buttonByText(box, `${lang === "fr" ? "Comparer avec la fenêtre observée" : "Compare with the observed window"} 2026-10-02 → 2026-10-31`)!.click();
+  await vi.waitFor(() => expect(calls.filter((c) => c.path === "/competitor-research/position-tracking")).toHaveLength(2));
+  const last = calls.filter((c) => c.path === "/competitor-research/position-tracking")[1];
+  expect(last.body.previousWindowStart).toBe("2026-10-02");
+  expect(last.body.previousWindowEnd).toBe("2026-10-31");
+  await vi.waitFor(() => expect(box.textContent).toContain("crm pour pme"));
+});
+
+it.each(["fr", "en"])("answers Unknown without any import for the tracking window, in %s", async lang => {
+  const { document } = dom(lang);
+  const { api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 1 }] },
+    "/competitor-research/position-tracking": { rows: [], data: [], unknownReason: "Aucun import pour cette cohorte sur cette fenêtre : rien n’est inventé.", note: "Suivi de positions." },
+  });
+  const box = await openPanelView(api, document, member);
+  const trackingBox = bySummary(box, lang === "fr" ? "Suivi de positions (position-tracking-v1)" : "Position tracking (position-tracking-v1)")!;
+  buttonByText(trackingBox, lang === "fr" ? "Suivre les positions" : "Track positions")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("Aucun import pour cette cohorte"));
+});
