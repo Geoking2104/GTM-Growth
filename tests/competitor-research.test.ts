@@ -8,6 +8,7 @@ import { addKeywordsToSet, createKeywordSet } from "../src/console/keyword-sets-
 import { competitionMcpDefinitions } from "../src/console/competition-mcp.js";
 import {
   COMPETITORS_MAX,
+  ATLAS_METRIC_VERSION,
   addCompetitorToPanel,
   archiveCompetitorPanel,
   createCompetitorPanel,
@@ -31,6 +32,7 @@ import {
   classifyGap,
   cohortIncompatibilities,
   competitorResearchRoutes,
+  computeAtlas,
   computeBacklinkGap,
   computeKeywordGap,
   computePositionTracking,
@@ -818,6 +820,215 @@ describe("position tracking routes (CR-05)", () => {
   });
 });
 
+describe("atlas-v1 engine (CR-07)", () => {
+  const keywordObservations = () => [
+    observationFixture({}),
+    observationFixture({ observationId: "obs-2", keyword: "audit dpe", norm: "audit dpe" }), // own only
+    observationFixture({ observationId: "obs-3", keyword: "logiciel", norm: "logiciel", domain: "rival.fr" }), // rival only
+    observationFixture({ observationId: "obs-4", keyword: "comparatif", norm: "comparatif", domain: "autre.fr" }), // autre only
+    observationFixture({ observationId: "obs-5", keyword: "crm pme", norm: "crm pme", domain: "rival.fr", position: 2 }), // shared with own
+  ];
+
+  it("counts observed, shared and missing keywords per domain from the retained cohort, deterministically", () => {
+    const input = {
+      panel: twoCompetitorPanel(),
+      cohort: COHORT,
+      observations: keywordObservations(),
+      trendWindows: [] as Array<{ cohort: typeof COHORT; observations: ReturnType<typeof keywordObservations> }>,
+      methodCohort: null,
+      edges: [] as BacklinkEdgeRow[],
+      opportunity: null,
+      sampleMinimum: 1,
+    };
+    const atlas = computeAtlas(input);
+    expect(atlas.metricVersion).toBe(ATLAS_METRIC_VERSION);
+    const byDomain = new Map(atlas.domains.map((row) => [row.domain, row]));
+    expect(byDomain.get("acme.fr")).toMatchObject({ observedKeywords: 2, sharedKeywords: 2, missingKeywords: 0, isOwn: true, sample: 2 });
+    expect(byDomain.get("rival.fr")).toMatchObject({ observedKeywords: 2, sharedKeywords: 1, missingKeywords: 1, sample: 2 });
+    expect(byDomain.get("autre.fr")).toMatchObject({ observedKeywords: 1, sharedKeywords: 0, missingKeywords: 1, sample: 1 });
+    expect(byDomain.get("rival.fr")!.referringDomains).toBeNull(); // no backlink sample: Unknown, never zero
+    expect(byDomain.get("rival.fr")!.unknownReasons.join(" ")).toMatch(/domaines référents restent Unknown/); // with its reason
+    expect(atlas.summary.confidence).toBe("medium");
+    expect(computeAtlas(input).computationId).toBe(atlas.computationId); // same inputs, same identifiers
+  });
+
+  it("discloses referring domains from the retained sample with its coverage, keeps traffic and AI share of voice Unknown", () => {
+    const atlas = computeAtlas({
+      panel: twoCompetitorPanel(),
+      cohort: COHORT,
+      observations: keywordObservations(),
+      trendWindows: [],
+      methodCohort: "cc-2026-11",
+      edges: [
+        edgeFixture({}),
+        edgeFixture({ edgeId: "e2", evidenceId: "e2", sourceDomain: "annuaire.example.org", sourceUrl: "https://annuaire.example.org/crm" }),
+        edgeFixture({ edgeId: "e3", evidenceId: "e3", sourceDomain: "press.example.com", targetDomain: "acme.fr", targetUrl: "https://acme.fr/" }),
+      ],
+      opportunity: null,
+      sampleMinimum: 1,
+    });
+    const byDomain = new Map(atlas.domains.map((row) => [row.domain, row]));
+    expect(byDomain.get("rival.fr")).toMatchObject({ referringDomains: 2, backlinkEdges: 2 }); // observed sample with coverage
+    expect(byDomain.get("acme.fr")).toMatchObject({ referringDomains: 1, backlinkEdges: 1 });
+    expect(byDomain.get("autre.fr")).toMatchObject({ referringDomains: 0, backlinkEdges: 0 }); // observed absence inside the sample only
+    expect(atlas.traffic).toMatchObject({ status: "unknown" }); // never presented as Measured, never estimated
+    expect(atlas.aiShareOfVoice).toMatchObject({ status: "unknown" }); // phase 3, never invented here
+  });
+
+  it("sums the top 5 opportunities of the retained keyword-gap computation or stays Unknown with its reason", () => {
+    const retained = computeAtlas({
+      panel: twoCompetitorPanel(),
+      cohort: COHORT,
+      observations: keywordObservations(),
+      trendWindows: [],
+      methodCohort: null,
+      edges: [],
+      opportunity: { computationId: "c1", metricVersion: "gap-v1", top: [
+        { keyword: "crm pme", gapType: "missing", score: 100 },
+        { keyword: "audit dpe", gapType: "weak", score: 43.2 },
+        { keyword: "sans intention", gapType: "untapped", score: null }, // unknown intent never becomes a guess
+        { keyword: "comparatif", gapType: "shared", score: 30 },
+        { keyword: "logiciel", gapType: "missing", score: 20 },
+        { keyword: "hors top", gapType: "weak", score: 10 }, // 6th: never summed, top 5 only
+      ] },
+      sampleMinimum: 1,
+    });
+    expect(retained.opportunity.status).toBe("retained");
+    expect(retained.opportunity.computationId).toBe("c1"); // the retained, reproducible result, never recomputed
+    expect(retained.opportunity.top).toHaveLength(5);
+    expect(retained.opportunity.sum).toBe(203.2); // 100 + 43.2 + 30 + 20 + 10
+    expect(retained.opportunity.formula).toMatch(/Faisabilité/); // the formula is visible, never a black box
+    const unknown = computeAtlas({ panel: twoCompetitorPanel(), cohort: COHORT, observations: keywordObservations(), trendWindows: [], methodCohort: null, edges: [], opportunity: null, sampleMinimum: 1 });
+    expect(unknown.opportunity.status).toBe("unknown");
+    expect(unknown.opportunity.sum).toBeNull();
+    expect(unknown.opportunity.unknownReason).toMatch(/Aucun calcul d’écart de mots-clés conservé/);
+  });
+
+  it("builds the trend from equal comparable windows only, chronological, never merged across cohorts", () => {
+    const october = { ...COHORT, windowStart: "2026-10-02", windowEnd: "2026-10-31" };
+    const november = COHORT;
+    const atlas = computeAtlas({
+      panel: twoCompetitorPanel(),
+      cohort: november,
+      observations: keywordObservations(),
+      trendWindows: [
+        { cohort: november, observations: keywordObservations() },
+        { cohort: october, observations: [
+          observationFixture({ observationId: "p1", keyword: "crm pme", norm: "crm pme", domain: "acme.fr", observedAt: "2026-10-10" }),
+          observationFixture({ observationId: "p2", keyword: "crm pme", norm: "crm pme", domain: "rival.fr", observedAt: "2026-10-10" }),
+        ] },
+      ],
+      methodCohort: null,
+      edges: [],
+      opportunity: null,
+      sampleMinimum: 1,
+    });
+    expect(atlas.trend.map((point) => point.windowStart)).toEqual(["2026-10-02", "2026-11-01"]); // chronological, current window last
+    expect(atlas.trend[0].perDomain).toEqual({ "acme.fr": 1, "rival.fr": 1, "autre.fr": 0 }); // observed counts per equal window
+    expect(atlas.trend[1].perDomain).toEqual({ "acme.fr": 2, "rival.fr": 2, "autre.fr": 1 });
+  });
+
+  it("keeps every keyword KPI Unknown without a retained observation cohort", () => {
+    const atlas = computeAtlas({ panel: twoCompetitorPanel(), cohort: null, observations: [], trendWindows: [], methodCohort: null, edges: [], opportunity: null, sampleMinimum: 1 });
+    expect(atlas.cohort).toBeNull();
+    for (const row of atlas.domains) {
+      expect(row.observedKeywords).toBeNull(); // Unknown, never zero, never a proof of absence
+      expect(row.missingKeywords).toBeNull();
+      expect(row.unknownReasons.join(" ")).toMatch(/aucune cohorte d’observations retenue/);
+    }
+    expect(atlas.trend).toEqual([]); // no comparable window: no chart, never a merged one
+  });
+});
+
+describe("atlas routes (CR-07)", () => {
+  const routes = competitorResearchRoutes().reduce((map, route) => map.set(route.path, route), new Map<string, ConsoleRoute>());
+  const ctx = (extra: Record<string, unknown> = {}) => ({
+    url: "",
+    body: {},
+    tenancy: { tenant: { id: "acme", domains: ["acme.fr"], gscProperties: [] } },
+    ...extra,
+  }) as unknown as HandlerContext;
+
+  const seed = async () => {
+    const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+    const panelId = created.panel.id;
+    await routes.get("/competitor-research/panel/add-competitor")!.handler(ctx({ body: { id: panelId, domain: "rival.fr" } }));
+    const importWindow = (windowStart: string, windowEnd: string, rows: Array<Record<string, unknown>>) =>
+      routes.get("/competitor-research/observations/import")!.handler(ctx({ body: { panelId, engine: "google", market: "FR", locale: "fr-FR", device: "all", depth: 10, windowStart, windowEnd, rows } }));
+    await importWindow("2026-11-01", "2026-11-30", [
+      { keyword: "crm pme", domain: "acme.fr", position: 14, observedAt: "2026-11-20", method: "serp-import" },
+      { keyword: "crm pme", domain: "rival.fr", position: 2, observedAt: "2026-11-20", method: "serp-import" },
+      { keyword: "audit dpe", domain: "rival.fr", position: 5, observedAt: "2026-11-20", method: "serp-import" },
+    ]);
+    await importWindow("2026-10-02", "2026-10-31", [
+      { keyword: "crm pme", domain: "acme.fr", position: 4, observedAt: "2026-10-10", method: "serp-import" },
+      { keyword: "crm pme", domain: "rival.fr", position: 5, observedAt: "2026-10-10", method: "serp-import" },
+    ]);
+    await routes.get("/competitor-research/backlinks/import")!.handler(ctx({ body: {
+      panelId, methodCohort: "cc-2026-11",
+      rows: [
+        { sourceUrl: "https://press.example.com/guide-crm", targetUrl: "https://rival.fr/crm", firstSeen: "2026-11-05" },
+        { sourceUrl: "https://annuaire.example.org/crm", targetUrl: "https://rival.fr/", firstSeen: "2026-11-06" },
+      ],
+    } }));
+    const set = createKeywordSet("acme", "Atlas CRM");
+    addKeywordsToSet("acme", set.id, "manual", [{ keyword: "crm pme" }, { keyword: "audit dpe" }]);
+    await routes.get("/competitor-research/keyword-gap")!.handler(ctx({ body: { panelId, keywordSetId: set.id, sampleMinimum: 1, intents: { "crm pme": "transactional", "audit dpe": "comparison" }, feasibility: { "crm pme": "asset", "audit dpe": "asset" } } })); // retains the opportunity computation
+    return { panelId };
+  };
+
+  it("answers the atlas with denominators, window, retained opportunity and the equal-window trend", async () => {
+    process.env.OPS_STORE_PATH = dir();
+    const { panelId } = await seed();
+    const atlas = await routes.get("/competitor-research/atlas")!.handler(ctx({ body: { panelId, sampleMinimum: 1 } })) as {
+      cohort: typeof COHORT; methodCohort: string; metricVersion: string;
+      domains: Array<{ domain: string; observedKeywords: number | null; sharedKeywords: number | null; missingKeywords: number | null; referringDomains: number | null; backlinkEdges: number | null; sample: number }>;
+      trend: Array<{ windowStart: string; perDomain: Record<string, number> }>;
+      opportunity: { status: string; sum: number | null; computationId: string | null };
+      aiShareOfVoice: { status: string }; traffic: { status: string };
+      note: string;
+    };
+    expect(atlas.metricVersion).toBe(ATLAS_METRIC_VERSION);
+    expect(atlas.cohort).toMatchObject({ windowStart: "2026-11-01", windowEnd: "2026-11-30" }); // the latest observed cohort, window disclosed
+    expect(atlas.methodCohort).toBe("cc-2026-11"); // the latest method cohort, never merged
+    const byDomain = new Map(atlas.domains.map((row) => [row.domain, row]));
+    expect(byDomain.get("acme.fr")).toMatchObject({ observedKeywords: 1, sharedKeywords: 1, missingKeywords: 0, sample: 1 }); // denominators disclosed
+    expect(byDomain.get("rival.fr")).toMatchObject({ observedKeywords: 2, sharedKeywords: 1, missingKeywords: 1, referringDomains: 2, backlinkEdges: 2 });
+    expect(atlas.trend.map((point) => point.windowStart)).toEqual(["2026-10-02", "2026-11-01"]); // equal windows only, chronological
+    expect(atlas.opportunity.status).toBe("retained"); // the top 5 of the latest retained keyword gap, never recomputed
+    expect(atlas.opportunity.sum).not.toBeNull();
+    expect(atlas.opportunity.computationId).toBeTruthy();
+    expect(atlas.aiShareOfVoice.status).toBe("unknown"); // phase 3, never invented
+    expect(atlas.traffic.status).toBe("unknown"); // never presented as Measured
+    expect(atlas.note).toMatch(/Authority Score/); // none computed, ever
+    expect(atlas.note).toMatch(/jamais présenté comme mesuré/);
+    expect(routes.get("/competitor-research/atlas")?.adminOnly).toBeFalsy(); // member-level read
+  });
+
+  it("keeps every KPI Unknown without any import and invites to declare a competitor on an empty panel", async () => {
+    process.env.OPS_STORE_PATH = dir();
+    const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+    const empty = await routes.get("/competitor-research/atlas")!.handler(ctx({ body: { panelId: created.panel.id } })) as {
+      domains: Array<{ observedKeywords: number | null; unknownReasons: string[] }>; note: string;
+    };
+    expect(empty.domains).toHaveLength(1); // own domain only: no competitor declared
+    expect(empty.domains[0].observedKeywords).toBeNull(); // Unknown, never zero
+    expect(empty.domains[0].unknownReasons.join(" ")).toMatch(/aucune cohorte d’observations retenue/);
+    expect(empty.note).toMatch(/Ajoutez un concurrent pour comparer/); // the empty state, and no auto-fetch
+    expect(empty.note).toMatch(/aucune donnée ne sera récupérée avant un import/);
+  });
+
+  it("refuses an explicit window without import with the incompatibilities listed, never merged", async () => {
+    process.env.OPS_STORE_PATH = dir();
+    const { panelId } = await seed();
+    const refused = await routes.get("/competitor-research/atlas")!.handler(ctx({ body: { panelId, windowStart: "2026-12-01", windowEnd: "2026-12-31" } })) as { refused: boolean; incompatibilities: string[]; observedCohort: { windowStart: string }; note: string };
+    expect(refused.refused).toBe(true);
+    expect(refused.incompatibilities.join(" ")).toMatch(/fenêtre :/); // the mismatch is listed explicitly
+    expect(refused.observedCohort.windowStart).toBe("2026-11-01"); // the observed cohort is offered, never merged
+    expect(refused.note).toMatch(/jamais fusionné/);
+  });
+});
+
 describe("competition MCP exposure (CR-01)", () => {
   it("exposes the panels and the gaps as read-only tools backed by non-admin routes", () => {
     const panelList = competitionMcpDefinitions.find((d) => d.name === "competitor_panel_list");
@@ -828,8 +1039,10 @@ describe("competition MCP exposure (CR-01)", () => {
     expect(backlinkGap?.path).toBe("/competitor-research/backlink-gap");
     const positionTracking = competitionMcpDefinitions.find((d) => d.name === "competitor_position_tracking");
     expect(positionTracking?.path).toBe("/competitor-research/position-tracking");
+    const atlas = competitionMcpDefinitions.find((d) => d.name === "competitor_atlas");
+    expect(atlas?.path).toBe("/competitor-research/atlas");
     const paths = new Set(competitorResearchRoutes().map((route) => route.path));
-    for (const tool of [panelList, keywordGap, backlinkGap, positionTracking]) {
+    for (const tool of [panelList, keywordGap, backlinkGap, positionTracking, atlas]) {
       expect(paths.has(tool!.path)).toBe(true);
       expect(competitorResearchRoutes().find((r) => r.path === tool!.path)?.adminOnly).toBeFalsy();
     }

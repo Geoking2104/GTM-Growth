@@ -16,6 +16,7 @@ import { str, num } from "./util.js";
 import { tenantOwnsUrl } from "../tenants/store.js";
 import { getKeywordSet } from "./keyword-sets-store.js";
 import {
+  ATLAS_METRIC_VERSION,
   BACKLINK_GAP_METRIC_VERSION,
   BACKLINK_IMPORT_MAX,
   BACKLINK_SAMPLE_MINIMUM_DEFAULT,
@@ -588,6 +589,185 @@ export function computePositionTracking(input: {
   };
 }
 
+/* ---------------- atlas-v1 engine (CR-07) ---------------- */
+
+export interface AtlasDomainRow {
+  domain: string;
+  isOwn: boolean;
+  /** Distinct keywords with a retained observation for this domain in the matched cohort. Null = no retained observation cohort: Unknown, never zero. */
+  observedKeywords: number | null;
+  /** Keywords observed for both this domain and the own domain in the cohort. */
+  sharedKeywords: number | null;
+  /** Keywords observed for this domain and not for the own domain: a count inside the observed sample, never a proof of absence. */
+  missingKeywords: number | null;
+  /** Distinct referring domains in the retained backlink sample. Null = no sample for the method cohort: Unknown, never zero. */
+  referringDomains: number | null;
+  /** Edges targeting the domain in the sample: the disclosed coverage, never the whole web. */
+  backlinkEdges: number | null;
+  lastObservedAt: string | null;
+  /** Distinct observation methods retained for this domain in the cohort: the method is part of the evidence. */
+  methods: string[];
+  /** Observations retained for this domain in the cohort: the denominator of every keyword KPI. */
+  sample: number;
+  insufficientSample: boolean;
+  evidenceIds: string[];
+  evidenceCount: number;
+  unknownReasons: string[];
+}
+
+export interface AtlasTrendPoint {
+  windowStart: string;
+  windowEnd: string;
+  /** Distinct observed keywords per domain in that equal window, never merged across cohorts. */
+  perDomain: Record<string, number>;
+}
+
+export interface AtlasComputation {
+  computationId: string;
+  panelId: string;
+  panelVersion: number;
+  metricVersion: string;
+  cohort: CohortDescriptor | null;
+  methodCohort: string | null;
+  domains: AtlasDomainRow[];
+  trend: AtlasTrendPoint[];
+  /** Sum of the top 5 opportunities of the latest retained keyword-gap computation: a transparent hypothesis, never a measurement. */
+  opportunity: {
+    status: "retained" | "unknown";
+    computationId: string | null;
+    metricVersion: string | null;
+    formula: string;
+    top: Array<{ keyword: string; gapType: GapType; score: number | null }>;
+    sum: number | null;
+    unknownReason: string | null;
+  };
+  /** AI share of voice only exists from validated mentions (phase 3): it stays Unknown here, never estimated. */
+  aiShareOfVoice: { status: "unknown"; reason: string };
+  /** Competitor traffic is never presented as Measured: without a declared import it stays Unknown, never estimated. */
+  traffic: { status: "unknown"; reason: string };
+  summary: { sampleMinimum: number; insufficientSample: boolean; confidence: "low" | "medium"; competitors: number };
+}
+
+/** Compute the competitor atlas from the retained observations of one matched
+ * cohort and the retained backlink edges of one method cohort. Pure and
+ * deterministic: same panel version, same cohorts, same retained evidence →
+ * byte-identical rows. There is no Authority Score and no traffic estimate:
+ * an unobserved side stays Unknown with its reason, never a zero and never a
+ * proof of absence. */
+export function computeAtlas(input: {
+  panel: CompetitorPanelRow;
+  cohort: CohortDescriptor | null;
+  observations: RankObservationRow[];
+  trendWindows: Array<{ cohort: CohortDescriptor; observations: RankObservationRow[] }>;
+  methodCohort: string | null;
+  edges: BacklinkEdgeRow[];
+  opportunity?: { computationId: string; metricVersion: string; top: Array<{ keyword: string; gapType: GapType; score: number | null }> } | null;
+  sampleMinimum?: number;
+}): AtlasComputation {
+  const panel = input.panel;
+  const sampleMinimum = input.sampleMinimum ?? GAP_SAMPLE_MINIMUM_DEFAULT;
+  const domains = [panel.ownDomain, ...panel.competitors.map((c) => c.domain)];
+  const latest = latestObservations(input.observations.filter((o) => domains.includes(o.domain)));
+  const normsByDomain = new Map<string, Set<string>>(domains.map((d): [string, Set<string>] => [d, new Set()]));
+  const lastObservedAt = new Map<string, string>(domains.map((d): [string, string] => [d, ""]));
+  const methodsByDomain = new Map<string, Set<string>>(domains.map((d): [string, Set<string>] => [d, new Set()]));
+  const evidenceByDomain = new Map<string, string[]>(domains.map((d): [string, string[]] => [d, []]));
+  for (const obs of latest.values()) {
+    normsByDomain.get(obs.domain)!.add(obs.norm);
+    if (obs.observedAt > (lastObservedAt.get(obs.domain) ?? "")) lastObservedAt.set(obs.domain, obs.observedAt);
+    methodsByDomain.get(obs.domain)!.add(obs.method);
+    evidenceByDomain.get(obs.domain)!.push(obs.observationId);
+  }
+  const referringByDomain = new Map<string, { domains: Set<string>; edges: number }>(domains.map((d): [string, { domains: Set<string>; edges: number }] => [d, { domains: new Set(), edges: 0 }]));
+  for (const edge of input.edges) {
+    const entry = referringByDomain.get(edge.targetDomain);
+    if (!entry) continue;
+    entry.domains.add(edge.sourceDomain);
+    entry.edges += 1;
+  }
+  const hasCohort = input.cohort !== null;
+  const hasSample = input.methodCohort !== null;
+  const rows: AtlasDomainRow[] = domains.map((domain): AtlasDomainRow => {
+    const unknownReasons: string[] = [];
+    if (!hasCohort) unknownReasons.push("aucune cohorte d’observations retenue : les KPI mots-clés restent Unknown, rien n’est inventé");
+    if (!hasSample) unknownReasons.push("aucun échantillon de backlinks importé : les domaines référents restent Unknown, jamais zéro");
+    const mine = normsByDomain.get(domain)!;
+    const ownNorms = normsByDomain.get(panel.ownDomain)!;
+    const evidence = (evidenceByDomain.get(domain) ?? []).sort();
+    const backlinks = referringByDomain.get(domain)!;
+    return {
+      domain,
+      isOwn: domain === panel.ownDomain,
+      observedKeywords: hasCohort ? mine.size : null,
+      sharedKeywords: hasCohort ? [...mine].filter((n) => ownNorms.has(n)).length : null,
+      missingKeywords: hasCohort ? (domain === panel.ownDomain ? 0 : [...mine].filter((n) => !ownNorms.has(n)).length) : null,
+      referringDomains: hasSample ? backlinks.domains.size : null,
+      backlinkEdges: hasSample ? backlinks.edges : null,
+      lastObservedAt: lastObservedAt.get(domain) || null,
+      methods: [...(methodsByDomain.get(domain) ?? [])].sort(),
+      sample: (evidenceByDomain.get(domain) ?? []).length,
+      insufficientSample: hasCohort && mine.size < sampleMinimum,
+      evidenceIds: evidence.slice(0, 5),
+      evidenceCount: evidence.length,
+      unknownReasons,
+    };
+  });
+  // Trend: observed keywords per domain across the comparable equal windows
+  // only (the route already filters them), chronological, never merged.
+  const trend: AtlasTrendPoint[] = input.trendWindows
+    .slice()
+    .sort((a, b) => a.cohort.windowEnd.localeCompare(b.cohort.windowEnd) || a.cohort.windowStart.localeCompare(b.cohort.windowStart))
+    .map((window) => {
+      const seen = new Map<string, Set<string>>(domains.map((d): [string, Set<string>] => [d, new Set()]));
+      for (const obs of latestObservations(window.observations.filter((o) => domains.includes(o.domain))).values()) {
+        seen.get(obs.domain)!.add(obs.norm);
+      }
+      return {
+        windowStart: window.cohort.windowStart,
+        windowEnd: window.cohort.windowEnd,
+        perDomain: Object.fromEntries(domains.map((d): [string, number] => [d, seen.get(d)!.size])),
+      };
+    });
+  const opportunityInput = input.opportunity ?? null;
+  const opportunity = opportunityInput
+    ? (() => {
+      const top = opportunityInput.top.filter((t) => t.score !== null).slice(0, 5);
+      return {
+        status: "retained" as const,
+        computationId: opportunityInput.computationId,
+        metricVersion: opportunityInput.metricVersion,
+        formula: "Opportunité = Pondération d’écart × Pondération d’intention × Faisabilité (gap-v1, hypothèse pondérée transparente)",
+        top,
+        sum: top.length ? Math.round(top.reduce((acc, t) => acc + (t.score ?? 0), 0) * 10) / 10 : null,
+        unknownReason: null,
+      };
+    })()
+    : {
+      status: "unknown" as const,
+      computationId: null,
+      metricVersion: null,
+      formula: "Opportunité = Pondération d’écart × Pondération d’intention × Faisabilité (gap-v1, hypothèse pondérée transparente)",
+      top: [],
+      sum: null,
+      unknownReason: "Aucun calcul d’écart de mots-clés conservé pour ce panneau : l’opportunité reste Unknown avec sa raison, jamais inventée.",
+    };
+  const insufficientSample = rows.some((row) => row.insufficientSample);
+  return {
+    computationId: hash(`${panel.id}|${panel.version}|atlas|${input.cohort ? cohortKey(input.cohort) : "none"}|${input.methodCohort ?? "none"}|${input.observations.length}|${input.edges.length}`).slice(0, 32),
+    panelId: panel.id,
+    panelVersion: panel.version,
+    metricVersion: ATLAS_METRIC_VERSION,
+    cohort: input.cohort,
+    methodCohort: input.methodCohort,
+    domains: rows,
+    trend,
+    opportunity,
+    aiShareOfVoice: { status: "unknown", reason: "La part de voix IA n’est mesurée qu’à partir de mentions validées (phase 3) : elle reste Unknown ici, jamais estimée." },
+    traffic: { status: "unknown", reason: "Le trafic d’un concurrent n’est jamais présenté comme mesuré : sans import déclaré, il reste Unknown, jamais estimé." },
+    summary: { sampleMinimum, insufficientSample, confidence: insufficientSample ? "low" : "medium", competitors: panel.competitors.length },
+  };
+}
+
 /* ---------------- console routes ---------------- */
 
 const tenantOf = (ctx: HandlerContext) => {
@@ -603,6 +783,7 @@ const BACKLINK_GAP_NOTE = "Écart de backlinks calculé en local dans une seule 
 const PROSPECT_NOTE = "Prospect CRM en brouillon avec preuve publique obligatoire : aucun prospect sans preuve d’un lien concurrent importé. Au plus un brouillon actif par prospect, rien n’est envoyé depuis GTM Growth, aucun contact n’est créé sans approbation administrateur.";
 const GAP_NOTE = "Écart calculé en local à partir des observations importées, dans une seule cohorte appariée (moteur, marché, langue, appareil, profondeur, fenêtres égales). Une position absente est une absence d’observation, jamais une preuve d’absence. L’opportunité est une hypothèse pondérée transparente, jamais une mesure de volume.";
 const TRACKING_NOTE = "Suivi de positions comparé uniquement sur des paires strictement comparables (même mot-clé, même domaine, même cohorte, même méthode, fenêtres de même longueur) : une paire non appariée reste Unknown avec son motif, jamais un zéro, jamais une preuve d’absence. Une baisse ou une entrée d’un concurrent dans le top 3 est une différence mesurée avec ses preuves avant/après, jamais une affirmation de causalité (conflitants possibles : méthode et profondeur de l’import, concurrence, saisonnalité, sorties de produit). Aucune planification n’est active par défaut : chaque comparaison est déclenchée par vous, à partir des imports autorisés conservés.";
+const ATLAS_NOTE = "Atlas calculé en local dans une seule cohorte appariée et une seule cohorte de méthode, à partir des observations et échantillons importés : chaque KPI affiche son dénominateur et sa fenêtre. Aucun Authority Score n’est calculé ; un score importé d’un tiers serait affiché Importé avec sa source, jamais calculé par GTM Growth. Le trafic concurrent n’est jamais présenté comme mesuré. Ajouter un concurrent ne déclenche aucune récupération : aucune donnée avant un import que vous déclenchez.";
 
 /** Cohort from the request body, falling back to the panel's declared
  * engine/market/locale/device/depth when the request is less specific. */
@@ -936,6 +1117,99 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
       const record = getGapComputation(tenant.id, computationId);
       return { computation: record, metricVersion: record.metricVersion, note: GAP_NOTE };
     } },
+
+    /** Competitor atlas / domain overview (`atlas-v1`): KPI cards, trend and
+     * competitor table from the retained observations of one matched cohort
+     * and the retained backlink sample of one method cohort. No Authority
+     * Score, no traffic estimate: an unobserved side stays Unknown with its
+     * reason, never a zero. */
+    { path: "/competitor-research/atlas", needsUrl: false, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const panel = getCompetitorPanel(tenant.id, panelId);
+      if (panel.status !== "active") throw new Error("Panneau archivé : les preuves et calculs conservés restent consultables, aucune nouvelle comparaison.");
+      const sampleMinimum = num(ctx.body.sampleMinimum, GAP_SAMPLE_MINIMUM_DEFAULT, 5, 500);
+      const cohorts = listPanelCohorts(tenant.id, panelId);
+      // Without an explicit window, the latest retained cohort of the panel is
+      // the only honest default: the atlas never crosses cohorts.
+      const requested = str(ctx.body.windowStart) && str(ctx.body.windowEnd)
+        ? cohortFromBody(ctx.body, panel)
+        : cohorts.length ? cohorts[cohorts.length - 1].cohort : null;
+      let observations: RankObservationRow[] = [];
+      if (requested) {
+        observations = listPanelObservations(tenant.id, panelId, requested);
+        if (!observations.length) {
+          if (cohorts.length) {
+            const last = cohorts[cohorts.length - 1];
+            return {
+              refused: true,
+              incompatibilities: cohortIncompatibilities(requested, last.cohort),
+              observedCohort: last.cohort,
+              note: "Cohortes non appariées : l’atlas est refusé avec les incompatibilités listées, jamais fusionné en un graphique.",
+            };
+          }
+          return {
+            domains: [],
+            trend: [],
+            unknownReason: "Aucun import d’observations pour cette cohorte : rien n’est inventé.",
+            panel: { id: panel.id, version: panel.version },
+            note: ATLAS_NOTE,
+          };
+        }
+      }
+      const methodCohorts = listPanelMethodCohorts(tenant.id, panelId);
+      const methodCohort = str(ctx.body.methodCohort) || (methodCohorts.length ? methodCohorts[methodCohorts.length - 1].methodCohort : "");
+      const edges = methodCohort ? listPanelBacklinks(tenant.id, panelId, methodCohort) : [];
+      // Opportunity: the top 5 gaps of the latest retained keyword-gap
+      // computation — a retained, reproducible result, never recomputed here.
+      const retainedKeyword = listGapComputations(tenant.id, panelId, "keyword")[0] ?? null;
+      let opportunity: { computationId: string; metricVersion: string; top: Array<{ keyword: string; gapType: GapType; score: number | null }> } | null = null;
+      if (retainedKeyword) {
+        const record = getGapComputation(tenant.id, retainedKeyword.computationId);
+        const payload = record.payload as { summary?: { top10?: Array<{ keyword: string; gapType: GapType; score: number | null }> } };
+        opportunity = { computationId: record.computationId, metricVersion: record.metricVersion, top: payload.summary?.top10 ?? [] };
+      }
+      // Trend: observed keywords per domain across the strictly comparable
+      // equal windows only (same engine, market, locale, device, depth, same
+      // window length, ending at or before the current one), chronological.
+      const trendWindows = requested
+        ? cohorts
+          .map((c) => c.cohort)
+          .filter((c) => c.engine === requested.engine && c.market === requested.market && c.locale === requested.locale
+            && c.device === requested.device && c.depth === requested.depth
+            && cohortWindowDays(c) === cohortWindowDays(requested) && c.windowEnd <= requested.windowEnd)
+          .map((cohort) => ({ cohort, observations: listPanelObservations(tenant.id, panelId, cohort) }))
+        : [];
+      const computation = computeAtlas({
+        panel,
+        cohort: requested,
+        observations,
+        trendWindows,
+        methodCohort: methodCohort || null,
+        edges,
+        opportunity,
+        sampleMinimum,
+      });
+      return {
+        panel: { id: panel.id, version: panel.version, ownDomain: panel.ownDomain, competitors: panel.competitors.map((c) => c.domain) },
+        cohort: requested,
+        observedCohorts: cohorts.map((c) => c.cohort),
+        methodCohort: methodCohort || null,
+        methodCohorts,
+        metricVersion: ATLAS_METRIC_VERSION,
+        domains: computation.domains,
+        trend: computation.trend,
+        opportunity: computation.opportunity,
+        aiShareOfVoice: computation.aiShareOfVoice,
+        traffic: computation.traffic,
+        summary: computation.summary,
+        note: panel.competitors.length
+          ? ATLAS_NOTE
+          : `${ATLAS_NOTE} Aucun concurrent déclaré : ajoutez un concurrent pour comparer, aucune donnée ne sera récupérée avant un import que vous déclenchez.`,
+      };
+    } },
+
     /** Authorized, bounded backlink sample import (CR-03): duplicates are
      * reported with the kept edge, a host-graph edge never becomes a confirmed
      * editorial link, and only panel domains can be targets. */

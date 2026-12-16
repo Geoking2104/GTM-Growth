@@ -158,6 +158,24 @@
   per-keyword history, equal windows only, never merged across cohorts.
   A read-only tool
   (`competitor_position_tracking`) exposes the tracking to the
+- Competitor Research Studio: competitor atlas / domain overview (CR-07):
+  the deterministic, versioned atlas (`atlas-v1`) of the panel: observed,
+  shared and missing keywords per domain in one matched cohort with the
+  denominator and window disclosed on every KPI, referring domains from the
+  retained backlink sample of one method cohort with its coverage, the top 5
+  opportunities summed from the latest retained keyword-gap computation
+  (never recomputed, formula visible), and the observed-keywords trend across
+  equal comparable windows only, chronological, never merged across cohorts.
+  There is no Authority Score (an imported third-party score would be shown
+  as Imported with its source, never computed by GTM Growth), competitor
+  traffic is never presented as Measured (Unknown without a declared import,
+  never estimated) and the AI share of voice stays Unknown until validated
+  mentions exist (phase 3). A side without a retained cohort or sample stays
+  Unknown with its reason, never a zero and never a proof of absence, and a
+  mismatched explicit window is a refusal listing the incompatibilities and
+  the observed cohort, never a merged chart. Read-only route
+  `/competitor-research/atlas` (member) and tool `competitor_atlas` on the
+  tenant-scoped competition MCP.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —

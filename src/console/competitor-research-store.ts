@@ -32,6 +32,7 @@ export const GAP_RETAINED_MAX = 100;
 export const GAP_SAMPLE_MINIMUM_DEFAULT = 30;
 export const GAP_METRIC_VERSION = "gap-v1";
 export const POSITION_TRACKING_METRIC_VERSION = "position-tracking-v1";
+export const ATLAS_METRIC_VERSION = "atlas-v1";
 export const OBSERVATION_METHODS: readonly ObservationMethod[] = ["serp-import", "partner-api", "manual"];
 export const DEPTHS: readonly Depth[] = [10, 20, 50, 100];
 export const COMPETITOR_COLOURS = ["#7c3aed", "#ec4899", "#08734c", "#b45309"] as const;
