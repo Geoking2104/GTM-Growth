@@ -114,7 +114,7 @@ export function normalizeDomain(raw: string): string {
   host = host.split("/")[0].split("?")[0].split("#")[0].trim().replace(/\.$/, "");
   if (!host) throw new Error("Domaine requis.");
   if (/[^a-z0-9.-]/.test(host)) throw new Error(`Domaine invalide : ${raw}`);
-  if (!/^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+\.[a-z]{2,}$/.test(host)) throw new Error(`Domaine invalide : ${raw}`);
+  if (!/^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(host)) throw new Error(`Domaine invalide : ${raw}`);
   return host;
 }
 

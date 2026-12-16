@@ -126,7 +126,7 @@ describe("deterministic computation (CR-01)", () => {
   it("keeps the latest observation per (keyword, domain) with a deterministic tie-break", () => {
     const latest = latestObservations(observations);
     expect(latest.get("crm pour pme|rival.fr")?.observationId).toBe("o2");
-    expect(latest.size).toBe(3);
+    expect(latest.size).toBe(4); // 4 distinct (keyword, domain) observed pairs
   });
 
   it("computes the same byte-identical gap from the same retained evidence", () => {
