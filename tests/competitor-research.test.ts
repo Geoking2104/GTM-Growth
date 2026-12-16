@@ -18,16 +18,20 @@ import {
   removeCompetitorFromPanel,
   validateCohort,
   cohortKey,
+  type BacklinkEdgeRow,
+  type BacklinkProspectRow,
   type CompetitorPanelRow,
   type ObservationInput,
   type RankObservationRow,
 } from "../src/console/competitor-research-store.js";
 import {
+  EDITORIAL_QUALITY,
   GAP_WEIGHTS,
   INTENT_WEIGHTS,
   classifyGap,
   cohortIncompatibilities,
   competitorResearchRoutes,
+  computeBacklinkGap,
   computeKeywordGap,
   latestObservations,
   opportunity,
@@ -59,6 +63,25 @@ function observationFixture(overrides: Partial<RankObservationRow> = {}): RankOb
     ...overrides,
   };
 }
+
+function edgeFixture(overrides: Partial<BacklinkEdgeRow> = {}): BacklinkEdgeRow {
+  return {
+    edgeId: "e1", panelId: "panel-1", methodCohort: "cc-2026-11",
+    sourceUrl: "https://press.example.com/guide-crm", sourceDomain: "press.example.com",
+    targetUrl: "https://rival.fr/crm", targetDomain: "rival.fr",
+    anchor: "meilleur CRM", follow: true, firstSeen: "2026-11-05", lastSeen: "2026-11-20",
+    verification: "host-graph", method: "common-crawl", evidenceId: "e1",
+    ...overrides,
+  };
+}
+
+const twoCompetitorPanel = (overrides: Partial<CompetitorPanelRow> = {}): CompetitorPanelRow => panelFixture({
+  competitors: [
+    { domain: "rival.fr", label: "Rival", colour: "#7c3aed", addedBy: "admin", addedAt: "2026-12-01T09:00:00.000Z" },
+    { domain: "autre.fr", label: "Autre", colour: "#ec4899", addedBy: "admin", addedAt: "2026-12-01T09:00:00.000Z" },
+  ],
+  ...overrides,
+});
 
 /* ---------------- gap-v1 engine (pure, deterministic) ---------------- */
 
@@ -383,14 +406,246 @@ describe("competitor research routes (CR-01)", () => {
   });
 });
 
+/* ---------------- backlink-gap-v1 (CR-03) ---------------- */
+
+describe("backlink-gap-v1 engine (CR-03)", () => {
+  const edges = [
+    edgeFixture({ edgeId: "e1", sourceUrl: "https://press.example.com/guide-crm", sourceDomain: "press.example.com", targetUrl: "https://rival.fr/crm", targetDomain: "rival.fr", anchor: "meilleur CRM" }),
+    edgeFixture({ edgeId: "e2", sourceUrl: "https://press.example.com/guide-crm", sourceDomain: "press.example.com", targetUrl: "https://autre.fr", targetDomain: "autre.fr", anchor: "CRM pour PME" }),
+    edgeFixture({ edgeId: "e3", sourceUrl: "https://annuaire.example.org/crm", sourceDomain: "annuaire.example.org", targetUrl: "https://rival.fr", targetDomain: "rival.fr", verification: "confirmed-editorial", anchor: null }),
+    edgeFixture({ edgeId: "e4", sourceUrl: "https://annuaire.example.org/crm", sourceDomain: "annuaire.example.org", targetUrl: "https://acme.fr", targetDomain: "acme.fr", anchor: null }),
+  ];
+
+  it("applies the transparent formula: competitors linking (0-4) x relevance x editorial quality", () => {
+    const panel = twoCompetitorPanel();
+    const gap = computeBacklinkGap({ panel, methodCohort: "cc-2026-11", edges, relevance: { "press.example.com": 0.8, "annuaire.example.org": 1 }, sampleMinimum: 1 });
+    const byReferring = new Map(gap.rows.map((r) => [r.referringDomain, r]));
+    const press = byReferring.get("press.example.com")!;
+    expect(press.competitorsLinking).toBe(2);
+    expect(press.editorialQuality).toBe(EDITORIAL_QUALITY["host-graph"]); // host-graph edge only
+    expect(press.gapScore).toBe(0.8); // 2 x 0.8 x 0.5
+    const annuaire = byReferring.get("annuaire.example.org")!;
+    expect(annuaire.editorialQuality).toBe(EDITORIAL_QUALITY["confirmed-editorial"]); // one confirmed editorial edge
+    expect(annuaire.gapScore).toBe(1); // 1 x 1 x 1.0
+    expect(annuaire.linksToOwn).toBe(1); // the own edge is counted as observed, never guessed
+    expect(gap.metricVersion).toBe("backlink-gap-v1");
+  });
+
+  it("keeps the score Unknown without a declared relevance, never guessed", () => {
+    const gap = computeBacklinkGap({ panel: twoCompetitorPanel(), methodCohort: "cc-2026-11", edges, sampleMinimum: 1 });
+    expect(gap.rows.every((r) => r.relevance === null && r.gapScore === null)).toBe(true);
+    expect(gap.rows[0].gapScore).toBeNull(); // Unknown, never a zero
+  });
+
+  it("derives the proof page from the retained edges only and stays deterministic", () => {
+    const panel = twoCompetitorPanel();
+    const first = computeBacklinkGap({ panel, methodCohort: "cc-2026-11", edges, relevance: { "annuaire.example.org": 0.5 }, sampleMinimum: 1 });
+    const second = computeBacklinkGap({ panel, methodCohort: "cc-2026-11", edges, relevance: { "annuaire.example.org": 0.5 }, sampleMinimum: 1 });
+    expect(second).toEqual(first); // same inputs, byte-identical rows and identifiers
+    const byReferring = new Map(first.rows.map((r) => [r.referringDomain, r]));
+    expect(byReferring.get("annuaire.example.org")!.proofPage).toBe("https://annuaire.example.org/crm"); // first competitor edge by edgeId
+    expect(byReferring.get("press.example.com")!.anchors).toEqual(["CRM pour PME", "meilleur CRM"]); // sorted anchor examples
+    expect(first.rows.map((r) => r.referringDomain)).toEqual(["annuaire.example.org", "press.example.com"]); // score desc, then name
+    expect(first.summary.edges).toEqual([{ domain: "acme.fr", edges: 1 }, { domain: "rival.fr", edges: 2 }, { domain: "autre.fr", edges: 1 }]); // sample disclosed per side
+  });
+
+  it("carries the prospect status into the row and flags an insufficient sample instead of dropping it", () => {
+    const prospect: BacklinkProspectRow = {
+      prospectId: "pr-1", panelId: "panel-1", methodCohort: "cc-2026-11", referringDomain: "press.example.com",
+      proofPage: "https://press.example.com/guide-crm", relevanceText: "même cible PME", rationale: "guide comparatif",
+      crmContact: null, status: "draft", reason: null,
+      history: [{ at: "2026-12-02T10:00:00.000Z", by: "member", action: "draft", reason: null }],
+      draftedBy: "member", approvedBy: null, createdAt: "2026-12-02T10:00:00.000Z", updatedAt: "2026-12-02T10:00:00.000Z",
+    };
+    const gap = computeBacklinkGap({ panel: twoCompetitorPanel(), methodCohort: "cc-2026-11", edges: [edges[0]], prospects: [prospect], sampleMinimum: 30 });
+    expect(gap.rows[0].prospectStatus).toBe("draft");
+    expect(gap.summary.insufficientSample).toBe(true); // below the disclosed minimum
+    expect(gap.summary.confidence).toBe("low"); // flagged, never dropped, never inflated
+  });
+});
+
+describe("backlink imports and gap routes (CR-03)", () => {
+  const routes = competitorResearchRoutes().reduce((map, route) => map.set(route.path, route), new Map<string, ConsoleRoute>());
+  const ctx = (extra: Record<string, unknown> = {}) => ({
+    url: "",
+    body: {},
+    tenancy: { tenant: { id: "acme", domains: ["acme.fr"], gscProperties: [] } },
+    ...extra,
+  }) as unknown as HandlerContext;
+
+  it("guards prospect approval and revocation with adminOnly, imports and drafts stay member-level", () => {
+    expect(routes.get("/competitor-research/backlink-gap/prospect-approve")?.adminOnly).toBe(true);
+    expect(routes.get("/competitor-research/backlink-gap/prospect-revoke")?.adminOnly).toBe(true);
+    expect(routes.get("/competitor-research/backlinks/import")?.adminOnly).toBeFalsy();
+    expect(routes.get("/competitor-research/backlink-gap")?.adminOnly).toBeFalsy();
+    expect(routes.get("/competitor-research/backlink-gap/prospect-draft")?.adminOnly).toBeFalsy();
+    expect(routes.get("/competitor-research/backlink-gap/prospect-ignore")?.adminOnly).toBeFalsy();
+  });
+
+  it("runs the honest backlink flow: import with duplicates kept, gap with declared relevance, retained computation", async () => {
+    process.env.OPS_STORE_PATH = dir();
+    const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+    const panelId = created.panel.id;
+    await routes.get("/competitor-research/panel/add-competitor")!.handler(ctx({ body: { id: panelId, domain: "rival.fr" } }));
+
+    await expect(routes.get("/competitor-research/backlinks/import")!.handler(ctx({ body: {
+      panelId, methodCohort: "cc-2026-11",
+      rows: [{ sourceUrl: "https://inconnu.example.com/a", targetUrl: "https://hors-panneau.fr/", firstSeen: "2026-11-05" }],
+    } }))).rejects.toThrow(/hors panneau/); // only declared domains, fail-closed
+
+    const imported = await routes.get("/competitor-research/backlinks/import")!.handler(ctx({ body: {
+      panelId, methodCohort: "cc-2026-11",
+      rows: [
+        { sourceUrl: "https://press.example.com/guide-crm", targetUrl: "https://rival.fr/crm", anchor: "meilleur CRM", follow: true, firstSeen: "2026-11-05", method: "common-crawl" },
+        { sourceUrl: "https://annuaire.example.org/crm", targetUrl: "https://rival.fr/", firstSeen: "2026-11-06", verification: "confirmed-editorial", method: "manual" },
+        { sourceUrl: "https://annuaire.example.org/crm", targetUrl: "https://rival.fr/", firstSeen: "2026-11-07" }, // same (source, target, anchor): duplicate
+      ],
+    } })) as { added: number; duplicates: Array<{ keptEdgeId: string }>; methodCohorts: Array<{ methodCohort: string; edges: number }>; note: string };
+    expect(imported.added).toBe(2);
+    expect(imported.duplicates).toHaveLength(1); // reported with the kept edge, never merged
+    expect(imported.methodCohorts[0]).toMatchObject({ methodCohort: "cc-2026-11", edges: 2 });
+    expect(imported.note).toMatch(/jamais fusionnés/);
+
+    const unknownScore = await routes.get("/competitor-research/backlink-gap")!.handler(ctx({ body: { panelId } })) as {
+      rows: Array<{ gapScore: number | null; relevance: number | null }>; metricVersion: string; note: string;
+    };
+    expect(unknownScore.metricVersion).toBe("backlink-gap-v1");
+    expect(unknownScore.rows.every((r) => r.gapScore === null)).toBe(true); // no relevance: Unknown, never guessed
+    expect(unknownScore.note).toMatch(/jamais un score d’autorité/);
+
+    const gap = await routes.get("/competitor-research/backlink-gap")!.handler(ctx({ body: {
+      panelId, relevance: { "annuaire.example.org": 1, "press.example.com": "0.8" }, sampleMinimum: 1,
+    } })) as {
+      rows: Array<{ referringDomain: string; gapScore: number | null; editorialQuality: number; proofPage: string | null; evidenceIds: string[] }>;
+      summary: { insufficientSample: boolean; confidence: string; edges: Array<{ domain: string; edges: number }> };
+      computations: Array<{ kind: string; methodCohort: string | null }>;
+    };
+    const byReferring = new Map(gap.rows.map((r) => [r.referringDomain, r]));
+    expect(byReferring.get("annuaire.example.org")!.gapScore).toBe(1); // 1 competitor x 1 x 1.0 confirmed editorial
+    expect(byReferring.get("annuaire.example.org")!.editorialQuality).toBe(1);
+    expect(byReferring.get("press.example.com")!.gapScore).toBe(0.4); // 1 x 0.8 x 0.5 host-graph
+    expect(byReferring.get("press.example.com")!.proofPage).toBe("https://press.example.com/guide-crm");
+    expect(byReferring.get("annuaire.example.org")!.evidenceIds).toHaveLength(1); // evidence travels with the row
+    expect(gap.summary.edges).toEqual([{ domain: "acme.fr", edges: 0 }, { domain: "rival.fr", edges: 2 }]); // sample disclosed per side
+    expect(gap.summary.insufficientSample).toBe(true); // own side under the disclosed minimum: flagged, never dropped
+    expect(gap.summary.confidence).toBe("low");
+    expect(gap.computations[0]).toMatchObject({ kind: "backlink", methodCohort: "cc-2026-11" }); // retained, reproducible
+
+    const keywordHistory = await routes.get("/competitor-research/gap/history")!.handler(ctx({ body: { panelId } })) as { computations: Array<{ kind: string }> };
+    expect(keywordHistory.computations).toHaveLength(0); // keyword history never lists backlink computations
+  });
+
+  it("refuses an unmatched method cohort and answers Unknown without any import", async () => {
+    process.env.OPS_STORE_PATH = dir();
+    const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+    const panelId = created.panel.id;
+    await routes.get("/competitor-research/panel/add-competitor")!.handler(ctx({ body: { id: panelId, domain: "rival.fr" } }));
+    const unknown = await routes.get("/competitor-research/backlink-gap")!.handler(ctx({ body: { panelId } })) as { rows: unknown[]; unknownReason: string };
+    expect(unknown.rows).toEqual([]);
+    expect(unknown.unknownReason).toMatch(/Aucun échantillon de backlinks/); // Unknown stays Unknown, no authority invented
+
+    await routes.get("/competitor-research/backlinks/import")!.handler(ctx({ body: {
+      panelId, methodCohort: "cc-2026-11",
+      rows: [{ sourceUrl: "https://press.example.com/guide-crm", targetUrl: "https://rival.fr/crm", firstSeen: "2026-11-05" }],
+    } }));
+    const refused = await routes.get("/competitor-research/backlink-gap")!.handler(ctx({ body: { panelId, methodCohort: "cc-2026-12" } })) as { refused: boolean; observedMethodCohorts: string[]; note: string };
+    expect(refused.refused).toBe(true);
+    expect(refused.observedMethodCohorts).toContain("cc-2026-11"); // observed cohorts listed, never merged
+    expect(refused.note).toMatch(/jamais fusionnée/);
+  });
+
+  it("drafts a CRM prospect only from a retained proof page, at most one active draft, with a durable trace", async () => {
+    process.env.OPS_STORE_PATH = dir();
+    const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+    const panelId = created.panel.id;
+    await routes.get("/competitor-research/panel/add-competitor")!.handler(ctx({ body: { id: panelId, domain: "rival.fr" } }));
+    await routes.get("/competitor-research/backlinks/import")!.handler(ctx({ body: {
+      panelId, methodCohort: "cc-2026-11",
+      rows: [{ sourceUrl: "https://press.example.com/guide-crm", targetUrl: "https://rival.fr/crm", anchor: "meilleur CRM", firstSeen: "2026-11-05" }],
+    } }));
+
+    await expect(routes.get("/competitor-research/backlink-gap/prospect-draft")!.handler(ctx({ body: {
+      panelId, methodCohort: "cc-2026-11", referringDomain: "press.example.com",
+      proofPage: "https://invente.example.com/lien", relevanceText: "même cible", rationale: "guide comparatif",
+    } }))).rejects.toThrow(/preuve/); // no prospect without an imported proof page
+
+    const draft = await routes.get("/competitor-research/backlink-gap/prospect-draft")!.handler(ctx({ body: {
+      panelId, methodCohort: "cc-2026-11", referringDomain: "press.example.com",
+      proofPage: "https://press.example.com/guide-crm", relevanceText: "même cible PME", rationale: "guide comparatif observable",
+      crmContact: "contact@press.example.com",
+    } })) as { prospect: BacklinkProspectRow; note: string };
+    expect(draft.prospect.status).toBe("draft");
+    expect(draft.prospect.proofPage).toBe("https://press.example.com/guide-crm");
+    expect(draft.note).toMatch(/rien n’est envoyé/);
+
+    await expect(routes.get("/competitor-research/backlink-gap/prospect-draft")!.handler(ctx({ body: {
+      panelId, methodCohort: "cc-2026-11", referringDomain: "press.example.com",
+      proofPage: "https://press.example.com/guide-crm", relevanceText: "doublon", rationale: "doublon",
+    } }))).rejects.toThrow(/au plus un brouillon/); // never duplicated
+
+    const gap = await routes.get("/competitor-research/backlink-gap")!.handler(ctx({ body: { panelId } })) as { rows: Array<{ referringDomain: string; prospectStatus: string }> };
+    expect(gap.rows[0]).toMatchObject({ referringDomain: "press.example.com", prospectStatus: "draft" }); // status travels with the row
+
+    await expect(routes.get("/competitor-research/backlink-gap/prospect-revoke")!.handler(ctx({ body: { prospectId: draft.prospect.prospectId } }))).rejects.toThrow(/Motif de révocation requis/); // durable revocation needs a reason
+    const revoked = await routes.get("/competitor-research/backlink-gap/prospect-revoke")!.handler(ctx({ body: { prospectId: draft.prospect.prospectId, reason: "hors sujet" } })) as { prospect: BacklinkProspectRow };
+    expect(revoked.prospect.status).toBe("revoked");
+    expect(revoked.prospect.history.map((h) => h.action)).toEqual(["draft", "revoke"]); // full trace, never rewritten
+
+    const redraft = await routes.get("/competitor-research/backlink-gap/prospect-draft")!.handler(ctx({ body: {
+      panelId, methodCohort: "cc-2026-11", referringDomain: "press.example.com",
+      proofPage: "https://press.example.com/guide-crm", relevanceText: "nouveau passage", rationale: "relance après révocation",
+    } })) as { prospect: BacklinkProspectRow };
+    expect(redraft.prospect.status).toBe("draft"); // a durable revocation frees the key, the trace stays
+
+    const ignored = await routes.get("/competitor-research/backlink-gap/prospect-ignore")!.handler(ctx({ body: { prospectId: redraft.prospect.prospectId, reason: "pas pertinent" } })) as { prospect: BacklinkProspectRow };
+    expect(ignored.prospect.status).toBe("ignored");
+    await expect(routes.get("/competitor-research/backlink-gap/prospect-approve")!.handler(ctx({ body: { prospectId: redraft.prospect.prospectId } }))).rejects.toThrow(/Seul un brouillon/);
+  });
+
+  it("approves a draft with nothing ever sent from GTM Growth", async () => {
+    process.env.OPS_STORE_PATH = dir();
+    const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+    const panelId = created.panel.id;
+    await routes.get("/competitor-research/panel/add-competitor")!.handler(ctx({ body: { id: panelId, domain: "rival.fr" } }));
+    await routes.get("/competitor-research/backlinks/import")!.handler(ctx({ body: {
+      panelId, methodCohort: "cc-2026-11",
+      rows: [{ sourceUrl: "https://press.example.com/guide-crm", targetUrl: "https://rival.fr/crm", firstSeen: "2026-11-05" }],
+    } }));
+    const draft = await routes.get("/competitor-research/backlink-gap/prospect-draft")!.handler(ctx({ body: {
+      panelId, methodCohort: "cc-2026-11", referringDomain: "press.example.com",
+      proofPage: "https://press.example.com/guide-crm", relevanceText: "cible PME", rationale: "guide comparatif",
+    } })) as { prospect: BacklinkProspectRow };
+    const approved = await routes.get("/competitor-research/backlink-gap/prospect-approve")!.handler(ctx({ body: { prospectId: draft.prospect.prospectId } })) as { prospect: BacklinkProspectRow; note: string };
+    expect(approved.prospect.status).toBe("approved");
+    expect(approved.note).toMatch(/aucun envoi/); // approval creates no contact, sends nothing
+    const prospects = await routes.get("/competitor-research/backlink-gap/prospects")!.handler(ctx({ body: { panelId } })) as { prospects: BacklinkProspectRow[] };
+    expect(prospects.prospects[0].status).toBe("approved");
+  });
+
+  it("keeps every backlink route tenant-scoped", async () => {
+    process.env.OPS_STORE_PATH = dir();
+    const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+    const blogilvista = { tenant: { id: "blogilvista", domains: ["blogilvista.fr"], gscProperties: [] } };
+    await expect(routes.get("/competitor-research/backlinks/import")!.handler(ctx({ tenancy: blogilvista, body: {
+      panelId: created.panel.id, methodCohort: "cc-2026-11",
+      rows: [{ sourceUrl: "https://x.example.com/a", targetUrl: "https://blogilvista.fr/", firstSeen: "2026-11-05" }],
+    } }))).rejects.toThrow(/introuvable/);
+    await expect(routes.get("/competitor-research/backlink-gap")!.handler(ctx({ tenancy: blogilvista, body: { panelId: created.panel.id } }))).rejects.toThrow(/introuvable/);
+    const otherProspects = await routes.get("/competitor-research/backlink-gap/prospects")!.handler(ctx({ tenancy: blogilvista })) as { prospects: unknown[] };
+    expect(otherProspects.prospects).toHaveLength(0); // no cross-tenant leakage
+  });
+});
+
 describe("competition MCP exposure (CR-01)", () => {
   it("exposes the panels and the gap as read-only tools backed by non-admin routes", () => {
     const panelList = competitionMcpDefinitions.find((d) => d.name === "competitor_panel_list");
     const keywordGap = competitionMcpDefinitions.find((d) => d.name === "competitor_keyword_gap");
     expect(panelList?.path).toBe("/competitor-research/panel/list");
     expect(keywordGap?.path).toBe("/competitor-research/keyword-gap");
+    const backlinkGap = competitionMcpDefinitions.find((d) => d.name === "competitor_backlink_gap");
+    expect(backlinkGap?.path).toBe("/competitor-research/backlink-gap");
     const paths = new Set(competitorResearchRoutes().map((route) => route.path));
-    for (const tool of [panelList, keywordGap]) {
+    for (const tool of [panelList, keywordGap, backlinkGap]) {
       expect(paths.has(tool!.path)).toBe(true);
       expect(competitorResearchRoutes().find((r) => r.path === tool!.path)?.adminOnly).toBeFalsy();
     }

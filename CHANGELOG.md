@@ -58,6 +58,36 @@
   cohort, and open read-only with the same evidence. Labels are FR/EN,
   badges pair colour and text, and the table is keyboard navigable with
   ARIA labels.
+- Competitor Research Studio: backlink gap (CR-03): authorized backlink
+  sample imports and the deterministic, versioned backlink gap
+  (`backlink-gap-v1`). Backlink edges only enter through a bounded,
+  user-triggered import (at most 2000 edges per run, one method cohort per
+  run, panel domains only as targets, duplicates reported with the kept
+  edge and never merged, no scraping, no autonomous fetch), and a
+  host-graph edge never becomes a confirmed editorial link: the
+  distinction is stored on every edge and shown everywhere. The gap is
+  computed locally and deterministically from the retained edges of one
+  method cohort (same inputs, same rows, same identifiers) and every row
+  carries the observed edge counts per side, its anchors, the public
+  proof page of the first competitor edge and its evidence identifiers —
+  the absence of a link in the sample is never a proof of absence. The
+  gap score is the transparent, shown formula "number of competitors
+  linking (0-4) x relevance (0-1, manual) x editorial quality (1.0
+  confirmed, 0.5 host-graph)": an undeclared relevance keeps the score
+  Unknown — it is never guessed — and no authority score is ever
+  computed or invented. A side under the disclosed sample minimum
+  (default 30 observed edges per domain) is returned flagged
+  `insufficient_sample` with low confidence, never dropped or inflated,
+  and a method cohort without import answers Unknown or is refused with
+  the observed cohorts listed, never merged. CRM prospect drafts are
+  evidence-first: a member can draft a prospect only from the public
+  proof page of an imported edge proving a declared competitor earns the
+  link — no prospect without evidence, at most one active draft per
+  prospect — with explicit relevance and rationale; approval and durable
+  revocation (with reason, full trace) are administrator writes, and
+  nothing is ever sent from GTM Growth: no contact is created, no
+  outreach, no email. A read-only tool (`competitor_backlink_gap`)
+  exposes the gap to the tenant-scoped competition MCP.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —
