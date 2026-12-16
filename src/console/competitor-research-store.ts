@@ -1109,7 +1109,7 @@ export function importAdObservations(
     }
     if (observedCount + result.added >= ADS_OBSERVATIONS_MAX) throw new Error(`Limite de ${ADS_OBSERVATIONS_MAX} observations publicitaires conservées atteinte.`);
     const observation: AdObservationRow = {
-      observationId: crypto.randomUUID(), panelId, domain, cohort: validated,
+      observationId: crypto.randomUUID(), panelId, cohort: validated,
       keyword, norm, domain, position, landingPage, adCopyId, observedAt, method: row.method,
       evidenceId: "", importedBy, importedAt: now(),
     };
