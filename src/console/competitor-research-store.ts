@@ -26,6 +26,7 @@ export type GapKind = "keyword" | "backlink";
 export type TrafficKind = "measured" | "estimated";
 export type TrafficConfidence = "high" | "medium" | "low" | "unknown";
 export type TrafficSource = "ga4" | "gsc" | "import" | "manual";
+export type AdsMethod = "serp-ad-import" | "google-ads-import" | "manual";
 
 export const COMPETITOR_PANELS_MAX = 20;
 export const COMPETITORS_MAX = 4;
@@ -51,6 +52,12 @@ export const TRAFFIC_MARKET_METRIC_VERSION = "traffic-market-v1";
 export const TRAFFIC_SOURCES: readonly TrafficSource[] = ["ga4", "gsc", "import", "manual"];
 export const TRAFFIC_CONFIDENCES: readonly TrafficConfidence[] = ["high", "medium", "low", "unknown"];
 export const MARKET_SIZES_MAX = 100;
+export const ADS_IMPORT_MAX = 200;
+export const ADS_OBSERVATIONS_MAX = 5000;
+export const AD_COPIES_MAX = 5000;
+export const AD_SPENDS_MAX = 100;
+export const ADS_METRIC_VERSION = "ads-v1";
+export const ADS_METHODS: readonly AdsMethod[] = ["serp-ad-import", "google-ads-import", "manual"];
 
 export interface CohortDescriptor {
   engine: Engine;
@@ -173,7 +180,12 @@ function ensureSchema(): void {
                    CREATE TABLE IF NOT EXISTS competitor_backlink_prospects (tenant_id TEXT NOT NULL, prospect_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, prospect_id));
                    CREATE TABLE IF NOT EXISTS competitor_traffic_records (tenant_id TEXT NOT NULL, record_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, record_id));
                    CREATE INDEX IF NOT EXISTS competitor_traffic_records_panel ON competitor_traffic_records (tenant_id, panel_id);
-                   CREATE TABLE IF NOT EXISTS competitor_market_sizes (tenant_id TEXT NOT NULL, market_size_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, market_size_id));`);
+                   CREATE TABLE IF NOT EXISTS competitor_market_sizes (tenant_id TEXT NOT NULL, market_size_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, market_size_id));
+                   CREATE TABLE IF NOT EXISTS competitor_ad_observations (tenant_id TEXT NOT NULL, observation_id TEXT NOT NULL, panel_id TEXT NOT NULL, cohort_key TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, observation_id));
+                   CREATE INDEX IF NOT EXISTS competitor_ad_observations_panel ON competitor_ad_observations (tenant_id, panel_id);
+                   CREATE TABLE IF NOT EXISTS competitor_ad_copies (tenant_id TEXT NOT NULL, copy_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, copy_id));
+                   CREATE INDEX IF NOT EXISTS competitor_ad_copies_panel ON competitor_ad_copies (tenant_id, panel_id);
+                   CREATE TABLE IF NOT EXISTS competitor_ad_spends (tenant_id TEXT NOT NULL, spend_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, spend_id));`);
 }
 
 /* ---------------- validation (French errors, fail-closed) ---------------- */
@@ -919,4 +931,277 @@ export function listMarketSizes(tenantId: string, panelId: string): MarketSizeRo
   ensureSchema();
   return (database().prepare("SELECT payload FROM competitor_market_sizes WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, market_size_id").all(tenantId, panelId) as PayloadRow[])
     .map((row) => JSON.parse(row.payload) as MarketSizeRow);
+}
+
+/* ---------------- advertising research (CR-11) ---------------- */
+
+/** One retained paid (ad) observation: a competitor's or the own domain's paid
+ * keyword, as imported by the operator from a SERP ad sighting, a Google Ads
+ * read-only export or a manual ad library reading. Never scraped, never
+ * invented: the observation is its own evidence. */
+export interface AdObservationRow {
+  observationId: string;
+  panelId: string;
+  domain: string;
+  cohort: CohortDescriptor;
+  keyword: string;
+  norm: string;
+  /** Paid position in the ad block (1 to 10): an observed auction slot, never
+   * a quality or spend judgement. */
+  position: number;
+  landingPage: string | null;
+  /** The retained ad copy this sighting exposed, when one was imported. */
+  adCopyId: string | null;
+  observedAt: string;
+  method: AdsMethod;
+  evidenceId: string;
+  importedBy: string | null;
+  importedAt: string;
+}
+
+/** One retained ad copy, stored verbatim from the import with its source and
+ * dates: never rewritten, never paraphrased, no AI rewriting without approval.
+ * Sightings are dated evidence, the text never changes. */
+export interface AdCopyRow {
+  copyId: string;
+  panelId: string;
+  domain: string;
+  headline: string;
+  description: string | null;
+  displayUrl: string | null;
+  landingPage: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  sightings: number;
+  method: AdsMethod;
+  evidenceId: string;
+  importedBy: string | null;
+  importedAt: string;
+}
+
+/** One operator-imported spend range. Spend is never estimated by GTM Growth:
+ * it only ever exists imported, with its source, period and confidence. */
+export interface AdSpendRow {
+  spendId: string;
+  panelId: string;
+  domain: string;
+  spendLow: number;
+  spendHigh: number;
+  currency: string;
+  periodStart: string;
+  periodEnd: string;
+  source: string;
+  confidence: TrafficConfidence;
+  note: string | null;
+  importedBy: string | null;
+  importedAt: string;
+}
+
+export interface AdObservationInput {
+  domain: string;
+  keyword: string;
+  position: unknown;
+  landingPage?: string;
+  headline?: string;
+  description?: string;
+  displayUrl?: string;
+  observedAt: string;
+  method: AdsMethod;
+}
+
+export interface AdImportResult {
+  added: number;
+  /** Same (cohort, keyword, domain, date) retained already or asked twice in
+   * this batch: the first row wins, the retry is reported, never merged. */
+  duplicates: Array<{ keyword: string; domain: string; observedAt: string; keptObservationId: string }>;
+  /** Existing copies seen again: only the sighting dates move, the verbatim
+   * text never does. */
+  copySightings: Array<{ copyId: string; domain: string; headline: string; firstSeenAt: string; lastSeenAt: string; sightings: number }>;
+  copiesAdded: number;
+  cohort: CohortDescriptor;
+  total: number;
+}
+
+/** Authorized, bounded paid observation import. Only declared panel domains are
+ * compared; copies are stored verbatim with their source and dates; a re-seen
+ * copy gains a sighting, its text is never touched. */
+export function importAdObservations(
+  tenantId: string, panelId: string, cohort: CohortDescriptor, rows: AdObservationInput[], importedBy: string | null = null,
+): AdImportResult {
+  validateTenant(tenantId);
+  if (!rows.length) throw new Error("Au moins une observation publicitaire est requise.");
+  if (rows.length > ADS_IMPORT_MAX) throw new Error(`${ADS_IMPORT_MAX} observations publicitaires maximum par import.`);
+  const panel = readPanel(tenantId, panelId);
+  if (panel.status !== "active") throw new Error("Panneau archivé : aucun nouvel import autorisé.");
+  const validated = validateCohort(cohort);
+  const allowed = new Set([panel.ownDomain, ...panel.competitors.map((c) => c.domain)]);
+  ensureSchema();
+  const db = database();
+  const key = cohortKey(validated);
+  const existing = new Map<string, string>();
+  for (const row of db.prepare("SELECT observation_id, payload FROM competitor_ad_observations WHERE tenant_id = ? AND panel_id = ? AND cohort_key = ?").all(tenantId, panelId, key) as Array<{ observation_id: string; payload: string }>) {
+    const stored = JSON.parse(row.payload) as AdObservationRow;
+    existing.set(`${stored.norm}|${stored.domain}|${stored.observedAt}`, row.observation_id);
+  }
+  const existingCopies = new Map<string, AdCopyRow>();
+  for (const row of db.prepare("SELECT payload FROM competitor_ad_copies WHERE tenant_id = ? AND panel_id = ?").all(tenantId, panelId) as PayloadRow[]) {
+    const stored = JSON.parse(row.payload) as AdCopyRow;
+    existingCopies.set(`${stored.domain}|${stored.headline}|${stored.description ?? ""}|${stored.displayUrl ?? ""}|${stored.landingPage ?? ""}`, stored);
+  }
+  const observedCount = (db.prepare("SELECT COUNT(*) AS n FROM competitor_ad_observations WHERE tenant_id = ?").get(tenantId) as { n: number }).n;
+  const copiesCount = (db.prepare("SELECT COUNT(*) AS n FROM competitor_ad_copies WHERE tenant_id = ?").get(tenantId) as { n: number }).n;
+  const insertObservation = db.prepare("INSERT INTO competitor_ad_observations (tenant_id, observation_id, panel_id, cohort_key, created_at, payload) VALUES (?, ?, ?, ?, ?, ?)");
+  const insertCopy = db.prepare("INSERT INTO competitor_ad_copies (tenant_id, copy_id, panel_id, created_at, payload) VALUES (?, ?, ?, ?, ?)");
+  const updateCopy = db.prepare("UPDATE competitor_ad_copies SET payload = ? WHERE tenant_id = ? AND copy_id = ?");
+  const result: AdImportResult = { added: 0, duplicates: [], copySightings: [], copiesAdded: 0, cohort: validated, total: existing.size };
+  const seen = new Map<string, string>(); // batch-local: dupKey -> kept observationId
+  const batchCopies = new Map<string, AdCopyRow>();
+  for (const row of rows) {
+    const keyword = row.keyword.trim().replace(/\s+/g, " ");
+    if (!keyword) throw new Error("Mot-clé requis pour chaque observation publicitaire.");
+    if (keyword.length > 200) throw new Error("Mot-clé trop long (200 caractères maximum).");
+    const domain = normalizeDomain(row.domain);
+    if (!allowed.has(domain)) throw new Error(`Domaine hors panneau : ${domain}. Seuls le domaine propre et les concurrents déclarés sont comparés.`);
+    if (!ADS_METHODS.includes(row.method)) throw new Error("Méthode publicitaire non autorisée (serp-ad-import, google-ads-import ou manual).");
+    const position = Number(row.position);
+    if (!Number.isFinite(position) || position < 1 || position > 10 || !Number.isInteger(position)) {
+      throw new Error("Position payante invalide (entier 1 à 10 : un emplacement d’enchère observé).");
+    }
+    const landingPage = typeof row.landingPage === "string" && row.landingPage.trim() ? row.landingPage.trim().slice(0, 2000) : null;
+    if (landingPage) { try { const parsed = new URL(landingPage); if (!["http:", "https:"].includes(parsed.protocol)) throw new Error(); } catch { throw new Error(`Page de destination invalide : ${landingPage}`); } }
+    const observedAt = isoDate(row.observedAt);
+    const norm = normalizeKeyword(keyword);
+    // The copy is stored verbatim: any headline present is kept as imported,
+    // with its source and dates. No rewriting, ever.
+    let adCopyId: string | null = null;
+    if (typeof row.headline === "string" && row.headline.trim()) {
+      const headline = row.headline.trim().slice(0, 300);
+      const description = typeof row.description === "string" && row.description.trim() ? row.description.trim().slice(0, 1000) : null;
+      const displayUrl = typeof row.displayUrl === "string" && row.displayUrl.trim() ? row.displayUrl.trim().slice(0, 500) : null;
+      const copyKey = `${domain}|${headline}|${description ?? ""}|${displayUrl ?? ""}|${landingPage ?? ""}`;
+      const stored = existingCopies.get(copyKey) ?? batchCopies.get(copyKey) ?? null;
+      if (stored) {
+        stored.firstSeenAt = observedAt < stored.firstSeenAt ? observedAt : stored.firstSeenAt;
+        stored.lastSeenAt = observedAt > stored.lastSeenAt ? observedAt : stored.lastSeenAt;
+        stored.sightings += 1; // a dated sighting: the verbatim text never moves
+        updateCopy.run(JSON.stringify(stored), tenantId, stored.copyId);
+        result.copySightings.push({ copyId: stored.copyId, domain, headline, firstSeenAt: stored.firstSeenAt, lastSeenAt: stored.lastSeenAt, sightings: stored.sightings });
+        adCopyId = stored.copyId;
+      } else {
+        if (copiesCount + result.copiesAdded >= AD_COPIES_MAX) throw new Error(`Limite de ${AD_COPIES_MAX} copies publicitaires conservées atteinte.`);
+        const copy: AdCopyRow = {
+          copyId: crypto.randomUUID(), panelId, domain, headline, description, displayUrl, landingPage,
+          firstSeenAt: observedAt, lastSeenAt: observedAt, sightings: 1, method: row.method,
+          evidenceId: "", importedBy, importedAt: now(),
+        };
+        copy.evidenceId = copy.copyId; // the copy is its own evidence
+        insertCopy.run(tenantId, copy.copyId, panelId, now(), JSON.stringify(copy));
+        batchCopies.set(copyKey, copy);
+        result.copiesAdded += 1;
+        adCopyId = copy.copyId;
+      }
+    }
+    const dupKey = `${norm}|${domain}|${observedAt}`;
+    const keptId = existing.get(dupKey) ?? seen.get(dupKey);
+    if (keptId) {
+      result.duplicates.push({ keyword, domain, observedAt, keptObservationId: keptId });
+      continue;
+    }
+    if (observedCount + result.added >= ADS_OBSERVATIONS_MAX) throw new Error(`Limite de ${ADS_OBSERVATIONS_MAX} observations publicitaires conservées atteinte.`);
+    const observation: AdObservationRow = {
+      observationId: crypto.randomUUID(), panelId, cohort: validated,
+      keyword, norm, domain, position, landingPage, adCopyId, observedAt, method: row.method,
+      evidenceId: "", importedBy, importedAt: now(),
+    };
+    observation.evidenceId = observation.observationId;
+    insertObservation.run(tenantId, observation.observationId, panelId, key, now(), JSON.stringify(observation));
+    existing.set(dupKey, observation.observationId);
+    seen.set(dupKey, observation.observationId);
+    result.added += 1;
+  }
+  result.total = existing.size;
+  return result;
+}
+
+/** Retained paid observations of one panel, newest sighting first. */
+export function listAdObservations(tenantId: string, panelId: string): AdObservationRow[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  return (database().prepare("SELECT payload FROM competitor_ad_observations WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, observation_id").all(tenantId, panelId) as PayloadRow[])
+    .map((row) => JSON.parse(row.payload) as AdObservationRow);
+}
+
+/** Retained verbatim ad copies of one panel, latest sighting first. */
+export function listAdCopies(tenantId: string, panelId: string): AdCopyRow[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  return (database().prepare("SELECT payload FROM competitor_ad_copies WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, copy_id").all(tenantId, panelId) as PayloadRow[])
+    .map((row) => JSON.parse(row.payload) as AdCopyRow);
+}
+
+/** Retained imported spend ranges of one panel, latest import first. */
+export function listAdSpends(tenantId: string, panelId: string): AdSpendRow[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  return (database().prepare("SELECT payload FROM competitor_ad_spends WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, spend_id").all(tenantId, panelId) as PayloadRow[])
+    .map((row) => JSON.parse(row.payload) as AdSpendRow);
+}
+
+/** One operator-imported spend range for a panel domain. The spend is never
+ * estimated by GTM Growth: an imported range always carries its source, its
+ * period and its confidence, or the import is refused. */
+export function importAdSpend(
+  tenantId: string,
+  input: { panelId: string; domain: string; spendLow: unknown; spendHigh: unknown; currency?: string; periodStart: string; periodEnd: string; source: string; confidence?: string; note?: string },
+  importedBy: string | null = null,
+): AdSpendRow {
+  validateTenant(tenantId);
+  const panelId = typeof input.panelId === "string" ? input.panelId.trim() : "";
+  if (!panelId) throw new Error("panelId requis.");
+  const panel = readPanel(tenantId, panelId);
+  if (panel.status !== "active") throw new Error("Panneau archivé : aucun nouvel import autorisé.");
+  const allowed = new Set([panel.ownDomain, ...panel.competitors.map((c) => c.domain)]);
+  const domain = normalizeDomain(typeof input.domain === "string" ? input.domain : "");
+  if (!allowed.has(domain)) throw new Error(`Domaine hors panneau : ${domain}. Seuls le domaine propre et les concurrents déclarés sont comparés.`);
+  const spendLow = cleanTrafficNumber(input.spendLow);
+  const spendHigh = cleanTrafficNumber(input.spendHigh);
+  if (spendLow === null || spendHigh === null) throw new Error("Dépense publicitaire importée requise en fourchette (spendLow, spendHigh) : jamais un point.");
+  if (spendHigh < spendLow) throw new Error("Fourchette de dépense invalide : spendHigh est inférieur à spendLow.");
+  const source = typeof input.source === "string" ? input.source.trim().slice(0, 200) : "";
+  if (!source) throw new Error("Source de la dépense requise : une dépense importée affiche toujours sa source, jamais une estimation.");
+  const confidence: TrafficConfidence = TRAFFIC_CONFIDENCES.includes((input.confidence ?? "") as TrafficConfidence) ? ((input.confidence ?? "") as TrafficConfidence) : "low";
+  const periodStart = isoDate(input.periodStart);
+  const periodEnd = isoDate(input.periodEnd);
+  if (periodEnd < periodStart) throw new Error("Période de dépense invalide : periodEnd est avant periodStart.");
+  ensureSchema();
+  const db = database();
+  const counted = (db.prepare("SELECT COUNT(*) AS n FROM competitor_ad_spends WHERE tenant_id = ?").get(tenantId) as { n: number }).n;
+  if (counted >= AD_SPENDS_MAX) throw new Error(`Limite de ${AD_SPENDS_MAX} dépenses publicitaires conservées atteinte.`);
+  const record: AdSpendRow = {
+    spendId: crypto.randomUUID(), panelId, domain,
+    spendLow, spendHigh,
+    currency: (typeof input.currency === "string" && input.currency.trim() ? input.currency.trim() : "EUR").slice(0, 10),
+    periodStart, periodEnd, source, confidence,
+    note: typeof input.note === "string" && input.note.trim() ? input.note.trim().slice(0, 500) : null,
+    importedBy, importedAt: now(),
+  };
+  db.prepare("INSERT INTO competitor_ad_spends (tenant_id, spend_id, panel_id, created_at, payload) VALUES (?, ?, ?, ?, ?)")
+    .run(tenantId, record.spendId, panelId, now(), JSON.stringify(record));
+  return record;
+}
+
+/** Distinct ad cohorts (fenêtres d'observation) of one panel with their
+ * retained observation counts, most recent first. */
+export function listAdCohorts(tenantId: string, panelId: string): Array<{ cohort: CohortDescriptor; observations: number }> {
+  validateTenant(tenantId);
+  ensureSchema();
+  const counts = new Map<string, { cohort: CohortDescriptor; observations: number }>();
+  for (const row of database().prepare("SELECT payload FROM competitor_ad_observations WHERE tenant_id = ? AND panel_id = ?").all(tenantId, panelId) as PayloadRow[]) {
+    const stored = JSON.parse(row.payload) as AdObservationRow;
+    const key = cohortKey(stored.cohort);
+    const entry = counts.get(key);
+    if (entry) entry.observations += 1;
+    else counts.set(key, { cohort: stored.cohort, observations: 1 });
+  }
+  return [...counts.values()].sort((a, b) => b.cohort.windowEnd.localeCompare(a.cohort.windowEnd) || b.cohort.windowStart.localeCompare(a.cohort.windowStart) || a.cohort.windowStart.localeCompare(""));
 }

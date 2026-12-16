@@ -19,6 +19,9 @@ import {
   removeCompetitorFromPanel,
   validateCohort,
   cohortKey,
+  type AdCopyRow,
+  type AdObservationRow,
+  type AdSpendRow,
   type BacklinkEdgeRow,
   type BacklinkProspectRow,
   type CompetitorPanelRow,
@@ -39,6 +42,7 @@ import {
   computeKeywordGap,
   computePositionTracking,
   computeTrafficMarket,
+  computeAds,
   cohortWindowDays,
   latestObservations,
   opportunity,
@@ -1206,6 +1210,195 @@ describe("traffic and market routes (CR-09)", () => {
   });
 });
 
+describe("ads-v1 engine (CR-11)", () => {
+  const PREVIOUS_COHORT = { ...COHORT, windowStart: "2026-10-02", windowEnd: "2026-10-31" };
+  const adObsFixture = (overrides: Partial<AdObservationRow> = {}): AdObservationRow => ({
+    observationId: "a1", panelId: "panel-1", domain: "acme.fr", cohort: COHORT,
+    keyword: "crm pme", norm: "crm pme", position: 3,
+    landingPage: "https://acme.fr/crm", adCopyId: null, observedAt: "2026-11-20",
+    method: "serp-ad-import", evidenceId: "a1", importedBy: "admin", importedAt: "2026-12-01T09:00:00.000Z",
+    ...overrides,
+  });
+  const adCopyFixture = (overrides: Partial<AdCopyRow> = {}): AdCopyRow => ({
+    copyId: "c1", panelId: "panel-1", domain: "rival.fr", headline: "Essai gratuit CRM",
+    description: "Installez en 5 minutes", displayUrl: "rival.fr", landingPage: "https://rival.fr/essai",
+    firstSeenAt: "2026-11-01", lastSeenAt: "2026-11-21", sightings: 3, method: "serp-ad-import",
+    evidenceId: "c1", importedBy: "admin", importedAt: "2026-12-01T09:00:00.000Z",
+    ...overrides,
+  });
+  const adSpendFixture = (overrides: Partial<AdSpendRow> = {}): AdSpendRow => ({
+    spendId: "s1", panelId: "panel-1", domain: "acme.fr", spendLow: 1000, spendHigh: 2000,
+    currency: "EUR", periodStart: "2026-11-01", periodEnd: "2026-11-30",
+    source: "Google Ads export", confidence: "low", note: null,
+    importedBy: "admin", importedAt: "2026-12-01T09:00:00.000Z",
+    ...overrides,
+  });
+  const observations: AdObservationRow[] = [
+    adObsFixture({ observationId: "a1", domain: "acme.fr", position: 3, observedAt: "2026-11-20" }),
+    adObsFixture({ observationId: "a2", domain: "rival.fr", position: 1, observedAt: "2026-11-21", landingPage: "https://rival.fr/essai", adCopyId: "c1" }),
+    adObsFixture({ observationId: "a3", domain: "rival.fr", keyword: "logiciel crm", norm: "logiciel crm", position: 2, observedAt: "2026-11-19", landingPage: null }),
+  ];
+  const previousObservations: AdObservationRow[] = [
+    adObsFixture({ observationId: "p1", domain: "acme.fr", position: 8, observedAt: "2026-10-15", cohort: PREVIOUS_COHORT }),
+    adObsFixture({ observationId: "p2", domain: "rival.fr", position: 1, observedAt: "2026-10-15", cohort: PREVIOUS_COHORT }),
+  ];
+
+  it("keeps copies verbatim, takes the latest paid position per pair and changes positions on matched windows only", () => {
+    const ads = computeAds({ panel: twoCompetitorPanel(), cohort: COHORT, previousCohort: PREVIOUS_COHORT, observations, previousObservations, copies: [adCopyFixture()], spends: [adSpendFixture()] });
+    expect(ads.metricVersion).toBe("ads-v1");
+    const byPair = new Map(ads.paidKeywords.map((r) => [`${r.domain}|${r.norm}`, r]));
+    expect(byPair.get("acme.fr|crm pme")).toMatchObject({ position: 3, previousPosition: 8, positionChange: 5, firstSeenAt: "2026-11-20", lastSeenAt: "2026-11-20" }); // moved up on the matched equal window
+    expect(byPair.get("rival.fr|crm pme")).toMatchObject({ position: 1, previousPosition: 1, positionChange: 0 }); // a matched pair can hold still
+    expect(byPair.get("rival.fr|logiciel crm")).toMatchObject({ previousPosition: null, positionChange: null }); // unmatched pair: never zero, never a proof
+    expect(ads.summary.matchedPairs).toBe(2);
+    expect(ads.adCopies[0]).toMatchObject({ headline: "Essai gratuit CRM", description: "Installez en 5 minutes", sightings: 3, firstSeenAt: "2026-11-01", lastSeenAt: "2026-11-21" }); // verbatim, sighting history kept
+  });
+
+  it("computes the paid keyword overlap with its denominator, never as an audience", () => {
+    const ads = computeAds({ panel: twoCompetitorPanel(), cohort: COHORT, previousCohort: null, observations, previousObservations: [], copies: [adCopyFixture()], spends: [adSpendFixture()] });
+    const byDomain = new Map(ads.competitors.map((r) => [r.domain, r]));
+    expect(byDomain.get("acme.fr")).toMatchObject({ paidKeywords: 1, sharedWithOwn: 1 });
+    expect(byDomain.get("rival.fr")).toMatchObject({ paidKeywords: 2, sharedWithOwn: 1, uniqueKeywords: 1 }); // observed overlap, not an audience share
+    expect(byDomain.get("autre.fr")).toMatchObject({ paidKeywords: 0, sharedWithOwn: 0, uniqueKeywords: 0 }); // observed zero, not Unknown
+    const lp = new Map(ads.landingPages.map((r) => [r.landingPage, r]));
+    expect(lp.get("https://acme.fr/crm")).toMatchObject({ domains: ["acme.fr"], paidKeywords: 1, adCopies: 0 });
+    expect(lp.get("https://rival.fr/essai")).toMatchObject({ domains: ["rival.fr"], paidKeywords: 1, adCopies: 1, lastSeenAt: "2026-11-21" });
+    // Without any own paid observation the overlap stays Unknown, never a zero overlap.
+    const noOwn = computeAds({ panel: twoCompetitorPanel(), cohort: COHORT, previousCohort: null, observations: observations.filter((o) => o.domain !== "acme.fr"), previousObservations: [], copies: [adCopyFixture()], spends: [] });
+    expect(new Map(noOwn.competitors.map((r) => [r.domain, r])).get("rival.fr")).toMatchObject({ sharedWithOwn: null, uniqueKeywords: null });
+  });
+
+  it("keeps the spend imported or null (never estimated) and the view Unknown without any observation", () => {
+    const ads = computeAds({ panel: twoCompetitorPanel(), cohort: COHORT, previousCohort: null, observations, previousObservations: [], copies: [adCopyFixture()], spends: [adSpendFixture()] });
+    const byDomain = new Map(ads.competitors.map((r) => [r.domain, r]));
+    expect(byDomain.get("acme.fr")!.spend).toMatchObject({ spendLow: 1000, spendHigh: 2000, source: "Google Ads export" }); // imported with its source and range
+    expect(byDomain.get("rival.fr")!.spend).toBeNull(); // never estimated, never invented
+    expect(ads.unknownReason).toBeNull();
+    expect(ads.confidence).toBe("low"); // autre.fr has no paid observation in the window
+    const full = computeAds({ panel: twoCompetitorPanel(), cohort: COHORT, previousCohort: null, observations: [...observations, adObsFixture({ observationId: "a4", domain: "autre.fr", position: 5, observedAt: "2026-11-18" })], previousObservations: [], copies: [adCopyFixture()], spends: [adSpendFixture()] });
+    expect(full.confidence).toBe("medium"); // every declared domain observed in the window
+    const empty = computeAds({ panel: twoCompetitorPanel(), cohort: null, previousCohort: null, observations: [], previousObservations: [], copies: [], spends: [] });
+    expect(empty.unknownReason).toMatch(/Unknown/); // no observation: Unknown, never zero
+    expect(empty.paidKeywords).toEqual([]);
+    expect(empty.adCopies).toEqual([]);
+    expect(empty.landingPages).toEqual([]);
+  });
+
+  it("is deterministic: same evidence, byte-identical computation", () => {
+    const run = () => computeAds({ panel: twoCompetitorPanel(), cohort: COHORT, previousCohort: PREVIOUS_COHORT, observations, previousObservations, copies: [adCopyFixture()], spends: [adSpendFixture()] });
+    expect(run()).toEqual(run());
+  });
+});
+
+describe("ads routes (CR-11)", () => {
+  const routes = competitorResearchRoutes().reduce((map, route) => map.set(route.path, route), new Map<string, ConsoleRoute>());
+  const ctx = (extra: Record<string, unknown> = {}) => ({
+    url: "",
+    body: {},
+    tenancy: { tenant: { id: "acme", domains: ["acme.fr"], gscProperties: [] } },
+    ...extra,
+  }) as unknown as HandlerContext;
+
+  it("keeps the ads import, the spend import and the ads view member-level", () => {
+    expect(routes.get("/competitor-research/ads/import")?.adminOnly).toBeFalsy();
+    expect(routes.get("/competitor-research/ads/spend/import")?.adminOnly).toBeFalsy();
+    expect(routes.get("/competitor-research/ads")?.adminOnly).toBeFalsy();
+  });
+
+  it("refuses every ads route while the flag is off (fail-closed)", async () => {
+    delete process.env.COMPETITOR_ADS_V1;
+    process.env.OPS_STORE_PATH = dir();
+    const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+    const panelId = created.panel.id;
+    await expect(routes.get("/competitor-research/ads/import")!.handler(ctx({ body: { panelId, rows: [] } }))).rejects.toThrow(/non activé/);
+    await expect(routes.get("/competitor-research/ads/spend/import")!.handler(ctx({ body: { panelId, domain: "acme.fr", spendLow: 1, spendHigh: 2, periodStart: "2026-11-01", periodEnd: "2026-11-30", source: "x" } }))).rejects.toThrow(/non activé/);
+    await expect(routes.get("/competitor-research/ads")!.handler(ctx({ body: { panelId } }))).rejects.toThrow(/non activé/);
+  });
+
+  it("runs the honest flow behind the flag: verbatim copies, duplicate reported, spend imported, matched windows only", async () => {
+    process.env.COMPETITOR_ADS_V1 = "true";
+    process.env.OPS_STORE_PATH = dir();
+    try {
+      const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+      const panelId = created.panel.id;
+      await routes.get("/competitor-research/panel/add-competitor")!.handler(ctx({ body: { id: panelId, domain: "rival.fr" } }));
+      const adsImport = (rows: Record<string, unknown>[], window: { windowStart: string; windowEnd: string }) =>
+        routes.get("/competitor-research/ads/import")!.handler(ctx({ body: { panelId, engine: "google", market: "FR", locale: "fr-FR", device: "all", depth: 10, ...window, rows } }));
+      await expect(adsImport([{ keyword: "crm pme", domain: "acme.fr", position: 3, observedAt: "2026-11-20", method: "invalide" }], { windowStart: "2026-11-01", windowEnd: "2026-11-30" })).rejects.toThrow(/Méthode publicitaire/);
+      await expect(adsImport([{ keyword: "crm pme", domain: "inconnu.fr", position: 3, observedAt: "2026-11-20" }], { windowStart: "2026-11-01", windowEnd: "2026-11-30" })).rejects.toThrow(/Domaine hors panneau/);
+      const imported = await adsImport([
+        { keyword: "crm pme", domain: "acme.fr", position: 8, observedAt: "2026-11-05", method: "google-ads-import", landingPage: "https://acme.fr/crm" },
+        { keyword: "crm pme", domain: "acme.fr", position: 3, observedAt: "2026-11-20", method: "google-ads-import", landingPage: "https://acme.fr/crm" },
+        { keyword: "essai crm", domain: "rival.fr", position: 1, observedAt: "2026-11-20", method: "serp-ad-import", headline: "Essai gratuit CRM", description: "Installez en 5 minutes", displayUrl: "rival.fr", landingPage: "https://rival.fr/essai" },
+        { keyword: "essai crm", domain: "rival.fr", position: 1, observedAt: "2026-11-20", method: "serp-ad-import" }, // duplicate (keyword, domain, date): reported, never merged
+      ], { windowStart: "2026-11-01", windowEnd: "2026-11-30" }) as { added: number; duplicates: Array<{ keyword: string; domain: string }>; copiesAdded: number; note: string };
+      expect(imported.added).toBe(3);
+      expect(imported.duplicates).toHaveLength(1); // reported with the kept observation, never merged
+      expect(imported.duplicates[0]).toMatchObject({ keyword: "essai crm", domain: "rival.fr" });
+      expect(imported.copiesAdded).toBe(1);
+      expect(imported.note).toMatch(/verbatim/);
+      const again = await adsImport([
+        { keyword: "essai crm", domain: "rival.fr", position: 2, observedAt: "2026-11-25", method: "serp-ad-import", headline: "Essai gratuit CRM", description: "Installez en 5 minutes", displayUrl: "rival.fr", landingPage: "https://rival.fr/essai" },
+      ], { windowStart: "2026-11-01", windowEnd: "2026-11-30" }) as { copiesAdded: number; copySightings: Array<{ headline: string; sightings: number; lastSeenAt: string }> };
+      expect(again.copiesAdded).toBe(0);
+      expect(again.copySightings).toHaveLength(1); // a dated sighting: the verbatim text never moves
+      expect(again.copySightings[0]).toMatchObject({ headline: "Essai gratuit CRM", sightings: 2, lastSeenAt: "2026-11-25" });
+      // October window (same 30-day length) for the matched position change.
+      await adsImport([
+        { keyword: "crm pme", domain: "acme.fr", position: 5, observedAt: "2026-10-10", method: "google-ads-import" },
+        { keyword: "essai crm", domain: "rival.fr", position: 4, observedAt: "2026-10-10", method: "serp-ad-import" },
+      ], { windowStart: "2026-10-02", windowEnd: "2026-10-31" });
+      // Spend: a range and a source, or a refusal. Never estimated.
+      const spendImport = (body: Record<string, unknown>) => routes.get("/competitor-research/ads/spend/import")!.handler(ctx({ body: { panelId, ...body } }));
+      await expect(spendImport({ domain: "acme.fr", spendLow: 1000, spendHigh: 2000, periodStart: "2026-11-01", periodEnd: "2026-11-30" })).rejects.toThrow(/Source/);
+      await expect(spendImport({ domain: "acme.fr", spendLow: 1000, periodStart: "2026-11-01", periodEnd: "2026-11-30", source: "Google Ads export" })).rejects.toThrow(/fourchette/i);
+      const spend = await spendImport({ domain: "acme.fr", spendLow: 1000, spendHigh: 2000, periodStart: "2026-11-01", periodEnd: "2026-11-30", source: "Google Ads export" }) as { spend: { source: string }; note: string };
+      expect(spend.spend).toMatchObject({ source: "Google Ads export" });
+      expect(spend.note).toMatch(/jamais estimée/);
+      // View: latest observed window by default, October auto-matched for changes.
+      const ads = await routes.get("/competitor-research/ads")!.handler(ctx({ body: { panelId } })) as {
+        metricVersion: string; cohort: { windowStart: string } | null; previousCohort: { windowStart: string } | null; unknownReason: string | null; confidence: string;
+        paidKeywords: Array<{ domain: string; norm: string; position: number | null; previousPosition: number | null; positionChange: number | null; firstSeenAt: string | null; lastSeenAt: string | null }>;
+        adCopies: Array<{ headline: string; sightings: number }>;
+        competitors: Array<{ domain: string; paidKeywords: number; sharedWithOwn: number | null; uniqueKeywords: number | null; spend: { source: string } | null }>;
+        landingPages: Array<{ landingPage: string; paidKeywords: number; adCopies: number }>;
+        note: string;
+      };
+      expect(ads.metricVersion).toBe("ads-v1");
+      expect(ads.cohort).toMatchObject({ windowStart: "2026-11-01" }); // latest observed ad window, never pooled
+      expect(ads.previousCohort).toMatchObject({ windowStart: "2026-10-02" }); // auto-matched equal window
+      const byPair = new Map(ads.paidKeywords.map((r) => [`${r.domain}|${r.norm}`, r]));
+      expect(byPair.get("acme.fr|crm pme")).toMatchObject({ position: 3, previousPosition: 5, positionChange: 2, firstSeenAt: "2026-11-05", lastSeenAt: "2026-11-20" }); // change only on the matched pair
+      expect(byPair.get("rival.fr|essai crm")).toMatchObject({ position: 2, previousPosition: 4, positionChange: 2, firstSeenAt: "2026-11-20", lastSeenAt: "2026-11-25" });
+      expect(ads.adCopies[0]).toMatchObject({ headline: "Essai gratuit CRM", sightings: 2 }); // verbatim, never rewritten
+      const byDomain = new Map(ads.competitors.map((r) => [r.domain, r]));
+      expect(byDomain.get("acme.fr")).toMatchObject({ paidKeywords: 1, sharedWithOwn: 1 });
+      expect(byDomain.get("rival.fr")).toMatchObject({ paidKeywords: 1, sharedWithOwn: 0, uniqueKeywords: 1 }); // observed overlap with its denominator
+      expect(byDomain.get("acme.fr")!.spend).toMatchObject({ source: "Google Ads export" }); // imported only
+      expect(byDomain.get("rival.fr")!.spend).toBeNull(); // never estimated
+      const lp = new Map(ads.landingPages.map((r) => [r.landingPage, r]));
+      expect(lp.get("https://acme.fr/crm")).toMatchObject({ paidKeywords: 1, adCopies: 0 });
+      expect(lp.get("https://rival.fr/essai")).toMatchObject({ paidKeywords: 1, adCopies: 1 });
+      expect(ads.unknownReason).toBeNull();
+      expect(ads.confidence).toBe("medium"); // every declared domain observed in the window
+      expect(ads.note).toMatch(/COMPETITOR_ADS_V1/);
+      // An unmatched requested window is refused with its incompatibilities, never merged.
+      const refused = await routes.get("/competitor-research/ads")!.handler(ctx({ body: { panelId, windowStart: "2026-12-01", windowEnd: "2026-12-31" } })) as { refused: boolean; incompatibilities: string[]; note: string };
+      expect(refused.refused).toBe(true);
+      expect(refused.incompatibilities.join(" ")).toMatch(/fenêtre :/);
+      // An explicit previous window without any retained import is a refusal, never a zero-filled comparison.
+      const refusedPrevious = await routes.get("/competitor-research/ads")!.handler(ctx({ body: { panelId, windowStart: "2026-11-01", windowEnd: "2026-11-30", previousWindowStart: "2026-09-01", previousWindowEnd: "2026-09-30" } })) as { refused: boolean; note: string };
+      expect(refusedPrevious.refused).toBe(true);
+      expect(refusedPrevious.note).toMatch(/jamais remplie de zéros/);
+      // Tenant isolation: another tenant never sees the panel.
+      const blogilvista = { tenant: { id: "blogilvista", domains: ["blogilvista.fr"], gscProperties: [] } };
+      await expect(routes.get("/competitor-research/ads")!.handler(ctx({ tenancy: blogilvista, body: { panelId } }))).rejects.toThrow(/introuvable/);
+    } finally {
+      delete process.env.COMPETITOR_ADS_V1;
+    }
+  });
+});
+
 describe("competition MCP exposure (CR-01)", () => {
   it("exposes the panels and the gaps as read-only tools backed by non-admin routes", () => {
     const panelList = competitionMcpDefinitions.find((d) => d.name === "competitor_panel_list");
@@ -1220,8 +1413,10 @@ describe("competition MCP exposure (CR-01)", () => {
     expect(atlas?.path).toBe("/competitor-research/atlas");
     const trafficGet = competitionMcpDefinitions.find((d) => d.name === "competitor_traffic_get");
     expect(trafficGet?.path).toBe("/competitor-research/traffic-market");
+    const adsGet = competitionMcpDefinitions.find((d) => d.name === "competitor_ads_get");
+    expect(adsGet?.path).toBe("/competitor-research/ads");
     const paths = new Set(competitorResearchRoutes().map((route) => route.path));
-    for (const tool of [panelList, keywordGap, backlinkGap, positionTracking, atlas, trafficGet]) {
+    for (const tool of [panelList, keywordGap, backlinkGap, positionTracking, atlas, trafficGet, adsGet]) {
       expect(paths.has(tool!.path)).toBe(true);
       expect(competitorResearchRoutes().find((r) => r.path === tool!.path)?.adminOnly).toBeFalsy();
     }
