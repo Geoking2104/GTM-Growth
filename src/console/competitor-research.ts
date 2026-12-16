@@ -112,6 +112,8 @@ export interface GapKeywordInput { keyword: string; norm: string; intent?: Inten
 export interface GapRow {
   gapId: string;
   keyword: string;
+  /** Normalized keyword identity used for deterministic sorting. */
+  norm: string;
   intent: IntentKind | null;
   ownDomain: string;
   ownPosition: number | null;
@@ -199,6 +201,7 @@ export function computeKeywordGap(input: {
       return {
         gapId: hash(`${panel.version}|${key}|${kw.norm}`).slice(0, 32),
         keyword: kw.keyword,
+        norm: kw.norm,
         intent: kw.intent && INTENTS.includes(kw.intent) ? kw.intent : null,
         ownDomain: panel.ownDomain,
         ownPosition: own ? own.position : null,
@@ -266,7 +269,7 @@ const cohortFromBody = (body: Record<string, unknown>, fallback?: CompetitorPane
     market: str(body.market) ?? fallback?.market,
     locale: str(body.locale) ?? fallback?.locale,
     device: str(body.device) ?? fallback?.device,
-    depth: body.depth !== undefined ? body.depth : fallback?.depth,
+    depth: body.depth !== undefined ? body.depth : 10,
     windowStart: str(body.windowStart) ?? "",
     windowEnd: str(body.windowEnd) ?? "",
   });

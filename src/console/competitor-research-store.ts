@@ -391,8 +391,16 @@ export function listGapComputations(tenantId: string, panelId?: string): Array<O
     : database().prepare("SELECT payload FROM competitor_gap_computations WHERE tenant_id = ? ORDER BY created_at DESC, computation_id").all(tenantId) as PayloadRow[]);
   return rows.map((row) => {
     const stored = JSON.parse(row.payload) as GapComputationRecord;
-    const { payload: _payload, ...meta } = stored;
-    return meta;
+    return {
+      computationId: stored.computationId,
+      panelId: stored.panelId,
+      panelVersion: stored.panelVersion,
+      cohort: stored.cohort,
+      keywordSetId: stored.keywordSetId,
+      keywordCount: stored.keywordCount,
+      metricVersion: stored.metricVersion,
+      computedAt: stored.computedAt,
+    };
   });
 }
 
