@@ -598,6 +598,7 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
     } },
     /** Authorized, bounded backlink sample import (CR-03): duplicates are
      * reported with the kept edge, a host-graph edge never becomes a confirmed
+     * editorial link, and only panel domains can be targets. */
     { path: "/competitor-research/backlinks/import", needsUrl: false, handler: async (ctx) => {
       const tenant = tenantOf(ctx);
       const panelId = str(ctx.body.panelId);

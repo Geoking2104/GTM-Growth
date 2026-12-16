@@ -598,6 +598,7 @@ export function createBacklinkProspect(
   const evidence = listPanelBacklinks(tenantId, input.panelId, methodCohort)
     .find((edge) => edge.sourceDomain === referringDomain && edge.sourceUrl === proof && competitors.has(edge.targetDomain));
   if (!evidence) throw new Error("Page de preuve introuvable dans l’échantillon importé : aucun prospect sans preuve publique d’un lien concurrent.");
+  const relevanceText = input.relevanceText.trim().slice(0, 500);
   if (!relevanceText) throw new Error("Texte de pertinence requis : la pertinence est manuelle, jamais devinée.");
   const rationale = input.rationale.trim().slice(0, 1000);
   if (!rationale) throw new Error("Justification requise.");

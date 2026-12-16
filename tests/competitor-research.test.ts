@@ -598,6 +598,7 @@ describe("backlink imports and gap routes (CR-03)", () => {
     expect(redraft.prospect.status).toBe("draft"); // a durable revocation frees the key, the trace stays
 
     const ignored = await routes.get("/competitor-research/backlink-gap/prospect-ignore")!.handler(ctx({ body: { prospectId: redraft.prospect.prospectId, reason: "pas pertinent" } })) as { prospect: BacklinkProspectRow };
+    expect(ignored.prospect.status).toBe("ignored");
     await expect(routes.get("/competitor-research/backlink-gap/prospect-approve")!.handler(ctx({ body: { prospectId: redraft.prospect.prospectId } }))).rejects.toThrow(/Seul un brouillon/);
   });
 

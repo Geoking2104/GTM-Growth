@@ -598,6 +598,7 @@
   pair only when both samples share the same verified domain, the exact same
   page cohort (identical URL sets — an added or missing page is an explicit
   `page-cohort` incompatibility), the same measurement method and the same
+  control (rule catalogue) version, and both crawls are settled and not
   cancelled. Every refusal lists machine-readable incompatibilities
   (`previous-method`, `current-method`, `previous-control-version`,
   `current-control-version`, `domain`, `order`, `unsettled-queue`,
@@ -1198,6 +1199,7 @@
   graph, schedule and table views; dates, responsible roles, channel actions,
   dependencies, locks, checklists, budgets and sourced KPIs in FR/EN.
 - Tenant-scoped durable drafts, optimistic version checks, immutable revisions,
+  discussion, dependency rescheduling previews, reviewable restoration and exports.
 - Local guided plans and explicit BYOK AI proposals through OpenAI, Claude,
   Mistral and Grok, with server validation, preserved human work and bounded usage.
 - Pinned local JointJS assets, reproducible vendor validation and strict-CSP
@@ -1798,6 +1800,7 @@ re that never clobbers a target which moved on (the attempt
 Tests cover the pure classifier plus requestor, URL
   and pending-state isolation on the real PostgreSQL ledger.
 
+### Isolated GEO renderer and fail-closed HTTPS egress gateway
 
 - Added the verified-domain rendering pilot (PR #29): a one-shot Playwright
   renderer that authorises the target and every in-page request against the
