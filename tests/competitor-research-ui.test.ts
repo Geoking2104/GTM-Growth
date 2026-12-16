@@ -622,3 +622,124 @@ it.each(["fr", "en"])("answers Unknown without any import for the tracking windo
   buttonByText(trackingBox, lang === "fr" ? "Suivre les positions" : "Track positions")!.click();
   await vi.waitFor(() => expect(box.textContent).toContain("Aucun import pour cette cohorte"));
 });
+
+/* ---- atlas screens (CR-08) ---- */
+
+const atlasDomain = (over: Record<string, unknown> = {}) => ({
+  domain: "acme.fr", isOwn: true, observedKeywords: 2, sharedKeywords: 2, missingKeywords: 0,
+  referringDomains: 1, backlinkEdges: 1, lastObservedAt: "2026-11-20", methods: ["serp-import"],
+  sample: 2, insufficientSample: false, evidenceIds: ["obs-1", "obs-2"], evidenceCount: 2, unknownReasons: [], ...over,
+} as Record<string, any>);
+
+const atlasAnswer = (over: Record<string, unknown> = {}) => ({
+  panel: { id: "p1", version: 2, ownDomain: "acme.fr", competitors: ["beta.fr"] },
+  cohort, observedCohorts: [cohort], methodCohort: "cc-2026-11",
+  methodCohorts: [{ methodCohort: "cc-2026-11", edges: 3, lastSeen: "2026-11-20" }],
+  metricVersion: "atlas-v1",
+  domains: [
+    atlasDomain(),
+    atlasDomain({ domain: "beta.fr", isOwn: false, observedKeywords: 3, sharedKeywords: 2, missingKeywords: 1, referringDomains: 2, backlinkEdges: 2, sample: 3, evidenceIds: ["obs-3"], evidenceCount: 3 }),
+  ],
+  trend: [
+    { windowStart: "2026-10-02", windowEnd: "2026-10-31", perDomain: { "acme.fr": 1, "beta.fr": 2 } },
+    { windowStart: "2026-11-01", windowEnd: "2026-11-30", perDomain: { "acme.fr": 2, "beta.fr": 3 } },
+  ],
+  opportunity: {
+    status: "retained", computationId: "c1", metricVersion: "gap-v1",
+    formula: "Opportunité = Pondération d’écart × Pondération d’intention × Faisabilité (gap-v1, hypothèse pondérée transparente)",
+    top: [{ keyword: "crm pour pme", gapType: "weak", score: 80 }], sum: 170, unknownReason: null,
+  },
+  aiShareOfVoice: { status: "unknown", reason: "La part de voix IA n’est mesurée qu’à partir de mentions validées (phase 3) : elle reste Unknown ici, jamais estimée." },
+  traffic: { status: "unknown", reason: "Le trafic d’un concurrent n’est jamais présenté comme mesuré : sans import déclaré, il reste Unknown, jamais estimé." },
+  summary: { sampleMinimum: 30, insufficientSample: false, confidence: "medium", competitors: 1 },
+  note: "Atlas calculé en local dans une seule cohorte appariée et une seule cohorte de méthode.",
+  ...over,
+} as Record<string, any>);
+
+it.each(["fr", "en"])("opens the atlas with per-domain KPI cards carrying denominators and windows, the equal-window trend, the retained opportunity and Unknown AI SoV and traffic, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/atlas": atlasAnswer(),
+  });
+  const box = await openPanelView(api, document, member);
+  const atlasBox = bySummary(box, lang === "fr" ? "Atlas des concurrents (atlas-v1)" : "Competitor atlas (atlas-v1)")!;
+  buttonByText(atlasBox, lang === "fr" ? "Ouvrir l’atlas" : "Open the atlas")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("cc-2026-11"));
+  const call = calls.find((c) => c.path === "/competitor-research/atlas")!;
+  expect(call.body.panelId).toBe("p1");
+  expect(call.body.sampleMinimum).toBe(30);
+  expect(box.textContent).toContain("atlas-v1");
+  // every KPI carries its denominator and its window
+  expect(box.textContent).toContain(lang === "fr"
+    ? "Mots-clés observés : 3 / 3 observation(s) retenue(s) (2026-11-01 → 2026-11-30)"
+    : "Observed keywords : 3 / 3 retained observation(s) (2026-11-01 → 2026-11-30)");
+  expect(box.textContent).toContain(lang === "fr" ? "Domaines référents : 2 (2 arête(s))" : "Referring domains : 2 (2 edge(s))");
+  // equal windows only, chronological, never merged
+  expect(box.textContent).toContain("2026-10-02 → 2026-10-31 : acme.fr 1, beta.fr 2");
+  // the top 5 opportunities of the retained keyword gap, never recomputed, formula visible
+  expect(box.textContent).toContain("170");
+  expect(box.textContent).toContain("Faisabilité");
+  // AI SoV and traffic stay Unknown with their reasons, never estimated
+  expect(box.textContent).toContain(lang === "fr" ? "Part de voix IA : Inconnue" : "AI share of voice : Unknown");
+  expect(box.textContent).toContain("jamais présenté comme mesuré");
+  // no Authority Score, ever
+  expect(box.textContent).toContain(lang === "fr" ? "Aucun Authority Score n’est calculé" : "No Authority Score is computed");
+  // evidence travels with every card
+  expect([...box.querySelectorAll("details")].some((d) => d.querySelector("summary")?.textContent === (lang === "fr" ? "Preuves" : "Evidence"))).toBe(true);
+});
+
+it.each(["fr", "en"])("refuses an unmatched atlas window with the incompatibilities listed, then reuses the observed cohort, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/atlas": [
+      { refused: true, incompatibilities: ["fenêtre : 2026-12-01 → 2026-12-31 ≠ 2026-11-01 → 2026-11-30"], observedCohort: cohort, note: "Cohortes non appariées." },
+      atlasAnswer(),
+    ],
+  });
+  const box = await openPanelView(api, document, member);
+  const atlasBox = bySummary(box, lang === "fr" ? "Atlas des concurrents (atlas-v1)" : "Competitor atlas (atlas-v1)")!;
+  buttonByText(atlasBox, lang === "fr" ? "Ouvrir l’atlas" : "Open the atlas")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "Atlas refusé : cohortes non appariées" : "Atlas refused: unmatched cohorts"));
+  expect(box.textContent).toContain("fenêtre : 2026-12-01 → 2026-12-31 ≠ 2026-11-01 → 2026-11-30");
+  expect(box.textContent).toContain(lang === "fr" ? "jamais fusionné en un graphique" : "never merged into one chart");
+  buttonByText(box, lang === "fr" ? "Utiliser la cohorte observée" : "Use the observed cohort")!.click();
+  await vi.waitFor(() => expect(calls.filter((c) => c.path === "/competitor-research/atlas")).toHaveLength(2));
+  const last = calls.filter((c) => c.path === "/competitor-research/atlas")[1];
+  expect(last.body.windowStart).toBe("2026-11-01");
+  expect(last.body.windowEnd).toBe("2026-11-30");
+  await vi.waitFor(() => expect(box.textContent).toContain("170"));
+});
+
+it.each(["fr", "en"])("keeps every atlas KPI Unknown without an import and shows the empty state without a declared competitor, in %s", async lang => {
+  const { document } = dom(lang);
+  const { api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 1 }] },
+    "/competitor-research/atlas": {
+      panel: { id: "p1", version: 2, ownDomain: "acme.fr", competitors: [] },
+      cohort: null, observedCohorts: [], methodCohort: null, methodCohorts: [],
+      metricVersion: "atlas-v1",
+      domains: [atlasDomain({ observedKeywords: null, sharedKeywords: null, missingKeywords: null, referringDomains: null, backlinkEdges: null, sample: 0, lastObservedAt: null, methods: [], evidenceIds: [], evidenceCount: 0, unknownReasons: ["aucune cohorte d’observations retenue : les KPI mots-clés restent Unknown, rien n’est inventé"] })],
+      trend: [],
+      opportunity: { status: "unknown", computationId: null, metricVersion: null, formula: "Opportunité = Pondération d’écart × Pondération d’intention × Faisabilité (gap-v1, hypothèse pondérée transparente)", top: [], sum: null, unknownReason: "Aucun calcul d’écart de mots-clés conservé pour ce panneau : l’opportunité reste Unknown avec sa raison, jamais inventée." },
+      aiShareOfVoice: { status: "unknown", reason: "phase 3" },
+      traffic: { status: "unknown", reason: "jamais estimé" },
+      summary: { sampleMinimum: 30, insufficientSample: false, confidence: "medium", competitors: 0 },
+      note: "Ajoutez un concurrent pour comparer, aucune donnée ne sera récupérée avant un import que vous déclenchez.",
+    },
+  });
+  const box = await openPanelView(api, document, member);
+  const atlasBox = bySummary(box, lang === "fr" ? "Atlas des concurrents (atlas-v1)" : "Competitor atlas (atlas-v1)")!;
+  buttonByText(atlasBox, lang === "fr" ? "Ouvrir l’atlas" : "Open the atlas")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("atlas-v1"));
+  expect(box.textContent).toContain(lang === "fr" ? "Inconnue" : "Unknown"); // every KPI stays Unknown, never a zero
+  expect(box.textContent).toContain("aucune cohorte d’observations retenue");
+  expect(box.textContent).toContain(lang === "fr" ? "Ajoutez un concurrent pour comparer" : "Add a competitor to compare");
+});

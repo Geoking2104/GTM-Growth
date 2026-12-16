@@ -409,6 +409,51 @@ export function renderCompetitorResearch({ api, me }) {
       });
     }
 
+    /* ---- competitor atlas (atlas-v1): domain overview, no black-box scores ---- */
+    const atlasBox = el("details");
+    atlasBox.open = true;
+    atlasBox.append(el("summary", "", L("Atlas des concurrents (atlas-v1)", "Competitor atlas (atlas-v1)")), el("p", "c-note", L(
+      "Vue d’ensemble par domaine depuis les observations et échantillons importés, dans une seule cohorte appariée et une seule cohorte de méthode : chaque KPI affiche son dénominateur et sa fenêtre. Aucun Authority Score n’est calculé ; le trafic concurrent n’est jamais présenté comme mesuré ; une absence d’observation reste Unknown avec son motif, jamais un zéro, jamais une preuve d’absence.",
+      "Domain overview from the imported observations and samples, inside one matched cohort and one method cohort: every KPI shows its denominator and window. No Authority Score is computed; competitor traffic is never presented as Measured; a missing observation stays Unknown with its reason, never a zero, never a proof of absence.",
+    )));
+    const atlasMethodCohorts = [];
+    const atlasMethodSelect = el("select");
+    atlasMethodSelect.setAttribute("aria-label", L("Cohorte de méthode", "Method cohort"));
+    const fillAtlasMethodOptions = (value) => {
+      atlasMethodSelect.replaceChildren();
+      const latest = el("option", "", L("Dernière cohorte observée", "Latest observed cohort"));
+      latest.value = "";
+      atlasMethodSelect.append(latest);
+      for (const cohort of atlasMethodCohorts) { const option = el("option", "", cohort); option.value = cohort; atlasMethodSelect.append(option); }
+      atlasMethodSelect.value = value ?? "";
+    };
+    fillAtlasMethodOptions("");
+    const atlasCohort = cohortControls(panel);
+    const atlasSampleMinimum = el("input");
+    atlasSampleMinimum.setAttribute("type", "number");
+    atlasSampleMinimum.min = "5"; atlasSampleMinimum.max = "500"; atlasSampleMinimum.value = "30"; atlasSampleMinimum.style.width = "70px";
+    const atlasOutput = el("div");
+    atlasBox.append(
+      field(L("Cohorte de méthode (backlinks)", "Method cohort (backlinks)"), atlasMethodSelect),
+      field(L("Échantillon minimum par domaine", "Sample minimum per domain"), atlasSampleMinimum),
+      atlasCohort.box,
+      button(L("Ouvrir l’atlas", "Open the atlas"), () => runAtlas()),
+      atlasOutput,
+    );
+
+    function runAtlas() {
+      const body = { panelId: panel.id, sampleMinimum: Number(atlasSampleMinimum.value) || 30, ...atlasCohort.values() };
+      if (atlasMethodSelect.value) body.methodCohort = atlasMethodSelect.value;
+      run(() => api("/competitor-research/atlas", body), (result) => {
+        if (result.methodCohorts) {
+          atlasMethodCohorts.length = 0;
+          for (const cohort of result.methodCohorts) atlasMethodCohorts.push(cohort.methodCohort);
+          fillAtlasMethodOptions(result.methodCohort ?? atlasMethodSelect.value);
+        }
+        atlasOutput.replaceChildren(drawAtlasOutput(result, { fillCohort: (cohort) => atlasCohort.fill(cohort), rerun: runAtlas }));
+      });
+    }
+
     /* ---- position tracking (position-tracking-v1): measured differences, never causal claims ---- */
     const trackingBox = el("details");
     trackingBox.open = true;
@@ -454,7 +499,7 @@ export function renderCompetitorResearch({ api, me }) {
       });
     }
 
-    detailBox.append(gapBox, backlinkBox, trackingBox, computationsBox);
+    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, computationsBox);
 
     function runGap() {
       if (!setSelect.value) { gapOutput.replaceChildren(note(L("Un ensemble de mots-clés déclaré est requis.", "A declared keyword set is required."))); return; }
@@ -1091,6 +1136,86 @@ export function renderCompetitorResearch({ api, me }) {
     }
     wrap.append(list);
     return wrap;
+  };
+
+  /* ---- atlas output: refusal card, Unknown, or the KPI cards, trend and competitor table ---- */
+  const drawAtlasOutput = (data, helpers) => {
+    const output = el("div");
+    if (data.refused) {
+      const refusal = el("section");
+      refusal.append(el("h4", "", L("Atlas refusé : cohortes non appariées", "Atlas refused: unmatched cohorts")));
+      const list = el("ul", "c-list");
+      for (const reason of data.incompatibilities ?? []) list.append(el("li", "", reason));
+      refusal.append(list, note(L("L’atlas est refusé avec les incompatibilités listées, jamais fusionné en un graphique.", "The atlas is refused with the incompatibilities listed, never merged into one chart.")));
+      if (data.observedCohort && helpers.fillCohort) refusal.append(button(L("Utiliser la cohorte observée", "Use the observed cohort"), () => { helpers.fillCohort(data.observedCohort); if (helpers.rerun) helpers.rerun(); }));
+      if (data.note) refusal.append(note(data.note));
+      output.append(refusal);
+      return output;
+    }
+    if (data.unknownReason) {
+      output.append(note(data.unknownReason));
+      if (data.note) output.append(note(data.note));
+      return output;
+    }
+    const cohort = data.cohort;
+    output.append(el("h4", "", `${data.metricVersion} · ${cohort ? `${cohort.engine} · ${cohort.market} · ${cohort.locale} · ${cohort.device} · top ${cohort.depth} · ${cohort.windowStart} → ${cohort.windowEnd}` : L("aucune cohorte d’observations retenue", "no retained observation cohort")} · ${L("cohorte de méthode", "method cohort")} : ${data.methodCohort ?? L("aucune", "none")} · ${L("panneau v", "panel v")}${data.panel?.version ?? "—"}`));
+    const unknownCell = (value) => (value === null || value === undefined ? L("Inconnue", "Unknown") : String(value));
+    // KPI cards per domain: every number carries its denominator and window.
+    for (const row of data.domains ?? []) {
+      const card = el("section");
+      card.append(el("h5", "", `${row.domain}${row.isOwn ? L(" (nous)", " (us)") : ""}`));
+      card.append(el("p", "", `${L("Mots-clés observés", "Observed keywords")} : ${unknownCell(row.observedKeywords)} / ${row.sample} ${L("observation(s) retenue(s)", "retained observation(s)")} ${cohort ? `(${cohort.windowStart} → ${cohort.windowEnd})` : ""}`));
+      card.append(el("p", "", `${L("Communs", "Shared")} : ${unknownCell(row.sharedKeywords)} · ${L("Manquants", "Missing")} : ${unknownCell(row.missingKeywords)} (${L("dans l’échantillon observé", "inside the observed sample")})`));
+      card.append(el("p", "", `${L("Domaines référents", "Referring domains")} : ${unknownCell(row.referringDomains)}${row.backlinkEdges === null || row.backlinkEdges === undefined ? "" : ` (${row.backlinkEdges} ${L("arête(s)", "edge(s)")})`}`));
+      card.append(el("p", "", `${L("Dernière observation", "Last observed")} : ${row.lastObservedAt ?? L("aucune", "none")} · ${L("méthodes", "methods")} : ${(row.methods ?? []).join(", ") || L("aucune", "none")}`));
+      if (row.insufficientSample) card.append(note(L("Échantillon insuffisant : confiance faible, jamais gonflé.", "Insufficient sample: low confidence, never inflated.")));
+      for (const reason of row.unknownReasons ?? []) card.append(note(reason));
+      const drawer = el("details");
+      drawer.append(el("summary", "", L("Preuves", "Evidence")));
+      const evidenceList = el("ul", "c-list");
+      for (const id of row.evidenceIds ?? []) evidenceList.append(el("li", "", id));
+      evidenceList.append(el("li", "", `${row.evidenceCount} ${L("preuve(s) au total", "evidence item(s) in total")}`));
+      drawer.append(evidenceList);
+      card.append(drawer);
+      output.append(card);
+    }
+    // Opportunity: the top 5 of the latest retained keyword gap, never recomputed here.
+    const opportunity = data.opportunity ?? {};
+    const opportunityCard = el("section");
+    opportunityCard.append(el("h5", "", L("Opportunité (top 5, somme)", "Opportunity (top 5, sum)")));
+    opportunityCard.append(el("p", "", opportunity.status === "retained" ? `${unknownCell(opportunity.sum)} — ${opportunity.formula}` : unknownCell(null)));
+    if (opportunity.unknownReason) opportunityCard.append(note(opportunity.unknownReason));
+    for (const top of opportunity.top ?? []) opportunityCard.append(el("p", "", `${top.keyword} · ${top.gapType} · ${unknownCell(top.score)}`));
+    output.append(opportunityCard);
+    output.append(note(`${L("Part de voix IA", "AI share of voice")} : ${L("Inconnue", "Unknown")} — ${data.aiShareOfVoice?.reason ?? ""}`));
+    output.append(note(`${L("Trafic concurrent", "Competitor traffic")} : ${L("Inconnue", "Unknown")} — ${data.traffic?.reason ?? ""}`));
+    // Trend: observed keywords per domain across equal comparable windows only.
+    if (data.trend?.length) {
+      const trendBox = el("section");
+      trendBox.append(el("h5", "", L("Mots-clés observés par fenêtre (fenêtres égales uniquement)", "Observed keywords per window (equal windows only)")));
+      const trendList = el("ul", "c-list");
+      for (const point of data.trend) trendList.append(el("li", "", `${point.windowStart} → ${point.windowEnd} : ${Object.entries(point.perDomain ?? {}).map(([domain, count]) => `${domain} ${count}`).join(", ")}`));
+      trendBox.append(trendList, note(L("Tendance uniquement sur des fenêtres comparables de même longueur, chronologiques, jamais fusionnées en un graphique.", "Trend only across comparable equal-length windows, chronological, never merged into one chart.")));
+      output.append(trendBox);
+    }
+    // Competitor table: no Authority Score, no traffic column.
+    const table = el("table", "c-table app-table");
+    const headRow = el("tr");
+    for (const label of [L("Domaine", "Domain"), L("Mots-clés observés", "Observed keywords"), L("Communs", "Shared"), L("Manquants", "Missing"), L("Domaines référents", "Referring domains"), L("Dernière observation", "Last observed"), L("Confiance", "Confidence")]) {
+      const th = el("th", "", label); th.setAttribute("scope", "col"); headRow.append(th);
+    }
+    table.append(headRow);
+    for (const row of data.domains ?? []) {
+      const tr = el("tr");
+      for (const value of [row.domain, unknownCell(row.observedKeywords), unknownCell(row.sharedKeywords), unknownCell(row.missingKeywords), unknownCell(row.referringDomains), row.lastObservedAt ?? L("aucune", "none"), row.insufficientSample ? L("faible", "low") : L("moyenne", "medium")]) {
+        const td = el("td"); td.textContent = value; tr.append(td);
+      }
+      table.append(tr);
+    }
+    output.append(table);
+    output.append(note(L("Aucun Authority Score n’est calculé ; un score importé d’un tiers serait affiché Importé avec sa source, jamais calculé par GTM Growth.", "No Authority Score is computed; an imported third-party score would be shown as Imported with its source, never computed by GTM Growth.")));
+    if (data.note) output.append(note(data.note));
+    return output;
   };
 
   /* ---- retained computations: versioned, reproducible, read-only ---- */

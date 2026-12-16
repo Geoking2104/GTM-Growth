@@ -176,6 +176,16 @@
   the observed cohort, never a merged chart. Read-only route
   `/competitor-research/atlas` (member) and tool `competitor_atlas` on the
   tenant-scoped competition MCP.
+- Competitor Research Studio: competitor atlas console UI (CR-08): the studio
+  screens of the atlas built in CR-07, as the first block of the panel view:
+  per-domain KPI cards carrying their denominator and window, the equal-window
+  trend (never merged into one chart), the top 5 opportunities summed from the
+  retained keyword gap with the formula visible, the AI share of voice and
+  competitor traffic kept Unknown with their reasons, evidence drawers per
+  card, no Authority Score (a third-party imported score would be shown as
+  Imported, never computed by GTM Growth), a refusal card on an unmatched
+  window with a one-click reuse of the observed cohort, and the empty state
+  inviting to declare a competitor without ever auto-fetching.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —
