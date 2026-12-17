@@ -9,10 +9,12 @@ import { competitionMcpDefinitions } from "../src/console/competition-mcp.js";
 import {
   COMPETITORS_MAX,
   ATLAS_METRIC_VERSION,
+  ASSISTANT_METRIC_VERSION,
   addCompetitorToPanel,
   archiveCompetitorPanel,
   createCompetitorPanel,
   getCompetitorPanel,
+  importConfirmedFacts,
   importRankObservations,
   listCompetitorPanels,
   listPanelCohorts,
@@ -25,7 +27,9 @@ import {
   type AiAnswerRow,
   type AiCohortRow,
   type AiMentionRow,
+  type AssistantAnswerRow,
   type ConfirmedFactRow,
+  type GapComputationRecord,
   type CreativeClaimRow,
   type CreativeRow,
   type PlaCopyRow,
@@ -45,6 +49,7 @@ import {
   classifyGap,
   cohortIncompatibilities,
   competitorResearchRoutes,
+  computeAssistantAnswer,
   computeAtlas,
   computeBacklinkGap,
   computeKeywordGap,
@@ -56,6 +61,8 @@ import {
   computeAiVisibility,
   computeDisplay,
   cohortWindowDays,
+  type AiVisibilityComputation,
+  type PositionTrackingComputation,
   latestObservations,
   opportunity,
   trackingIncompatibilities,
@@ -2363,6 +2370,289 @@ describe("AI visibility routes (CR-19)", () => {
       await expect(routes.get("/competitor-research/ai-visibility")!.handler(ctx({ tenancy: blogilvista, body: { panelId } }))).rejects.toThrow(/introuvable/); // tenant isolation
     } finally {
       delete process.env.COMPETITOR_AI_V1;
+    }
+  });
+});
+
+
+describe("assistant-answer-v1 engine and routes (CR-28, spec §6)", () => {
+  const routes = competitorResearchRoutes().reduce((map, route) => map.set(route.path, route), new Map<string, ConsoleRoute>());
+  const ctx = (extra: Record<string, unknown> = {}) => ({
+    url: "",
+    body: {},
+    tenancy: { tenant: { id: "acme", domains: ["acme.fr"], gscProperties: [] } },
+    ...extra,
+  }) as unknown as HandlerContext;
+
+  it("computes a deterministic explain-gap answer from one retained computation: same evidence, same identifiers", () => {
+    const meta = new Map([
+      ["obs-1", { date: "2026-11-05", method: "serp-import" }],
+      ["obs-2", { date: "2026-11-06", method: "serp-import" }],
+      ["obs-3", { date: "2026-11-07", method: "serp-import" }],
+    ]);
+    const record = {
+      computationId: "comp-1", panelId: "panel-1", panelVersion: 2, kind: "keyword", cohort: COHORT,
+      keywordSetId: "set-1", keywordCount: 3, metricVersion: "gap-v1", computedAt: "2026-12-17T09:00:00.000Z",
+      payload: {
+        rows: [
+          { gapId: "g1", keyword: "crm pour pme", norm: "crm pour pme", intent: "transactional", ownDomain: "acme.fr", ownPosition: null, ownUrl: null, competitorPositions: { "rival.fr": 5 }, noObservation: ["acme.fr"], gapType: "missing", opportunity: { score: 90, unknownReason: null, gapWeight: 3, intentWeight: 2, feasibilityWeight: 1, feasibilityBasis: "none" }, withoutVolume: true, evidenceIds: ["obs-1"] },
+          { gapId: "g2", keyword: "comparatif crm", norm: "comparatif crm", intent: "comparison", ownDomain: "acme.fr", ownPosition: 12, ownUrl: null, competitorPositions: { "rival.fr": 2 }, noObservation: [], gapType: "weak", opportunity: { score: 60, unknownReason: null, gapWeight: 2, intentWeight: 2, feasibilityWeight: 1, feasibilityBasis: "none" }, withoutVolume: true, evidenceIds: ["obs-3"] },
+          { gapId: "g3", keyword: "logiciel crm", norm: "logiciel crm", intent: null, ownDomain: "acme.fr", ownPosition: 2, ownUrl: null, competitorPositions: { "rival.fr": null }, noObservation: ["rival.fr"], gapType: "strong", opportunity: { score: null, unknownReason: "intention inconnue", gapWeight: 3, intentWeight: null, feasibilityWeight: 1, feasibilityBasis: "none" }, withoutVolume: true, evidenceIds: ["obs-2"] },
+        ],
+        summary: { keywords: 3, countsByGapType: { missing: 1, weak: 1, strong: 1, shared: 0, untapped: 0 }, countsByIntent: { transactional: 1, comparison: 1 }, samples: [{ domain: "acme.fr", observed: 2 }, { domain: "rival.fr", observed: 2 }], sampleMinimum: 30, insufficientSample: true, confidence: "low", top10: [] },
+      },
+    } as unknown as GapComputationRecord;
+    const input = { panel: panelFixture(), kind: "explain-gap" as const, questionVerbatim: "Explique ce tableau", gapComputation: record, evidenceMeta: meta };
+    const first = computeAssistantAnswer(input);
+    const second = computeAssistantAnswer({ ...input }); // same structured question, same retained evidence
+    expect(second.answerId).toBe(first.answerId); // deterministic identifiers
+    expect(first.questionKind).toBe("explain-gap");
+    expect(first.target).toBe("gap:comp-1");
+    expect(first.questionVerbatim).toBe("Explique ce tableau"); // kept verbatim for the audit trail, never parsed
+    expect(first.helpful).toBeNull();
+    expect(first.metricVersion).toBe(ASSISTANT_METRIC_VERSION);
+    expect(first.metricVersion).toBe("assistant-answer-v1");
+    expect((first.summary.match(/\./g) ?? []).length).toBeLessThanOrEqual(3); // a short, deterministic reading
+    expect(first.summary).toMatch(/manquants/);
+    expect(first.evidence.length).toBeGreaterThan(0); // every claim carries its evidence
+    expect(first.evidence.map((item) => item.evidenceId)).toEqual(["obs-1", "obs-2", "obs-3"]);
+    expect(first.evidence[0]).toMatchObject({ date: "2026-11-05", method: "serp-import" });
+    expect(first.actions[0]).toMatchObject({ status: "proposed", evidenceIds: ["obs-1"], priority: "high" }); // 90/100 → high
+    expect(first.unknowns.some((unknown) => /jamais gonflée/.test(unknown.reason))).toBe(true); // insufficient sample keeps its reason
+    expect(first.unknowns.some((unknown) => /Unknown/.test(unknown.reason))).toBe(true); // an unscored row is never guessed, never ranked
+    expect(first.confidence).toBe("low");
+    // Without a retained computation the question is answered Unknown with its reason, never invented.
+    const unknown = computeAssistantAnswer({ panel: panelFixture(), kind: "explain-gap", questionVerbatim: null, gapComputation: null, evidenceMeta: new Map() });
+    expect(unknown.summary).toMatch(/n’invente rien/);
+    expect(unknown.evidence).toEqual([]);
+    expect(unknown.actions).toEqual([]);
+    expect(unknown.unknowns).toHaveLength(1);
+    expect(unknown.confidence).toBe("low");
+  });
+
+  it("prioritises from the retained computation only: declared intent filter, bounded limit, unscored rows never ranked", () => {
+    const meta = new Map([["obs-1", { date: "2026-11-05", method: "serp-import" }], ["obs-3", { date: "2026-11-07", method: "serp-import" }]]);
+    const record = {
+      computationId: "comp-1", panelId: "panel-1", panelVersion: 2, kind: "keyword", cohort: COHORT,
+      keywordSetId: "set-1", keywordCount: 3, metricVersion: "gap-v1", computedAt: "2026-12-17T09:00:00.000Z",
+      payload: {
+        rows: [
+          { gapId: "g1", keyword: "crm pour pme", norm: "crm pour pme", intent: "transactional", ownDomain: "acme.fr", ownPosition: null, ownUrl: null, competitorPositions: { "rival.fr": 5 }, noObservation: ["acme.fr"], gapType: "missing", opportunity: { score: 90, unknownReason: null, gapWeight: 3, intentWeight: 2, feasibilityWeight: 1, feasibilityBasis: "none" }, withoutVolume: true, evidenceIds: ["obs-1"] },
+          { gapId: "g2", keyword: "comparatif crm", norm: "comparatif crm", intent: "comparison", ownDomain: "acme.fr", ownPosition: 12, ownUrl: null, competitorPositions: { "rival.fr": 2 }, noObservation: [], gapType: "weak", opportunity: { score: 60, unknownReason: null, gapWeight: 2, intentWeight: 2, feasibilityWeight: 1, feasibilityBasis: "none" }, withoutVolume: true, evidenceIds: ["obs-3"] },
+          { gapId: "g3", keyword: "logiciel crm", norm: "logiciel crm", intent: "transactional", ownDomain: "acme.fr", ownPosition: 2, ownUrl: null, competitorPositions: {}, noObservation: [], gapType: "strong", opportunity: { score: null, unknownReason: "intention inconnue", gapWeight: 3, intentWeight: null, feasibilityWeight: 1, feasibilityBasis: "none" }, withoutVolume: true, evidenceIds: ["obs-2"] },
+        ],
+        summary: { keywords: 3, countsByGapType: { missing: 1, weak: 1, strong: 1, shared: 0, untapped: 0 }, countsByIntent: { transactional: 2 }, samples: [{ domain: "acme.fr", observed: 2 }, { domain: "rival.fr", observed: 2 }], sampleMinimum: 30, insufficientSample: true, confidence: "low", top10: [] },
+      },
+    } as unknown as GapComputationRecord;
+    const ranked = computeAssistantAnswer({ panel: panelFixture(), kind: "prioritise", questionVerbatim: null, gapComputation: record, evidenceMeta: meta, intent: "transactional", limit: 5 });
+    expect(ranked.actions.map((action) => action.text)).toHaveLength(1); // the unscored transactional row is excluded, never guessed
+    expect(ranked.actions[0].text).toMatch(/crm pour pme/);
+    expect(ranked.actions[0]).toMatchObject({ status: "proposed", priority: "high" });
+    expect(ranked.unknowns.some((unknown) => /Unknown/.test(unknown.reason))).toBe(true);
+    const all = computeAssistantAnswer({ panel: panelFixture(), kind: "prioritise", questionVerbatim: null, gapComputation: record, evidenceMeta: meta, intent: null, limit: 1 });
+    expect(all.actions).toHaveLength(1); // bounded to the declared limit
+    expect(all.actions[0].text).toMatch(/crm pour pme/); // highest score first
+    const none = computeAssistantAnswer({ panel: panelFixture(), kind: "prioritise", questionVerbatim: null, gapComputation: record, evidenceMeta: meta, intent: "navigational", limit: 5 });
+    expect(none.actions).toEqual([]);
+    expect(none.unknowns[0].reason).toMatch(/jamais inventé/);
+  });
+
+  it("compares AI SoV per engine over validated mentions only — and answers Unknown with the reason while the AI flag is off", () => {
+    const disabled = computeAssistantAnswer({
+      panel: panelFixture(), kind: "compare-ai-sov", questionVerbatim: null, aiComputation: null,
+      aiDisabledReason: "Module IA derrière le drapeau COMPETITOR_AI_V1 (désactivé par défaut) : aucune donnée IA n’est lue, jamais une preuve d’absence.",
+      competitorDomain: "rival.fr",
+    });
+    expect(disabled.summary).toMatch(/COMPETITOR_AI_V1/);
+    expect(disabled.evidence).toEqual([]); // no AI data is read at all
+    expect(disabled.unknowns[0].reason).toMatch(/COMPETITOR_AI_V1/);
+    expect(disabled.confidence).toBe("low");
+    const aiComputation = {
+      computationId: "ai-1", panelId: "panel-1", panelVersion: 2, metricVersion: "aivisibility-v1", judgeVersion: "answer-judge-v1",
+      promptPool: [],
+      mentions: [
+        { mentionId: "m-1", answerId: "a-1", promptId: "p-1", promptText: "q", engine: "openai", observedAt: "2026-12-10", brand: "acme.fr", isOwn: true, claimVerbatim: "Acme CRM est fiable", citationUrl: "https://acme.fr/crm", citationHost: "acme.fr", hostClass: "own", humanReview: "confirmed", reviewedBy: "u", reviewedAt: null, reviewFacts: [], sentiment: "positive", confidence: "medium", evidenceId: "m-1" },
+        { mentionId: "m-2", answerId: "a-1", promptId: "p-1", promptText: "q", engine: "openai", observedAt: "2026-12-10", brand: "rival.fr", isOwn: false, claimVerbatim: "Rival est coûteux", citationUrl: "https://rival.fr/o", citationHost: "rival.fr", hostClass: "competitor", humanReview: "confirmed", reviewedBy: "u", reviewedAt: null, reviewFacts: [], sentiment: "neutral", confidence: "medium", evidenceId: "m-2" },
+        { mentionId: "m-3", answerId: "a-2", promptId: "p-1", promptText: "q", engine: "mistral", observedAt: "2026-12-10", brand: "rival.fr", isOwn: false, claimVerbatim: "Rival propose une offre", citationUrl: null, citationHost: null, hostClass: null, humanReview: "pending", reviewedBy: null, reviewedAt: null, reviewFacts: [], sentiment: null, confidence: null, evidenceId: "m-3" },
+      ],
+      sov: { formula: "SoV = mentions validées de la marque / mentions validées totales du panneau", totalValidated: 2, brands: [{ brand: "acme.fr", sov: { value: 0.5, numerator: 1, denominator: 2 } }] },
+      sovByEngine: [
+        { engine: "openai", validated: 2, sampleConfidence: { level: "low", responses: 2, minimumMedium: 10, minimumHigh: 30 }, brands: [
+          { brand: "acme.fr", sov: { value: 0.5, numerator: 1, denominator: 2 } },
+          { brand: "rival.fr", sov: { value: 0.5, numerator: 1, denominator: 2 } },
+        ] },
+        { engine: "mistral", validated: 0, sampleConfidence: { level: "low", responses: 1, minimumMedium: 10, minimumHigh: 30 }, brands: [] },
+      ],
+      citationGap: { hosts: [], ownHosts: [], competitorHosts: [], thirdPartyHosts: [], mentionsWithoutCitation: [] },
+      comparison: [], budget: [], unknownReason: null, confidence: "low",
+      summary: { cohorts: 1, prompts: 1, answers: 2, mentions: 3, validated: 2, pending: 1, rejected: 0 },
+    } as unknown as AiVisibilityComputation;
+    const compared = computeAssistantAnswer({ panel: panelFixture(), kind: "compare-ai-sov", questionVerbatim: null, aiComputation, aiDisabledReason: null, competitorDomain: "rival.fr" });
+    expect(compared.summary).toMatch(/par moteur et jamais fusionné/); // engines are never pooled
+    expect(compared.summary).toMatch(/openai : acme.fr 1\/2 \/ rival.fr 1\/2/); // explicit numerators and denominators
+    expect(compared.summary).toMatch(/mentions validées/);
+    expect(compared.evidence.map((item) => item.evidenceId)).toEqual(["m-1", "m-2"]); // the pending mention counts nowhere
+    expect(compared.unknowns.some((unknown) => /mistral/.test(unknown.reason) && /jamais une preuve d’absence/.test(unknown.reason))).toBe(true);
+    expect(compared.confidence).toBe("low"); // validated below the medium minimum, never inflated
+    const withoutComputation = computeAssistantAnswer({ panel: panelFixture(), kind: "compare-ai-sov", questionVerbatim: null, aiComputation: null, aiDisabledReason: null, competitorDomain: "rival.fr" });
+    expect(withoutComputation.evidence).toEqual([]);
+    expect(withoutComputation.unknowns[0].reason).toMatch(/jamais une preuve d’absence/);
+  });
+
+  it("drafts a brief from confirmed facts only: an unsupported topic stays Unsupported, never invented", () => {
+    const facts: ConfirmedFactRow[] = [{
+      factId: "f-1", panelId: "panel-1", factText: "Acme CRM intègre la facturation", norm: "acme crm intègre la facturation",
+      source: "Page tarifs acme.fr", evidenceId: "f-1", importedBy: null, importedAt: "2026-12-01T09:00:00.000Z",
+    }];
+    const brief = computeAssistantAnswer({ panel: panelFixture(), kind: "draft-brief", questionVerbatim: null, topic: "Facturation CRM", facts, gapComputation: null, evidenceMeta: new Map() });
+    expect(brief.evidence).toHaveLength(1);
+    expect(brief.evidence[0]).toMatchObject({ evidenceId: "f-1", method: "confirmed-fact", date: "2026-12-01T09:00:00.000Z" }); // verbatim, sourced
+    expect(brief.actions).toHaveLength(1);
+    expect(brief.actions[0]).toMatchObject({ status: "proposed", evidenceIds: ["f-1"] });
+    expect(brief.actions[0].text).toMatch(/jamais publié/);
+    const unsupported = computeAssistantAnswer({ panel: panelFixture(), kind: "draft-brief", questionVerbatim: null, topic: "Sujet sans fait", facts, gapComputation: null, evidenceMeta: new Map() });
+    expect(unsupported.summary).toMatch(/Unsupported/);
+    expect(unsupported.summary).toMatch(/jamais inventé/);
+    expect(unsupported.evidence).toEqual([]); // no supporting fact: the brief stays null, never invented
+    expect(unsupported.unknowns).toHaveLength(1);
+  });
+
+  it("audits the tracking with its confounders and sample sizes, never a causal claim", () => {
+    const tracking = {
+      computationId: "tracking-1", panelId: "panel-1", panelVersion: 2, metricVersion: "position-tracking-v2", cohort: COHORT,
+      previousCohort: { ...COHORT, windowStart: "2026-10-02", windowEnd: "2026-10-31" },
+      rows: [
+        { keyword: "crm pme", norm: "crm pme", ownDomain: "acme.fr", ownPosition: 9, ownPreviousPosition: 4, ownChange: 5, competitorPositions: { "rival.fr": 3 }, competitorPreviousPositions: { "rival.fr": 8 }, competitorChanges: { "rival.fr": -5 }, alert: "warning", noObservation: [], pairNotes: [], evidenceIds: ["obs-a", "obs-b"] },
+        { keyword: "sans observation", norm: "sans observation", ownDomain: "acme.fr", ownPosition: null, ownPreviousPosition: null, ownChange: null, competitorPositions: {}, competitorPreviousPositions: {}, competitorChanges: {}, alert: "none", noObservation: ["acme.fr", "rival.fr"], pairNotes: [{ reason: "aucune observation dans aucune des deux fenêtres" }], evidenceIds: [] },
+      ],
+      alerts: [
+        { alertId: "al-1", kind: "warning", keyword: "crm pme", norm: "crm pme", domain: "acme.fr", fromPosition: 4, toPosition: 9, evidenceIds: ["obs-a", "obs-b"] },
+      ],
+      summary: { keywords: 2, matchedPairs: [{ domain: "acme.fr", matched: 1 }, { domain: "rival.fr", matched: 1 }], alertCounts: { warning: 1, critical: 0, "new-competitor-top-3": 0, "competitor-content-change": 0, "ai-sov-drop": 0 }, samples: [{ domain: "acme.fr", observed: 1 }, { domain: "rival.fr", observed: 1 }], sampleMinimum: 30, insufficientSample: true, confidence: "low" },
+    } as unknown as PositionTrackingComputation;
+    const audited = computeAssistantAnswer({ panel: panelFixture(), kind: "audit-tracking", questionVerbatim: null, tracking, evidenceMeta: new Map([["obs-a", { date: "2026-10-05", method: "serp-import" }], ["obs-b", { date: "2026-11-05", method: "serp-import" }]]) });
+    expect(audited.target).toBe("tracking:tracking-1");
+    expect(audited.summary).toMatch(/1 alerte\(s\)/);
+    expect(audited.summary).toMatch(/Conflitants possibles/); // the confounders checklist is always shown
+    expect(audited.summary).toMatch(/jamais une affirmation de causalité/);
+    expect(audited.hypotheses).toHaveLength(1);
+    expect(audited.hypotheses[0].text).toMatch(/plusieurs causes concurrentes/);
+    expect(audited.actions).toHaveLength(1);
+    expect(audited.actions[0]).toMatchObject({ status: "proposed", priority: "medium", evidenceIds: ["obs-a", "obs-b"] }); // a warning is never critical
+    expect(audited.evidence.map((item) => item.evidenceId)).toEqual(["obs-a", "obs-b"]); // before/after evidence
+    expect(audited.unknowns.some((unknown) => /aucune observation dans aucune des deux fenêtres/.test(unknown.reason))).toBe(true); // pair notes are kept as Unknowns
+    expect(audited.unknowns.some((unknown) => /jamais gonflée/.test(unknown.reason))).toBe(true);
+    expect(audited.confidence).toBe("low");
+    const noTracking = computeAssistantAnswer({ panel: panelFixture(), kind: "audit-tracking", questionVerbatim: null, tracking: null, evidenceMeta: new Map() });
+    expect(noTracking.summary).toMatch(/Aucune réponse calculée/);
+    expect(noTracking.evidence).toEqual([]);
+  });
+
+  it("refuses every assistant route while the flag is off (fail-closed)", async () => {
+    delete process.env.COMPETITOR_ASSISTANT_V1;
+    process.env.OPS_STORE_PATH = dir();
+    for (const path of [
+      "/competitor-research/assistant/ask",
+      "/competitor-research/assistant/feedback",
+      "/competitor-research/assistant/correct",
+      "/competitor-research/assistant/queue",
+    ]) {
+      await expect(routes.get(path)!.handler(ctx({ body: {} }))).rejects.toThrow(/COMPETITOR_ASSISTANT_V1/);
+    }
+  });
+
+  it("answers from the retained evidence behind the flag: verbatim question, corrections with their reason, tenant isolation", async () => {
+    process.env.COMPETITOR_ASSISTANT_V1 = "true";
+    process.env.OPS_STORE_PATH = dir();
+    try {
+      const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+      const panelId = created.panel.id;
+      await routes.get("/competitor-research/panel/add-competitor")!.handler(ctx({ body: { id: panelId, domain: "rival.fr" } }));
+      const set = createKeywordSet("acme", "Offre CRM");
+      addKeywordsToSet("acme", set.id, "manual", [{ keyword: "crm pour pme" }, { keyword: "logiciel crm" }, { keyword: "comparatif crm" }]);
+      await routes.get("/competitor-research/observations/import")!.handler(ctx({ body: {
+        panelId,
+        engine: "google", market: "FR", locale: "fr-FR", device: "all", depth: 10,
+        windowStart: "2026-10-02", windowEnd: "2026-10-31",
+        rows: [{ keyword: "crm pour pme", domain: "acme.fr", position: 4, observedAt: "2026-10-05", method: "serp-import" }],
+      } }));
+      await routes.get("/competitor-research/observations/import")!.handler(ctx({ body: {
+        panelId,
+        engine: "google", market: "FR", locale: "fr-FR", device: "all", depth: 10,
+        windowStart: COHORT.windowStart, windowEnd: COHORT.windowEnd,
+        rows: [
+          { keyword: "crm pour pme", domain: "rival.fr", position: 5, observedAt: "2026-11-05", method: "serp-import" },
+          { keyword: "logiciel crm", domain: "acme.fr", position: 2, observedAt: "2026-11-06", method: "serp-import" },
+          { keyword: "comparatif crm", domain: "acme.fr", position: 12, observedAt: "2026-11-07", method: "serp-import" },
+          { keyword: "comparatif crm", domain: "rival.fr", position: 2, observedAt: "2026-11-07", method: "serp-import" },
+        ],
+      } }));
+      await routes.get("/competitor-research/keyword-gap")!.handler(ctx({ body: {
+        panelId, keywordSetId: set.id, sampleMinimum: 1,
+        intents: { "crm pour pme": "transactional", "comparatif crm": "comparison" },
+      } })); // retains the computation the question is about
+
+      const ask = (body: Record<string, unknown>) => routes.get("/competitor-research/assistant/ask")!.handler(ctx({ body: { panelId, ...body } }));
+      await expect(ask({ questionKind: "invente-moi" })).rejects.toThrow(/Type de question inconnu/);
+      const explain = await ask({ questionKind: "explain-gap", questionVerbatim: "Explique-moi ce tableau d’écart" }) as { answer: AssistantAnswerRow; corrections: unknown[]; metricVersion: string; note: string };
+      expect(explain.metricVersion).toBe("assistant-answer-v1");
+      expect(explain.answer.questionKind).toBe("explain-gap");
+      expect(explain.answer.questionVerbatim).toBe("Explique-moi ce tableau d’écart"); // verbatim, never parsed
+      expect(explain.answer.helpful).toBeNull();
+      expect(explain.answer.evidence.length).toBeGreaterThan(0); // every claim carries its retained evidence
+      expect((explain.answer.summary.match(/\./g) ?? []).length).toBeLessThanOrEqual(3); // three sentences, deterministic
+      expect(explain.answer.actions.every((action) => action.status === "proposed" && action.evidenceIds.length > 0)).toBe(true);
+      expect(explain.note).toMatch(/COMPETITOR_ASSISTANT_V1/);
+      expect(explain.corrections).toEqual([]);
+      const explainAgain = await ask({ questionKind: "explain-gap" }) as { answer: AssistantAnswerRow };
+      expect(explainAgain.answer.answerId).toBe(explain.answer.answerId); // same structured question, same identifiers
+      const top = await ask({ questionKind: "prioritise", intent: "transactional", limit: 2 }) as { answer: AssistantAnswerRow };
+      expect(top.answer.actions.length).toBeGreaterThan(0);
+      expect(top.answer.actions.length).toBeLessThanOrEqual(2);
+      await expect(ask({ questionKind: "prioritise", intent: "blabla" })).rejects.toThrow(/Intention inconnue/);
+
+      delete process.env.COMPETITOR_AI_V1; // the AI module stays off: no AI data is read, never a proof of absence
+      const sov = await ask({ questionKind: "compare-ai-sov", competitorDomain: "rival.fr" }) as { answer: AssistantAnswerRow };
+      expect(sov.answer.evidence).toEqual([]);
+      expect(sov.answer.unknowns[0].reason).toMatch(/COMPETITOR_AI_V1/);
+      await expect(ask({ questionKind: "compare-ai-sov" })).rejects.toThrow(/Domaine concurrent requis/);
+      await expect(ask({ questionKind: "compare-ai-sov", competitorDomain: "inconnu.fr" })).rejects.toThrow(/non déclaré/);
+
+      importConfirmedFacts("acme", panelId, [{ factText: "Acme CRM intègre la facturation", source: "Page tarifs acme.fr" }]);
+      const brief = await ask({ questionKind: "draft-brief", topic: "Facturation CRM" }) as { answer: AssistantAnswerRow };
+      expect(brief.answer.evidence[0]).toMatchObject({ method: "confirmed-fact" });
+      const unsupported = await ask({ questionKind: "draft-brief", topic: "Sujet sans fait" }) as { answer: AssistantAnswerRow };
+      expect(unsupported.answer.summary).toMatch(/Unsupported/);
+      await expect(ask({ questionKind: "draft-brief" })).rejects.toThrow(/Sujet requis/);
+
+      const audit = await ask({ questionKind: "audit-tracking", keywordSetId: set.id }) as { answer: AssistantAnswerRow };
+      expect(audit.answer.summary).toMatch(/Conflitants possibles/); // the confounders checklist, never a causal claim
+      expect(audit.answer.summary).toMatch(/jamais une affirmation de causalité/);
+      expect(audit.answer.target).toMatch(/^tracking:/);
+      await expect(ask({ questionKind: "audit-tracking" })).rejects.toThrow(/ensemble de mots-clés déclaré/);
+
+      const feedback = () => routes.get("/competitor-research/assistant/feedback")!.handler(ctx({ body: { answerId: explain.answer.answerId, helpful: "confirmed" } }));
+      const confirmedAnswer = await feedback() as { answer: AssistantAnswerRow };
+      expect(confirmedAnswer.answer.helpful).toBe("confirmed");
+      await expect(routes.get("/competitor-research/assistant/feedback")!.handler(ctx({ body: { answerId: explain.answer.answerId, helpful: "corrected" } }))).rejects.toThrow(/correction passe par/);
+      await expect(routes.get("/competitor-research/assistant/correct")!.handler(ctx({ body: { answerId: explain.answer.answerId, claim: "Le mot-clé est fort", correction: "Il est partagé", reason: "" } }))).rejects.toThrow(/Motif requis/);
+      const corrected = await routes.get("/competitor-research/assistant/correct")!.handler(ctx({ body: { answerId: explain.answer.answerId, claim: "Le mot-clé est fort", correction: "Il est partagé", reason: "Relecture du panneau" } })) as { correction: { correctionId: string; reason: string }; answer: AssistantAnswerRow; corrections: unknown[] };
+      expect(corrected.answer.helpful).toBe("corrected");
+      expect(corrected.correction.reason).toBe("Relecture du panneau"); // the mandatory reason is retained
+      expect(corrected.corrections).toHaveLength(1);
+      const after = await ask({ questionKind: "explain-gap" }) as { corrections: unknown[] };
+      expect(after.corrections).toHaveLength(1); // the correction travels with the panel's next answers
+
+      const queue = await routes.get("/competitor-research/assistant/queue")!.handler(ctx({ body: { panelId } })) as { answers: AssistantAnswerRow[]; corrections: unknown[]; metricVersion: string };
+      expect(queue.metricVersion).toBe("assistant-answer-v1");
+      expect(queue.answers.length).toBeGreaterThan(0);
+      expect(queue.corrections).toHaveLength(1);
+
+      const blogilvista = { tenant: { id: "blogilvista", domains: ["blogilvista.fr"], gscProperties: [] } };
+      await expect(routes.get("/competitor-research/assistant/ask")!.handler(ctx({ tenancy: blogilvista, body: { panelId, questionKind: "explain-gap" } }))).rejects.toThrow(/introuvable/); // tenant isolation
+      await expect(routes.get("/competitor-research/assistant/correct")!.handler(ctx({ tenancy: blogilvista, body: { answerId: explain.answer.answerId, claim: "x", correction: "y", reason: "z" } }))).rejects.toThrow(/introuvable/);
+    } finally {
+      delete process.env.COMPETITOR_ASSISTANT_V1;
     }
   });
 });
