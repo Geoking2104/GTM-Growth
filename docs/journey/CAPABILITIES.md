@@ -18,14 +18,18 @@ in the reviewed source. It does not mean deployed, connected or accepted by a li
 
 ## Capabilities by journey
 
-Release review **0.24.0** · **2026-12-17**. The Competitor Research Studio
-(CR-01..CR-22) is available in source: declared panels, authorized bounded
-imports, deterministic versioned metrics and member-level screens across
-twelve competitor questions, nine read-only `competitor_*` MCP reads, the
-marketing and technical guides with their limits, and the fail-closed
-`COMPETITOR_ADS_V1` and `COMPETITOR_AI_V1` flags (default off, AI budget
-default 0, no API collection in the module). Publication and runtime
-activation require their own evidence. [Upgrade guide](../UPGRADING.md)
+Release review **0.25.0** · **2026-12-17**. The Competitor Research Studio
+position tracking alerts completion (CR-24..CR-27, PRs #282..#285) is
+available in source on top of the studio reviewed in 0.24.0: the five alert
+kinds of `position-tracking-v2` (3+ warning, 10+ critical,
+new-competitor-top-3, competitor content change on a declared URL change
+only — a change under the same URL is unobservable and never guessed — and
+the panel-level AI SoV drop over human-validated mentions behind
+`COMPETITOR_AI_V1`, with explicit numerators and denominators, never a
+proof of absence), the bilingual console rendering with honest `aiSov`
+coverage notes, the marketing and technical guides, the capability register
+increment and the CHANGELOG repair. Publication and runtime activation
+require their own evidence. [Upgrade guide](../UPGRADING.md)
 
 Increment of **17 December 2026 (Europe/Paris)**: the
 [Competitor Research Studio](../technical/COMPETITOR-RESEARCH.md) is
