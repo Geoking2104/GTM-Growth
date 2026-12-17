@@ -8,7 +8,7 @@ links come from, are we gaining or losing, what do they run in ads, what do
 AI engines say about them* — from evidence your team imports and controls.
 It never scrapes, never guesses and never invents a number: every figure is an
 observation with its source, its date and its denominator, and an absence is
-reported as **Unknown**, never as a zero. Implemented in source (CR-01..CR-20);
+reported as **Unknown**, never as a zero. Implemented in source (CR-01..CR-25);
 activation requires the feature flags below and a deployment.
 
 ## What a team gets
@@ -19,7 +19,7 @@ activation requires the feature flags below and a deployment.
 | Where do they stand overall? | Atlas: per-domain overview where every KPI shows its denominator and window — no Authority Score, competitor traffic never shown as Measured |
 | Which keywords do they hold that we do not? | Keyword gap: five gap types inside one matched cohort, with a transparent opportunity hypothesis and no invented volume |
 | Where do their links come from? | Backlink analytics and backlink gap from imported samples, with the confirmed-editorial / host-graph distinction and a CRM prospect draft that requires a public proof |
-| Are we gaining or losing? | Position tracking on strictly comparable windows, with alerts and before/after evidence, never a causal claim |
+| Are we gaining or losing? | Position tracking on strictly comparable windows, with five alert kinds (3+ warning, 10+ critical, new top-3 entry, competitor declared page change, AI SoV drop behind a flag on validated mentions) and before/after evidence, never a causal claim |
 | How big is the market? | Traffic and market: your traffic can be Measured (GA4/GSC), competitor traffic stays Estimated with its method, market size is only ever imported |
 | What do they run in search ads? | Ad copies kept verbatim, observed paid keywords, spend only imported with its source and range |
 | What do they sell on Shopping? | PLA product and offer cards with prices always "observed on [date] via [source]", never a current price |

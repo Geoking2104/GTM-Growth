@@ -28,6 +28,32 @@
   can say so, and while the flag is off no AI data is read at all. Alert
   counts carry the two new kinds and the tracking note states the honest
   limits of both alerts.
+- Competitor Research Studio: position tracking alerts console UI (CR-25):
+  the five alert kinds of `position-tracking-v2` are rendered in the
+  console in FR and EN: a competitor content change alert names the
+  declared URL change (before → after) of the competitor's tracked page,
+  and the panel-level AI SoV drop alert shows its explicit before/after
+  numerators and denominators over validated mentions, each kind with its
+  own comparability and confounder notes and a suggested action draft
+  never executed from GTM Growth. The no-alert message honestly covers the
+  five kinds, the response's `aiSov` coverage is rendered verbatim
+  (included only behind `COMPETITOR_AI_V1`, with the window reason when a
+  window has no validated mention, or the disabled-flag reason while the
+  flag is off), and the section header names `position-tracking-v2`.
+- Competitor Research Studio: documentation update and CHANGELOG repair (CR-26):
+  the technical guide documents `position-tracking-v2` and its five alert
+  kinds (3+ warning, 10+ critical, new-competitor-top-3, competitor content
+  change on a declared URL change only — a change under the same URL is
+  unobservable and never guessed — and the panel-level AI SoV drop over
+  validated mentions behind `COMPETITOR_AI_V1`, with explicit numerators
+  and denominators), and the marketing guide extends the position tracking
+  answer with the five alert kinds; both guides now reference CR-01..CR-25.
+  A historical CHANGELOG block-transfer defect is repaired in the 0.24.0
+  section: the CR-05 and CR-06 entry bodies are restored under their own
+  headings — the CR-05 body had drifted under the CR-06 heading and was
+  truncated mid-sentence — and the truncated sentence is completed (the
+  read-only `competitor_position_tracking` tool exposes the tracking to
+  the competition MCP, tenant-scoped).
 
 ## [0.24.0] - 2026-12-17
 
@@ -146,17 +172,6 @@
   evidence. Labels are FR/EN, badges pair colour and text, and the table
   is keyboard navigable with ARIA labels.
 - Competitor Research Studio: position tracking vs competitors (CR-05):
-- Competitor Research Studio: position tracking console UI (CR-06):
-  the studio screens of the position tracking built in CR-05, in the
-  panel view of the competition research tab: a cohort window
-  selector, a measured-change table where a positive difference is a
-  position lost and an unmatched pair stays Unknown with its reason
-  (never a zero), an equal-window history per keyword (never merged
-  into one chart), alerts on strictly comparable pairs carrying their
-  before/after positions and evidence identifiers with suggested
-  action drafts (never auto-executed), and a refusal on an
-  incomparable previous window listing the incompatibilities with a
-  one-click reuse of an observed window.
   the deterministic, versioned position tracking
   (`position-tracking-v1`) of a declared keyword set across two strictly
   comparable windows, from retained authorized imports only. A change is
@@ -187,6 +202,18 @@
   per-keyword history, equal windows only, never merged across cohorts.
   A read-only tool
   (`competitor_position_tracking`) exposes the tracking to the
+  competition MCP (read-only, tenant-scoped).
+- Competitor Research Studio: position tracking console UI (CR-06):
+  the studio screens of the position tracking built in CR-05, in the
+  panel view of the competition research tab: a cohort window
+  selector, a measured-change table where a positive difference is a
+  position lost and an unmatched pair stays Unknown with its reason
+  (never a zero), an equal-window history per keyword (never merged
+  into one chart), alerts on strictly comparable pairs carrying their
+  before/after positions and evidence identifiers with suggested
+  action drafts (never auto-executed), and a refusal on an
+  incomparable previous window listing the incompatibilities with a
+  one-click reuse of an observed window.
 - Competitor Research Studio: competitor atlas / domain overview (CR-07):
   the deterministic, versioned atlas (`atlas-v1`) of the panel: observed,
   shared and missing keywords per domain in one matched cohort with the
