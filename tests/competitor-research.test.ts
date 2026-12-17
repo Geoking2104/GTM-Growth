@@ -767,7 +767,12 @@ describe("position-tracking-v2 engine (CR-05, CR-24)", () => {
     expect(change).toMatchObject({ keyword: "crm pme", domain: "rival.fr", fromUrl: "https://rival.fr/crm", toUrl: "https://rival.fr/crm-v2", fromPosition: 4, toPosition: 4 });
     expect(change.evidenceIds).toEqual(["prev-rival", "now-rival"]); // before/after evidence travels with the alert
     expect(computation.summary.alertCounts).toEqual({ warning: 0, critical: 0, "new-competitor-top-3": 0, "competitor-content-change": 1, "ai-sov-drop": 0 });
-    expect(computation.rows.find((row) => row.keyword === "comparatif")!.pairNotes).toEqual([]); // a null declared page is not an incompatibility: the pair is measured, only the page is unknown
+    // A null declared page is not an incompatibility: the rival.fr pair is measured (no note), only the page is unknown.
+    // The other panel domains honestly disclose that they have no observation for this keyword in either window.
+    expect(computation.rows.find((row) => row.keyword === "comparatif")!.pairNotes).toEqual([
+      { domain: "acme.fr", reason: "aucune observation dans aucune des deux fenêtres" },
+      { domain: "autre.fr", reason: "aucune observation dans aucune des deux fenêtres" },
+    ]);
     const again = computePositionTracking(input);
     expect(again.alerts.map((alert) => alert.alertId)).toEqual(computation.alerts.map((alert) => alert.alertId)); // deterministic identifiers
   });
