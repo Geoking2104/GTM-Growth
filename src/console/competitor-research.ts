@@ -1789,7 +1789,7 @@ export function computeAiVisibility(input: {
   // Mentions table rows with the deterministic local judge (answer-judge-v1).
   const mentions: AiViewMentionRow[] = [...input.mentions]
     .filter((mention) => domains.includes(mention.brand))
-    .map((mention) => {
+    .map((mention): AiViewMentionRow => {
       const answer = answersById.get(mention.answerId) ?? null;
       // The judge runs on the verbatim answer text with the operator-declared aliases: deterministic, local, never a model call.
       const verdict = answer ? judgeResponse({ answer: answer.answerText }, { name: mention.brand, aliases: mention.brandAliases }, judgeBrands) : null;
