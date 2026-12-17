@@ -15,6 +15,7 @@ import type { ConsoleRoute, HandlerContext } from "./util.js";
 import { str, num } from "./util.js";
 import { tenantOwnsUrl } from "../tenants/store.js";
 import { getKeywordSet } from "./keyword-sets-store.js";
+import { ANSWER_JUDGE_VERSION, CONFIDENCE_MIN_MEDIUM, judgeResponse, sampleConfidence, type ConfidenceLevel, type JudgeBrand, type Sentiment } from "./answer-metrics.js";
 import {
   ATLAS_METRIC_VERSION,
   BACKLINK_GAP_METRIC_VERSION,
@@ -33,6 +34,7 @@ import {
   TOP_PAGES_METRIC_VERSION,
   TRAFFIC_IMPORT_MAX,
   TRAFFIC_MARKET_METRIC_VERSION,
+  AI_METRIC_VERSION,
   DISPLAY_METRIC_VERSION,
   createBacklinkProspect,
   importAdObservations,
@@ -48,6 +50,15 @@ import {
   listAdCopies,
   listAdObservations,
   listAdSpends,
+  addAiCohortPrompts,
+  approveAiCohort,
+  archiveAiCohort,
+  createAiCohort,
+  importAiAnswers,
+  listAiAnswers,
+  listAiCohorts,
+  listAiMentions,
+  reviewAiMention,
   listConfirmedFacts,
   listCreatives,
   listCreativeClaims,
@@ -84,6 +95,16 @@ import {
   type AdObservationRow,
   type AdSpendRow,
   type AdsMethod,
+  type AiAnswerInput,
+  type AiAnswerRow,
+  type AiCohortRow,
+  type AiCohortStatus,
+  type AiEngine,
+  type AiHumanReview,
+  type AiMentionRow,
+  type AiPromptDraft,
+  type AiPromptSource,
+  type AiPromptStatus,
   type ConfirmedFactRow,
   type CreativeClaimRow,
   type CreativeInput,
@@ -1621,6 +1642,316 @@ export function computeDisplay(input: {
   };
 }
 
+
+/* ---------------- aivisibility-v1 engine (CR-19) ---------------- */
+
+/** The AI visibility competitor module is behind an explicit, fail-closed
+ * flag: off unless the operator sets COMPETITOR_AI_V1=true. A missing or
+ * mistyped value never enables the module. The declared per-day API call
+ * budget defaults to 0 — and no API collection exists in this module anyway:
+ * answers only ever enter through an operator-triggered import. */
+export function aiFlagEnabled(): boolean {
+  return String(process.env.COMPETITOR_AI_V1 ?? "").trim().toLowerCase() === "true";
+}
+
+/** One prompt pool row: the prompt, its intent and locale, its cohort status
+ * and its own status. A prompt from the template bank or the local generator
+ * is a labelled hypothesis; it only becomes tracked when a retained answer
+ * references it. */
+export interface AiPoolPromptRow {
+  promptId: string;
+  text: string;
+  intent: string;
+  locale: string;
+  cohortId: string;
+  cohortStatus: AiCohortStatus;
+  source: AiPromptSource;
+  status: AiPromptStatus;
+}
+
+/** One mentions-table row: the verbatim claim, its engine and answer date,
+ * its citation (null = a reported gap, never an invented citation), the host
+ * classification of the cited host, its human review and the deterministic
+ * judge verdict. The sentiment comes from the versioned local judge
+ * `answer-judge-v1` on the verbatim answer text — it is a labelled heuristic
+ * with its numerator and denominator, never a verdict. */
+export interface AiViewMentionRow {
+  mentionId: string;
+  answerId: string;
+  promptId: string | null;
+  promptText: string | null;
+  engine: AiEngine;
+  observedAt: string;
+  brand: string;
+  isOwn: boolean;
+  claimVerbatim: string;
+  citationUrl: string | null;
+  citationHost: string | null;
+  hostClass: "own" | "competitor" | "third-party" | null;
+  humanReview: AiHumanReview;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  reviewFacts: string[];
+  sentiment: Sentiment | null;
+  /** Never high: a mention stays an observation, not a measurement. */
+  confidence: "low" | "medium" | null;
+  evidenceId: string;
+}
+
+/** A metric with its explicit numerator and denominator; the value is null
+ * when the denominator is zero — never a guessed zero. */
+export interface AiRational {
+  value: number | null;
+  numerator: number;
+  denominator: number;
+}
+
+/** One competitor comparison row: Share of Voice (validated mentions only),
+ * citation rate, recommendation prominence and sentiment, each with its
+ * explicit numerator and denominator. */
+export interface AiBrandComparisonRow {
+  brand: string;
+  isOwn: boolean;
+  sov: AiRational;
+  citationRate: AiRational;
+  recommendationProminence: AiRational;
+  sentiment: { positive: number; negative: number; mixed: number; unknown: number; net: number | null };
+  validatedMentions: number;
+}
+
+export interface AiVisibilityComputation {
+  computationId: string;
+  panelId: string;
+  panelVersion: number;
+  metricVersion: string;
+  judgeVersion: string;
+  promptPool: AiPoolPromptRow[];
+  mentions: AiViewMentionRow[];
+  /** Only confirmed mentions ever count. The formula is always shown:
+   * SoV = mentions validées de la marque / mentions validées totales du panneau. */
+  sov: { formula: string; totalValidated: number; brands: Array<{ brand: string; sov: AiRational }> };
+  /** Per engine, never pooled across engines or origins. */
+  sovByEngine: Array<{ engine: AiEngine; validated: number; sampleConfidence: { level: ConfidenceLevel; responses: number; minimumMedium: number; minimumHigh: number }; brands: Array<{ brand: string; sov: AiRational }> }>;
+  citationGap: {
+    hosts: Array<{ host: string; class: "own" | "competitor" | "third-party"; validatedMentions: number }>;
+    ownHosts: string[];
+    competitorHosts: string[];
+    thirdPartyHosts: string[];
+    /** Validated mentions without a covering citation: reported gaps, never invented citations. */
+    mentionsWithoutCitation: Array<{ mentionId: string; brand: string; claimVerbatim: string }>;
+  };
+  comparison: AiBrandComparisonRow[];
+  /** The declared per-day budgets of the panel's cohorts. used stays 0: no
+   * API collection exists in this module, nothing is ever charged. */
+  budget: Array<{ cohortId: string; status: AiCohortStatus; budgetPerDay: number; used: number }>;
+  unknownReason: string | null;
+  confidence: "low" | "medium";
+  summary: { cohorts: number; prompts: number; answers: number; mentions: number; validated: number; pending: number; rejected: number };
+}
+
+const aiRational = (numerator: number, denominator: number): AiRational => ({ value: denominator > 0 ? numerator / denominator : null, numerator, denominator });
+
+/** Lowercase host of a retained citation URL (validated at import, never invented here). */
+const safeHost = (url: string): string | null => { try { return new URL(url).hostname.toLowerCase() || null; } catch { return null; } };
+
+const hostOfClass = (host: string, ownDomain: string, competitorDomains: string[]): "own" | "competitor" | "third-party" => {
+  if (host === ownDomain || host.endsWith("." + ownDomain)) return "own";
+  if (competitorDomains.some((domain) => host === domain || host.endsWith("." + domain))) return "competitor";
+  return "third-party";
+};
+
+/** Deterministic AI visibility competitor view (`aivisibility-v1`, judged by
+ * `answer-judge-v1`) from the retained operator imports only. Pure and
+ * deterministic: same panel version and same retained evidence → byte-identical
+ * rows. Only human-validated mentions ever count in the Share of Voice, with
+ * the formula and the denominator always shown; engines are never pooled; a
+ * mention without a covering citation is a reported gap, never an invented
+ * citation; prominence and sentiment come from the versioned local judge and
+ * are labelled heuristics, never verdicts. Without an import the view answers
+ * Unknown, never zero. */
+export function computeAiVisibility(input: {
+  panel: CompetitorPanelRow;
+  cohorts: AiCohortRow[];
+  answers: AiAnswerRow[];
+  mentions: AiMentionRow[];
+}): AiVisibilityComputation {
+  const panel = input.panel;
+  const ownDomain = panel.ownDomain;
+  const competitorDomains = panel.competitors.map((c) => c.domain);
+  const domains = [ownDomain, ...competitorDomains];
+  const judgeBrands: JudgeBrand[] = domains.map((domain) => ({ name: domain }));
+  const answersById = new Map(input.answers.map((answer) => [answer.answerId, answer]));
+  const promptById = new Map<string, { text: string; cohortId: string }>();
+  for (const cohort of input.cohorts) {
+    for (const prompt of cohort.prompts) promptById.set(prompt.promptId, { text: prompt.text, cohortId: cohort.cohortId });
+  }
+
+  // Mentions table rows with the deterministic local judge (answer-judge-v1).
+  const mentions: AiViewMentionRow[] = [...input.mentions]
+    .filter((mention) => domains.includes(mention.brand))
+    .map((mention) => {
+      const answer = answersById.get(mention.answerId) ?? null;
+      // The judge runs on the verbatim answer text with the operator-declared aliases: deterministic, local, never a model call.
+      const verdict = answer ? judgeResponse({ answer: answer.answerText }, { name: mention.brand, aliases: mention.brandAliases }, judgeBrands) : null;
+      const citationHost = mention.citationUrl ? safeHost(mention.citationUrl) : null;
+      return {
+        mentionId: mention.mentionId,
+        answerId: mention.answerId,
+        promptId: answer?.promptId ?? null,
+        promptText: answer ? (promptById.get(answer.promptId)?.text ?? null) : null,
+        engine: (answer?.engine ?? "imported") as AiEngine,
+        observedAt: answer?.observedAt ?? "",
+        brand: mention.brand,
+        isOwn: mention.brand === ownDomain,
+        claimVerbatim: mention.claimVerbatim, // verbatim, never rewritten
+        citationUrl: mention.citationUrl,
+        citationHost,
+        hostClass: citationHost ? hostOfClass(citationHost, ownDomain, competitorDomains) : null,
+        humanReview: mention.humanReview,
+        reviewedBy: mention.reviewedBy,
+        reviewedAt: mention.reviewedAt,
+        reviewFacts: mention.reviewFacts, // each review names its facts, correctable per claim
+        sentiment: verdict?.mentioned ? verdict.sentiment : null, // never invented: null when the brand is not in the answer text
+        confidence: mention.humanReview === "rejected" ? null : mention.humanReview === "confirmed" ? (mention.citationUrl ? "medium" : "low") : "low",
+        evidenceId: mention.evidenceId,
+      };
+    })
+    .sort((a, b) => (b.observedAt || "").localeCompare(a.observedAt || "") || a.mentionId.localeCompare(b.mentionId));
+
+  // Prompt pool: every cohort of the panel, every prompt, statuses never flipped by a caller.
+  const promptPool: AiPoolPromptRow[] = [];
+  for (const cohort of [...input.cohorts].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.cohortId.localeCompare(b.cohortId))) {
+    for (const prompt of [...cohort.prompts].sort((a, b) => a.norm.localeCompare(b.norm) || a.promptId.localeCompare(b.promptId))) {
+      promptPool.push({
+        promptId: prompt.promptId,
+        text: prompt.text,
+        intent: prompt.intent,
+        locale: cohort.locale,
+        cohortId: cohort.cohortId,
+        cohortStatus: cohort.status,
+        source: prompt.source,
+        status: prompt.status,
+      });
+    }
+  }
+
+  // Share of Voice: validated mentions only, formula always shown, engines never pooled.
+  const validated = mentions.filter((mention) => mention.humanReview === "confirmed");
+  const pending = mentions.filter((mention) => mention.humanReview === "pending").length;
+  const rejected = mentions.filter((mention) => mention.humanReview === "rejected").length;
+  const sovBrands = domains.map((domain) => ({
+    brand: domain,
+    sov: aiRational(validated.filter((mention) => mention.brand === domain).length, validated.length),
+  }));
+  const engines = [...new Set(input.answers.map((answer) => answer.engine))].sort();
+  const sovByEngine = engines.map((engine) => {
+    const engineMentions = validated.filter((mention) => mention.engine === engine);
+    return {
+      engine,
+      validated: engineMentions.length,
+      sampleConfidence: sampleConfidence(engineMentions.length),
+      brands: domains.map((domain) => ({
+        brand: domain,
+        sov: aiRational(engineMentions.filter((mention) => mention.brand === domain).length, engineMentions.length),
+      })),
+    };
+  });
+
+  // Citation gap: hosts of validated mentions, classified own / competitor / third-party.
+  const hostCounts = new Map<string, { class: "own" | "competitor" | "third-party"; validatedMentions: number }>();
+  for (const mention of validated) {
+    if (!mention.citationHost) continue; // a mention without a citation is a gap, never an invented citation
+    const host = mention.citationHost;
+    const entry = hostCounts.get(host) ?? { class: hostOfClass(host, ownDomain, competitorDomains), validatedMentions: 0 };
+    entry.validatedMentions += 1;
+    hostCounts.set(host, entry);
+  }
+  const hosts = [...hostCounts.entries()]
+    .map(([host, entry]) => ({ host, ...entry }))
+    .sort((a, b) => a.class.localeCompare(b.class) || a.host.localeCompare(b.host));
+
+  // Competitor comparison: SoV, citation rate, prominence and sentiment, each
+  // with its explicit numerator and denominator, judged by answer-judge-v1.
+  const comparison: AiBrandComparisonRow[] = domains.map((domain) => {
+    const brandValidated = validated.filter((mention) => mention.brand === domain);
+    const cited = brandValidated.filter((mention) => mention.citationUrl !== null);
+    // Prominence: mean earliness of the brand's first occurrence over the validated mentions the judge found in their answer text.
+    let prominenceSum = 0;
+    let prominenceCount = 0;
+    for (const mention of brandValidated) {
+      const answer = answersById.get(mention.answerId);
+      if (!answer) continue;
+      const verdict = judgeResponse({ answer: answer.answerText }, { name: mention.brand, aliases: input.mentions.find((m) => m.mentionId === mention.mentionId)?.brandAliases ?? [] }, judgeBrands);
+      if (!verdict.mentioned || verdict.firstPosition === null) continue;
+      if (answer.answerText.length > 0) {
+        prominenceSum += 1 - verdict.firstPosition / answer.answerText.length;
+        prominenceCount += 1;
+      }
+    }
+    const sentiment = { positive: 0, negative: 0, mixed: 0, unknown: 0, net: null as number | null };
+    for (const mention of brandValidated) {
+      if (mention.sentiment === "positive") sentiment.positive += 1;
+      else if (mention.sentiment === "negative") sentiment.negative += 1;
+      else if (mention.sentiment === "mixed") sentiment.mixed += 1;
+      else sentiment.unknown += 1;
+    }
+    sentiment.net = brandValidated.length ? (sentiment.positive - sentiment.negative) / brandValidated.length : null;
+    return {
+      brand: domain,
+      isOwn: domain === ownDomain,
+      sov: aiRational(brandValidated.length, validated.length),
+      citationRate: aiRational(cited.length, brandValidated.length),
+      recommendationProminence: aiRational(prominenceSum, prominenceCount),
+      sentiment,
+      validatedMentions: brandValidated.length,
+    };
+  });
+
+  const everyDomainMentioned = domains.every((domain) => mentions.some((mention) => mention.brand === domain));
+  return {
+    computationId: hash(`${panel.id}|${panel.version}|ai-visibility|${input.cohorts.length}|${input.answers.length}|${input.mentions.length}`).slice(0, 32),
+    panelId: panel.id,
+    panelVersion: panel.version,
+    metricVersion: AI_METRIC_VERSION,
+    judgeVersion: ANSWER_JUDGE_VERSION,
+    promptPool,
+    mentions,
+    sov: {
+      formula: "SoV = mentions validées de la marque / mentions validées totales du panneau",
+      totalValidated: validated.length,
+      brands: sovBrands,
+    },
+    sovByEngine,
+    citationGap: {
+      hosts,
+      ownHosts: hosts.filter((host) => host.class === "own").map((host) => host.host),
+      competitorHosts: hosts.filter((host) => host.class === "competitor").map((host) => host.host),
+      thirdPartyHosts: hosts.filter((host) => host.class === "third-party").map((host) => host.host),
+      mentionsWithoutCitation: validated
+        .filter((mention) => mention.citationUrl === null)
+        .map((mention) => ({ mentionId: mention.mentionId, brand: mention.brand, claimVerbatim: mention.claimVerbatim })),
+    },
+    comparison,
+    budget: [...input.cohorts]
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.cohortId.localeCompare(b.cohortId))
+      .map((cohort) => ({ cohortId: cohort.cohortId, status: cohort.status, budgetPerDay: cohort.budgetPerDay, used: 0 })),
+    unknownReason: input.answers.length
+      ? null
+      : "aucune réponse IA importée : la visibilité IA des concurrents reste Unknown, jamais devinée, jamais inventée",
+    // Medium only on a validated sample of at least the medium minimum, with every declared domain mentioned.
+    confidence: validated.length >= CONFIDENCE_MIN_MEDIUM && everyDomainMentioned ? "medium" : "low",
+    summary: {
+      cohorts: input.cohorts.length,
+      prompts: promptPool.length,
+      answers: input.answers.length,
+      mentions: mentions.length,
+      validated: validated.length,
+      pending,
+      rejected,
+    },
+  };
+}
+
 /* ---------------- console routes ---------------- */
 
 const tenantOf = (ctx: HandlerContext) => {
@@ -1649,6 +1980,10 @@ const TOP_PAGES_NOTE = "Vue pages de contenu calculée en local à partir des ob
 const DISPLAY_IMPORT_NOTE = "Import de créatifs autorisé, borné et déclenché par vous (fichier manuel, URL importée explicitement ou API via l’opérateur) : aucun téléchargement automatique depuis un réseau publicitaire, aucun scraping, aucune collecte autonome. Les créatifs (display, vidéo, social) sont conservées verbatim avec leur méthode et leurs dates : une observation datée gagne un sighting, le texte ne change jamais ; la même ligne deux fois est un doublon signalé avec le créatif conservé, jamais fusionné. Les affirmations sont importées verbatim et reliées à leur créatif, toujours étiquetées « affirmation dans un créatif, pas un fait vérifié » : sans fait confirmé qui la couvre, une affirmation est signalée pour relecture, jamais accusée automatiquement. La vignette n’est jamais récupérée par GTM Growth : elle n’existe que si vous l’importez explicitement.";
 const DISPLAY_FACTS_NOTE = "Faits confirmés déclarés par vous, verbatim avec leur source : jamais devinés, jamais extraits automatiquement. Ils servent uniquement de référence de comparaison aux affirmations des créatifs ; les doublons (fait normalisé identique) sont signalés avec le fait conservé, jamais fusionnés.";
 const DISPLAY_NOTE = "Vue display calculée en local à partir des créatifs importés : cartes verbatim avec leur historique de sightings, leurs affirmations verbatim reliées et leur comparaison déterministe aux faits confirmés déclarés (une affirmation est couverte si un fait confirmé la contient, sinon elle est signalée pour relecture, jamais accusée automatiquement). Aucune dépense, aucun volume d’impressions, aucune portée n’est jamais estimé ici. Sans import, tout reste Unknown, jamais zéro. Le module créatifs vit derrière le drapeau COMPETITOR_ADS_V1 (Phase 2 : annonces + PLA + créatifs), désactivé par défaut.";
+const AI_COHORT_NOTE = "Chaque prompt issu de la banque de modèles (template-bank) ou du générateur local est étiqueté Hypothèse ; un prompt manuel est votre propre formulation, jamais une hypothèse. Rien n’est collecté ici : la cohorte reste une hypothèse jusqu’à l’approbation administrateur qui déclare le budget journalier (0 par défaut : aucune collecte API n’existe dans ce module, aucun moteur n’est appelé, aucun scraping).";
+const AI_IMPORT_NOTE = "Import de réponses IA autorisé, borné et déclenché par vous (export Meteoria, Peec AI, Qwairy, Profound ou relevé manuel) : origine toujours « imported », l’origine « api » est refusée, aucun moteur n’est appelé, aucun scraping, aucune collecte autonome. Les réponses et mentions sont conservées verbatim, jamais réécrites ; chaque mention démarre en attente de relecture humaine ; une mention sans citation couvrante garde une citation absente (un écart signalé, jamais une citation inventée). Les doublons (cohorte, prompt, moteur, date, texte) sont signalés avec la réponse conservée, jamais fusionnés.";
+const AI_REVIEW_NOTE = "Relecture humaine d’une mention : confirmer ou rejeter, correctable par affirmation, chaque relecture nomme ses faits confirmés sourcés du panneau. Un faux positif ne reste jamais : une mention rejetée ne compte nulle part, seules les mentions confirmées comptent.";
+const AI_NOTE = "Vue de visibilité IA calculée en local à partir des réponses importées : part de voix uniquement sur les mentions validées (formule affichée : SoV = mentions validées de la marque / mentions validées totales du panneau), par moteur sans jamais mettre en commun les moteurs ni les origines. Une mention sans citation couvrante est un écart signalé, jamais une citation inventée. Proéminence et sentiment viennent du juge local déterministe answer-judge-v1, avec numérateur, dénominateur et confiance d’échantillon : jamais un verdict. Sans import, tout reste Unknown, jamais zéro. Le module vit derrière le drapeau COMPETITOR_AI_V1 (Phase 3), désactivé par défaut, budget par défaut 0.";
 
 /** Cohort from the request body, falling back to the panel's declared
  * engine/market/locale/device/depth when the request is less specific. */
@@ -2676,6 +3011,151 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
         note: DISPLAY_NOTE,
       };
     } },
+
+    /** AI visibility prompt cohort creation (flag-gated, member-level): a
+     * declared offer, locale, intent and measurement objective, status
+     * hypothesis, budget 0. Template-bank and local-generator prompts are
+     * labelled hypotheses; manual prompts are the operator's own words. */
+    { path: "/competitor-research/ai-visibility/cohort/create", needsUrl: false, handler: async (ctx) => {
+      if (!aiFlagEnabled()) throw new Error("Module IA non activé : définissez COMPETITOR_AI_V1=true pour activer les cohortes de prompts IA (désactivé par défaut, budget par défaut 0).");
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const prompts: AiPromptDraft[] = (Array.isArray(ctx.body.prompts) ? ctx.body.prompts : []).map((raw) => {
+        const row = (typeof raw === "string" ? { text: raw } : raw) as Record<string, unknown>;
+        return { text: typeof row.text === "string" ? row.text : "", intent: typeof row.intent === "string" ? row.intent : undefined, source: row.source };
+      });
+      const result = createAiCohort(tenant.id, panelId, {
+        offer: str(ctx.body.offer) ?? "",
+        locale: str(ctx.body.locale) ?? "",
+        intent: str(ctx.body.intent) ?? "",
+        measurementObjective: str(ctx.body.measurementObjective) ?? "",
+        prompts,
+      }, ctx.user?.sub ?? null);
+      return { ...result, note: AI_COHORT_NOTE };
+    } },
+
+    /** Prompt additions to one cohort (flag-gated, member-level); duplicates
+     * (normalized text) are reported with the kept prompt, never merged. */
+    { path: "/competitor-research/ai-visibility/cohort/prompts/add", needsUrl: false, handler: async (ctx) => {
+      if (!aiFlagEnabled()) throw new Error("Module IA non activé : définissez COMPETITOR_AI_V1=true pour activer les cohortes de prompts IA (désactivé par défaut, budget par défaut 0).");
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      const cohortId = str(ctx.body.cohortId);
+      if (!panelId || !cohortId) throw new Error("panelId et cohortId requis.");
+      const prompts: AiPromptDraft[] = (Array.isArray(ctx.body.prompts) ? ctx.body.prompts : []).map((raw) => {
+        const row = (typeof raw === "string" ? { text: raw } : raw) as Record<string, unknown>;
+        return { text: typeof row.text === "string" ? row.text : "", intent: typeof row.intent === "string" ? row.intent : undefined, source: row.source };
+      });
+      const result = addAiCohortPrompts(tenant.id, panelId, cohortId, prompts);
+      return { ...result, note: AI_COHORT_NOTE };
+    } },
+
+    /** Administrator approval (flag-gated): declares the per-day API call
+     * budget and moves the cohort to approved. A budget of 0 means no
+     * collection — and no collection exists in this module anyway. */
+    { path: "/competitor-research/ai-visibility/cohort/approve", needsUrl: false, adminOnly: true, handler: async (ctx) => {
+      if (!aiFlagEnabled()) throw new Error("Module IA non activé : définissez COMPETITOR_AI_V1=true pour activer les cohortes de prompts IA (désactivé par défaut, budget par défaut 0).");
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      const cohortId = str(ctx.body.cohortId);
+      if (!panelId || !cohortId) throw new Error("panelId et cohortId requis.");
+      const cohort = approveAiCohort(tenant.id, panelId, cohortId, num(ctx.body.budgetPerDay, 0, 0, 1000000), ctx.user?.sub ?? null);
+      return { cohort, note: AI_COHORT_NOTE };
+    } },
+
+    /** Administrator archive (flag-gated): a soft delete that keeps the
+     * retained evidence. */
+    { path: "/competitor-research/ai-visibility/cohort/archive", needsUrl: false, adminOnly: true, handler: async (ctx) => {
+      if (!aiFlagEnabled()) throw new Error("Module IA non activé : définissez COMPETITOR_AI_V1=true pour activer les cohortes de prompts IA (désactivé par défaut, budget par défaut 0).");
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      const cohortId = str(ctx.body.cohortId);
+      if (!panelId || !cohortId) throw new Error("panelId et cohortId requis.");
+      const cohort = archiveAiCohort(tenant.id, panelId, cohortId);
+      return { cohort, note: AI_COHORT_NOTE };
+    } },
+
+    /** Bounded operator-triggered AI answer import (flag-gated,
+     * member-level): Meteoria, Peec AI, Qwairy, Profound export or manual
+     * record only — origin always "imported", an "api" origin is refused
+     * fail-closed, no engine is called, nothing is scraped. Mentions are the
+     * operator's verbatim extraction and start pending human review. */
+    { path: "/competitor-research/ai-visibility/answers/import", needsUrl: false, handler: async (ctx) => {
+      if (!aiFlagEnabled()) throw new Error("Module IA non activé : définissez COMPETITOR_AI_V1=true pour activer les cohortes de prompts IA (désactivé par défaut, budget par défaut 0).");
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const rawRows = Array.isArray(ctx.body.rows) ? (ctx.body.rows as unknown[]) : [];
+      if (!rawRows.length) throw new Error("Au moins une réponse est requise.");
+      if (rawRows.length > 200) throw new Error("200 réponses maximum par import.");
+      const rows: AiAnswerInput[] = rawRows.map((raw) => {
+        const row = (typeof raw === "string" ? { answerText: raw } : raw) as Record<string, unknown>;
+        const mentions = (Array.isArray(row.mentions) ? row.mentions : []).map((mentionRaw) => {
+          const mention = (typeof mentionRaw === "string" ? { brand: mentionRaw, claimVerbatim: mentionRaw } : mentionRaw) as Record<string, unknown>;
+          return {
+            brand: typeof mention.brand === "string" ? mention.brand : "",
+            claimVerbatim: typeof mention.claimVerbatim === "string" ? mention.claimVerbatim : "",
+            citationUrl: typeof mention.citationUrl === "string" && mention.citationUrl.trim() ? mention.citationUrl : null,
+            brandAliases: Array.isArray(mention.brandAliases) ? (mention.brandAliases as unknown[]).filter((alias): alias is string => typeof alias === "string") : [],
+          };
+        });
+        return {
+          cohortId: typeof row.cohortId === "string" ? row.cohortId : "",
+          promptId: typeof row.promptId === "string" ? row.promptId : "",
+          engine: (typeof row.engine === "string" ? row.engine : "") as AiEngine,
+          origin: typeof row.origin === "string" ? row.origin : undefined,
+          answerText: typeof row.answerText === "string" ? row.answerText : "",
+          citations: Array.isArray(row.citations) ? (row.citations as unknown[]).filter((item): item is string => typeof item === "string" && item.trim().length > 0) : [],
+          observedAt: typeof row.observedAt === "string" ? row.observedAt : "",
+          collectionMode: typeof row.collectionMode === "string" ? row.collectionMode : "",
+          mentions,
+        };
+      });
+      const result = importAiAnswers(tenant.id, panelId, rows, ctx.user?.sub ?? null);
+      return { ...result, note: AI_IMPORT_NOTE };
+    } },
+
+    /** Human review of one mention (flag-gated, member-level): confirm or
+     * reject, correctable per claim, each review names its confirmed facts. */
+    { path: "/competitor-research/ai-visibility/mention/review", needsUrl: false, handler: async (ctx) => {
+      if (!aiFlagEnabled()) throw new Error("Module IA non activé : définissez COMPETITOR_AI_V1=true pour activer les cohortes de prompts IA (désactivé par défaut, budget par défaut 0).");
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      const mentionId = str(ctx.body.mentionId);
+      const decision = str(ctx.body.decision);
+      if (!panelId || !mentionId) throw new Error("panelId et mentionId requis.");
+      if (decision !== "confirm" && decision !== "reject") throw new Error("Décision de relecture invalide (confirm ou reject).");
+      const reviewFacts = Array.isArray(ctx.body.reviewFacts) ? (ctx.body.reviewFacts as unknown[]).filter((factId): factId is string => typeof factId === "string" && factId.trim().length > 0) : [];
+      const mention = reviewAiMention(tenant.id, panelId, mentionId, decision, ctx.user?.sub ?? null, reviewFacts);
+      return { mention, note: AI_REVIEW_NOTE };
+    } },
+
+    /** Deterministic AI visibility competitor view (`aivisibility-v1`, judged
+     * by `answer-judge-v1`, flag-gated): prompt pool, verbatim mentions with
+     * their human review, Share of Voice over validated mentions only with
+     * the formula and the denominator always shown, per-engine breakdown
+     * (never pooled), citation gap with own/competitor/third-party host
+     * classification, competitor comparison with explicit numerators and
+     * denominators. Without an import the view answers Unknown, never zero. */
+    { path: "/competitor-research/ai-visibility", needsUrl: false, handler: async (ctx) => {
+      if (!aiFlagEnabled()) throw new Error("Module IA non activé : définissez COMPETITOR_AI_V1=true pour activer les cohortes de prompts IA (désactivé par défaut, budget par défaut 0).");
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const panel = getCompetitorPanel(tenant.id, panelId);
+      if (panel.status !== "active") throw new Error("Panneau archivé : les preuves et calculs conservés restent consultables, aucune nouvelle comparaison.");
+      const computation = computeAiVisibility({
+        panel,
+        cohorts: listAiCohorts(tenant.id, panelId),
+        answers: listAiAnswers(tenant.id, panelId),
+        mentions: listAiMentions(tenant.id, panelId),
+      });
+      return {
+        panel: { id: panel.id, version: panel.version, ownDomain: panel.ownDomain, competitors: panel.competitors.map((c) => c.domain) },
+        ...computation, // carries metricVersion: AI_METRIC_VERSION and judgeVersion: ANSWER_JUDGE_VERSION
+        note: AI_NOTE,
+      };
+    } },
   ];
 }
-

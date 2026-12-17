@@ -414,6 +414,29 @@
   Without an import the view answers Unknown, never zero. FR/EN parity on
   every label, CSP-safe styling, member-level screens over member-level
   routes.
+- Competitor Research Studio: AI visibility competitor backend (CR-19):
+  prompt cohorts bound to a panel (declared offer, locale, intent and
+  measurement objective; template-bank and local-generator prompts labelled
+  Hypothesis by origin, manual prompts the operator's own words; a prompt only
+  becomes tracked when a retained answer references it), administrator
+  approval that declares the per-day API call budget (default 0: no API
+  collection exists in this module, no engine is called, no scraping), an
+  operator-triggered import of AI answers only (Meteoria, Peec AI, Qwairy,
+  Profound export or manual record; origin always "imported", an "api" origin
+  refused fail-closed, engines carried as labels never calls), verbatim
+  mentions with operator-declared brand aliases that all start pending human
+  review (confirm/reject correctable per claim, each review names its
+  confirmed sourced facts, a false positive never stays), and the
+  deterministic `aivisibility-v1` view judged by the versioned local judge
+  `answer-judge-v1`: Share of Voice counts confirmed mentions only with its
+  formula and denominator always shown, per-engine breakdown with engines and
+  origins never pooled, citation gap with own/competitor/third-party host
+  classification where a mention without a covering citation is a reported
+  gap never an invented citation, competitor comparison (SoV, citation rate,
+  recommendation prominence, sentiment) with explicit numerators and
+  denominators and sample confidence, Unknown without an import, never zero.
+  Member-level routes behind the fail-closed COMPETITOR_AI_V1 flag (budget
+  default 0), read-only `competitor_ai_visibility_get` competition MCP tool.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —
