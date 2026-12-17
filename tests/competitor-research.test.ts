@@ -22,6 +22,8 @@ import {
   type AdCopyRow,
   type AdObservationRow,
   type AdSpendRow,
+  type PlaCopyRow,
+  type PlaObservationRow,
   type BacklinkEdgeRow,
   type BacklinkProspectRow,
   type CompetitorPanelRow,
@@ -43,6 +45,7 @@ import {
   computePositionTracking,
   computeTrafficMarket,
   computeAds,
+  computePla,
   cohortWindowDays,
   latestObservations,
   opportunity,
@@ -1399,6 +1402,147 @@ describe("ads routes (CR-11)", () => {
   });
 });
 
+describe("pla-v1 engine (CR-13)", () => {
+  const plaObsFixture = (overrides: Partial<PlaObservationRow> = {}): PlaObservationRow => ({
+    observationId: "po1", panelId: "panel-1", domain: "acme.fr",
+    product: "Audit DPE", norm: "audit dpe", priceLow: 149, priceHigh: 149, currency: "EUR",
+    observedAt: "2026-11-20", method: "serp-shopping-import", source: "SERP Shopping",
+    landingPage: "https://acme.fr/audit-dpe", category: null, mode: "product",
+    copyId: null, evidenceId: "po1", importedBy: "admin", importedAt: "2026-12-01T09:00:00.000Z",
+    ...overrides,
+  });
+  const plaCopyFixture = (overrides: Partial<PlaCopyRow> = {}): PlaCopyRow => ({
+    copyId: "pc1", panelId: "panel-1", domain: "rival.fr", copyText: "Audit DPE dès 149 €",
+    landingPage: "https://rival.fr/dpe", firstSeenAt: "2026-11-01", lastSeenAt: "2026-11-21",
+    sightings: 3, method: "serp-shopping-import", evidenceId: "pc1", importedBy: "admin", importedAt: "2026-12-01T09:00:00.000Z",
+    ...overrides,
+  });
+  const observations: PlaObservationRow[] = [
+    plaObsFixture({ observationId: "po1", domain: "acme.fr", priceLow: 149, priceHigh: 199, observedAt: "2026-11-20" }),
+    plaObsFixture({ observationId: "po2", domain: "rival.fr", priceLow: 99, priceHigh: 99, observedAt: "2026-11-21", copyId: "pc1" }),
+    plaObsFixture({ observationId: "po3", domain: "rival.fr", product: "Audit énergie", norm: "audit énergie", priceLow: 129, priceHigh: 159, observedAt: "2026-11-19", mode: "offer", landingPage: null }),
+  ];
+  const copies: PlaCopyRow[] = [plaCopyFixture()];
+
+  it("takes the latest observed price per product, with its date and source, never a current price", () => {
+    const more = [...observations, plaObsFixture({ observationId: "po4", domain: "acme.fr", priceLow: 129, priceHigh: 129, observedAt: "2026-11-25", source: "Export PLA" })];
+    const pla = computePla({ panel: twoCompetitorPanel(), observations: more, copies });
+    expect(pla.metricVersion).toBe("pla-v1");
+    const byPair = new Map(pla.positions.map((r) => [`${r.domain}|${r.norm}`, r]));
+    expect(byPair.get("acme.fr|audit dpe")).toMatchObject({ priceLow: 129, priceHigh: 129, observedAt: "2026-11-25", source: "Export PLA" }); // the latest sighting wins, always dated and sourced
+    expect(byPair.get("acme.fr|audit dpe")).toMatchObject({ firstSeenAt: "2026-11-20", lastSeenAt: "2026-11-25" }); // the sighting history travels
+    expect(byPair.get("rival.fr|audit énergie")).toMatchObject({ mode: "offer", priceLow: 129, priceHigh: 159 }); // the offer mapping is explicit, never guessed
+  });
+
+  it("computes the observed product overlap and price ranges, never an audience", () => {
+    const pla = computePla({ panel: twoCompetitorPanel(), observations, copies });
+    const byDomain = new Map(pla.competitors.map((r) => [r.domain, r]));
+    expect(byDomain.get("acme.fr")).toMatchObject({ products: 1, sharedWithOwn: 1, uniqueProducts: 0, priceLow: 149, priceHigh: 199 });
+    expect(byDomain.get("rival.fr")).toMatchObject({ products: 2, sharedWithOwn: 1, uniqueProducts: 1, priceLow: 99, priceHigh: 159 }); // an observed price range, never invented
+    expect(byDomain.get("autre.fr")).toMatchObject({ products: 0, sharedWithOwn: 0, uniqueProducts: 0, priceLow: null, priceHigh: null }); // observed zero, not Unknown
+    // Without any own PLA observation the overlap stays Unknown, never a zero overlap.
+    const noOwn = computePla({ panel: twoCompetitorPanel(), observations: observations.filter((o) => o.domain !== "acme.fr"), copies });
+    expect(new Map(noOwn.competitors.map((r) => [r.domain, r])).get("rival.fr")).toMatchObject({ sharedWithOwn: null, uniqueProducts: null });
+  });
+
+  it("keeps copies verbatim and the view Unknown without any observation", () => {
+    const pla = computePla({ panel: twoCompetitorPanel(), observations, copies });
+    expect(pla.copies[0]).toMatchObject({ copyText: "Audit DPE dès 149 €", sightings: 3, firstSeenAt: "2026-11-01", lastSeenAt: "2026-11-21" }); // verbatim, sighting history kept
+    expect(pla.unknownReason).toBeNull();
+    expect(pla.confidence).toBe("low"); // autre.fr has no PLA observation
+    const full = computePla({ panel: twoCompetitorPanel(), observations: [...observations, plaObsFixture({ observationId: "po5", domain: "autre.fr", priceLow: 119, priceHigh: 119, observedAt: "2026-11-18" })], copies });
+    expect(full.confidence).toBe("medium"); // every declared domain observed
+    const empty = computePla({ panel: twoCompetitorPanel(), observations: [], copies: [] });
+    expect(empty.unknownReason).toMatch(/Unknown/); // no observation: Unknown, never zero
+    expect(empty.positions).toEqual([]);
+    expect(empty.copies).toEqual([]);
+  });
+
+  it("is deterministic: same evidence, byte-identical computation", () => {
+    const run = () => computePla({ panel: twoCompetitorPanel(), observations, copies });
+    expect(run()).toEqual(run());
+  });
+});
+
+describe("pla routes (CR-13)", () => {
+  const routes = competitorResearchRoutes().reduce((map, route) => map.set(route.path, route), new Map<string, ConsoleRoute>());
+  const ctx = (extra: Record<string, unknown> = {}) => ({
+    url: "",
+    body: {},
+    tenancy: { tenant: { id: "acme", domains: ["acme.fr"], gscProperties: [] } },
+    ...extra,
+  }) as unknown as HandlerContext;
+
+  it("keeps the PLA import and the PLA view member-level", () => {
+    expect(routes.get("/competitor-research/pla/import")?.adminOnly).toBeFalsy();
+    expect(routes.get("/competitor-research/pla")?.adminOnly).toBeFalsy();
+  });
+
+  it("refuses both PLA routes while the flag is off (fail-closed)", async () => {
+    delete process.env.COMPETITOR_ADS_V1;
+    process.env.OPS_STORE_PATH = dir();
+    const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+    const panelId = created.panel.id;
+    await expect(routes.get("/competitor-research/pla/import")!.handler(ctx({ body: { panelId, rows: [] } }))).rejects.toThrow(/non activé/);
+    await expect(routes.get("/competitor-research/pla")!.handler(ctx({ body: { panelId } }))).rejects.toThrow(/non activé/);
+  });
+
+  it("runs the honest flow behind the flag: observed prices with date and source, duplicates reported, offer mode explicit", async () => {
+    process.env.COMPETITOR_ADS_V1 = "true";
+    process.env.OPS_STORE_PATH = dir();
+    try {
+      const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+      const panelId = created.panel.id;
+      await routes.get("/competitor-research/panel/add-competitor")!.handler(ctx({ body: { id: panelId, domain: "rival.fr" } }));
+      const plaImport = (rows: Record<string, unknown>[]) => routes.get("/competitor-research/pla/import")!.handler(ctx({ body: { panelId, rows } }));
+      await expect(plaImport([{ product: "Audit DPE", domain: "acme.fr", priceLow: 149, priceHigh: 199, observedAt: "2026-11-20", method: "invalide", source: "SERP Shopping" }])).rejects.toThrow(/Méthode PLA/);
+      await expect(plaImport([{ product: "Audit DPE", domain: "inconnu.fr", priceLow: 149, priceHigh: 199, observedAt: "2026-11-20", source: "SERP Shopping" }])).rejects.toThrow(/Domaine hors panneau/);
+      await expect(plaImport([{ product: "Audit DPE", domain: "acme.fr", observedAt: "2026-11-20", source: "SERP Shopping" }])).rejects.toThrow(/fourchette/i);
+      await expect(plaImport([{ product: "Audit DPE", domain: "acme.fr", priceLow: 149, priceHigh: 199, observedAt: "2026-11-20" }])).rejects.toThrow(/Source/);
+      const imported = await plaImport([
+        { product: "Audit DPE", domain: "acme.fr", priceLow: 149, priceHigh: 199, observedAt: "2026-11-05", method: "pla-import", source: "Export PLA", landingPage: "https://acme.fr/audit-dpe" },
+        { product: "Audit DPE", domain: "acme.fr", priceLow: 129, priceHigh: 129, observedAt: "2026-11-20", method: "pla-import", source: "Export PLA", landingPage: "https://acme.fr/audit-dpe" },
+        { product: "Audit DPE", domain: "rival.fr", priceLow: 99, priceHigh: 99, observedAt: "2026-11-20", method: "serp-shopping-import", source: "SERP Shopping", copyText: "Audit DPE dès 99 €", landingPage: "https://rival.fr/dpe" },
+        { product: "Audit DPE", domain: "rival.fr", priceLow: 99, priceHigh: 99, observedAt: "2026-11-20", method: "serp-shopping-import", source: "SERP Shopping" }, // duplicate: reported, never merged
+        { product: "Diagnostic performance", domain: "rival.fr", priceLow: 490, priceHigh: 690, observedAt: "2026-11-21", method: "manual", source: "Grille tarifaire publiée", mode: "offer" },
+      ]) as { added: number; duplicates: Array<{ product: string; domain: string }>; copiesAdded: number; note: string };
+      expect(imported.added).toBe(4);
+      expect(imported.duplicates).toHaveLength(1); // reported with the kept observation, never merged
+      expect(imported.duplicates[0]).toMatchObject({ product: "Audit DPE", domain: "rival.fr" });
+      expect(imported.copiesAdded).toBe(1);
+      expect(imported.note).toMatch(/jamais un prix actuel/);
+      const again = await plaImport([
+        { product: "Audit DPE", domain: "rival.fr", priceLow: 99, priceHigh: 99, observedAt: "2026-11-25", method: "serp-shopping-import", source: "SERP Shopping", copyText: "Audit DPE dès 99 €", landingPage: "https://rival.fr/dpe" },
+      ]) as { copiesAdded: number; copySightings: Array<{ copyText: string; sightings: number; lastSeenAt: string }> };
+      expect(again.copiesAdded).toBe(0);
+      expect(again.copySightings).toHaveLength(1); // a dated sighting: the verbatim text never moves
+      expect(again.copySightings[0]).toMatchObject({ copyText: "Audit DPE dès 99 €", sightings: 2, lastSeenAt: "2026-11-25" });
+      const pla = await routes.get("/competitor-research/pla")!.handler(ctx({ body: { panelId } })) as {
+        metricVersion: string; unknownReason: string | null; confidence: string;
+        positions: Array<{ domain: string; norm: string; priceLow: number; priceHigh: number; observedAt: string; source: string; mode: string; firstSeenAt: string; lastSeenAt: string }>;
+        competitors: Array<{ domain: string; products: number; sharedWithOwn: number | null; uniqueProducts: number | null; priceLow: number | null; priceHigh: number | null }>;
+        copies: Array<{ copyText: string; sightings: number }>;
+        note: string;
+      };
+      expect(pla.metricVersion).toBe("pla-v1");
+      const byPair = new Map(pla.positions.map((r) => [`${r.domain}|${r.norm}`, r]));
+      expect(byPair.get("acme.fr|audit dpe")).toMatchObject({ priceLow: 129, priceHigh: 129, observedAt: "2026-11-20", source: "Export PLA", firstSeenAt: "2026-11-05", lastSeenAt: "2026-11-20" }); // always "Observed on [date] via [source]"
+      expect(byPair.get("rival.fr|diagnostic performance")).toMatchObject({ mode: "offer", priceLow: 490, priceHigh: 690, source: "Grille tarifaire publiée" }); // the offer mapping is explicit
+      const byDomain = new Map(pla.competitors.map((r) => [r.domain, r]));
+      expect(byDomain.get("acme.fr")).toMatchObject({ products: 1, sharedWithOwn: 1, uniqueProducts: 0 });
+      expect(byDomain.get("rival.fr")).toMatchObject({ products: 2, sharedWithOwn: 1, uniqueProducts: 1, priceLow: 99, priceHigh: 690 });
+      expect(pla.copies[0]).toMatchObject({ copyText: "Audit DPE dès 99 €", sightings: 2 }); // verbatim, never rewritten
+      expect(pla.unknownReason).toBeNull();
+      expect(pla.confidence).toBe("medium"); // every declared domain observed
+      expect(pla.note).toMatch(/COMPETITOR_ADS_V1/);
+      const blogilvista = { tenant: { id: "blogilvista", domains: ["blogilvista.fr"], gscProperties: [] } };
+      await expect(routes.get("/competitor-research/pla")!.handler(ctx({ tenancy: blogilvista, body: { panelId } }))).rejects.toThrow(/introuvable/); // tenant isolation
+    } finally {
+      delete process.env.COMPETITOR_ADS_V1;
+    }
+  });
+});
+
 describe("competition MCP exposure (CR-01)", () => {
   it("exposes the panels and the gaps as read-only tools backed by non-admin routes", () => {
     const panelList = competitionMcpDefinitions.find((d) => d.name === "competitor_panel_list");
@@ -1415,8 +1559,10 @@ describe("competition MCP exposure (CR-01)", () => {
     expect(trafficGet?.path).toBe("/competitor-research/traffic-market");
     const adsGet = competitionMcpDefinitions.find((d) => d.name === "competitor_ads_get");
     expect(adsGet?.path).toBe("/competitor-research/ads");
+    const plaGet = competitionMcpDefinitions.find((d) => d.name === "competitor_pla_get");
+    expect(plaGet?.path).toBe("/competitor-research/pla");
     const paths = new Set(competitorResearchRoutes().map((route) => route.path));
-    for (const tool of [panelList, keywordGap, backlinkGap, positionTracking, atlas, trafficGet, adsGet]) {
+    for (const tool of [panelList, keywordGap, backlinkGap, positionTracking, atlas, trafficGet, adsGet, plaGet]) {
       expect(paths.has(tool!.path)).toBe(true);
       expect(competitorResearchRoutes().find((r) => r.path === tool!.path)?.adminOnly).toBeFalsy();
     }
