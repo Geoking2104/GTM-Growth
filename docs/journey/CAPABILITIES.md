@@ -71,6 +71,34 @@ collection and `AI_TRACKER_SCRAPER_<ENGINE>_ENABLED=false` locks an engine on
 the deployment. Source validation and CI receipts belong to the implementation
 PRs; this entry is not a production activation receipt.
 
+Increment of **17 December 2026 (Europe/Paris)**, position tracking alerts
+completion (CR-24..CR-26, PRs #282..#284): the position tracking module of
+the [Competitor Research
+Studio](../technical/COMPETITOR-RESEARCH.md) honestly re-versions to
+`position-tracking-v2` and completes the five alert kinds of the studio
+contract — 3+ warning, 10+ critical, new-competitor-top-3, **competitor
+content change** (fired only when a competitor's declared page for a
+tracked keyword changed URL between the two strictly comparable windows,
+never for the own domain, never when the declared page is null, naming the
+two operator-imported pages with the pair's before/after observation
+evidence; a change under the same URL is unobservable from imports and
+never guessed) and the panel-level **AI SoV drop** (only behind the
+fail-closed `COMPETITOR_AI_V1` flag, only from human-validated mentions
+whose answer was observed inside the two compared windows, with explicit
+before/after numerators and denominators and the mention evidence; no
+validated mention in a window means no alert, never a claim that the
+Share of Voice did not drop, and the response discloses its `aiSov`
+coverage). The bilingual console renders the five kinds with per-kind
+comparability and confounder notes, suggested action drafts never executed
+from GTM Growth and the honest `aiSov` coverage note; the marketing and
+technical guides document `position-tracking-v2`. Same rows as v1:
+tracking stays computed on demand, nothing retained, and the honest
+re-version exists only because the alert outputs changed. A historical
+CHANGELOG block-transfer defect (the CR-05/CR-06 entry bodies misplaced
+and one truncated) was repaired in the same increment. Source validation
+and CI receipts belong to the implementation PRs; this entry is not a
+production activation receipt.
+
 Increment of **20 November 2026 (Europe/Paris)**: [Campaign Studio](../product/CAMPAIGN-STUDIO.md)
 is implemented in source: JointJS graph, channel schedule and table; durable
 workspace campaigns, evidence snapshots, dates, responsible roles, dependencies,
