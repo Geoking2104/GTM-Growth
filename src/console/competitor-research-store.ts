@@ -67,6 +67,16 @@ export const PLA_METRIC_VERSION = "pla-v1";
 export const PLA_METHODS: readonly PlaMethod[] = ["serp-shopping-import", "pla-import", "product-feed-import", "manual"];
 export const PLA_MODES: readonly PlaMode[] = ["product", "offer"];
 export const TOP_PAGES_METRIC_VERSION = "toppages-v1";
+export type CreativeMethod = "manual-file" | "manual-url" | "operator-api";
+export type CreativeFormat = "display" | "video" | "social";
+export const DISPLAY_METRIC_VERSION = "display-v1";
+export const DISPLAY_IMPORT_MAX = 200;
+export const DISPLAY_CREATIVES_MAX = 2000;
+export const DISPLAY_CLAIMS_MAX = 5000;
+export const DISPLAY_FACTS_IMPORT_MAX = 200;
+export const DISPLAY_FACTS_MAX = 500;
+export const CREATIVE_METHODS: readonly CreativeMethod[] = ["manual-file", "manual-url", "operator-api"];
+export const CREATIVE_FORMATS: readonly CreativeFormat[] = ["display", "video", "social"];
 
 export interface CohortDescriptor {
   engine: Engine;
@@ -198,7 +208,13 @@ function ensureSchema(): void {
                    CREATE TABLE IF NOT EXISTS competitor_pla_observations (tenant_id TEXT NOT NULL, observation_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, observation_id));
                    CREATE INDEX IF NOT EXISTS competitor_pla_observations_panel ON competitor_pla_observations (tenant_id, panel_id);
                    CREATE TABLE IF NOT EXISTS competitor_pla_copies (tenant_id TEXT NOT NULL, copy_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, copy_id));
-                   CREATE INDEX IF NOT EXISTS competitor_pla_copies_panel ON competitor_pla_copies (tenant_id, panel_id);`);
+                   CREATE INDEX IF NOT EXISTS competitor_pla_copies_panel ON competitor_pla_copies (tenant_id, panel_id);
+                   CREATE TABLE IF NOT EXISTS competitor_creatives (tenant_id TEXT NOT NULL, creative_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, creative_id));
+                   CREATE INDEX IF NOT EXISTS competitor_creatives_panel ON competitor_creatives (tenant_id, panel_id);
+                   CREATE TABLE IF NOT EXISTS competitor_creative_claims (tenant_id TEXT NOT NULL, claim_id TEXT NOT NULL, panel_id TEXT NOT NULL, creative_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, claim_id));
+                   CREATE INDEX IF NOT EXISTS competitor_creative_claims_panel ON competitor_creative_claims (tenant_id, panel_id);
+                   CREATE TABLE IF NOT EXISTS competitor_confirmed_facts (tenant_id TEXT NOT NULL, fact_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, fact_id));
+                   CREATE INDEX IF NOT EXISTS competitor_confirmed_facts_panel ON competitor_confirmed_facts (tenant_id, panel_id);`);
 }
 
 /* ---------------- validation (French errors, fail-closed) ---------------- */
@@ -1411,4 +1427,273 @@ export function listPlaCopies(tenantId: string, panelId: string): PlaCopyRow[] {
   ensureSchema();
   return (database().prepare("SELECT payload FROM competitor_pla_copies WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, copy_id").all(tenantId, panelId) as PayloadRow[])
     .map((row) => JSON.parse(row.payload) as PlaCopyRow);
+}
+
+/* ---------------- display & creative intelligence (CR-17) ---------------- */
+
+/** One retained imported creative (display, video or social): a manual import
+ * only — a file or an explicit URL provided by the operator, or an operator
+ * API call. Nothing is ever auto-downloaded from an ad network. The creative
+ * text is kept verbatim, never rewritten; a dated sighting only ever extends
+ * firstSeen/lastSeen. The thumbnail URL is only ever the operator's explicit
+ * import: the module never fetches the asset itself. */
+export interface CreativeRow {
+  creativeId: string;
+  panelId: string;
+  domain: string;
+  /** Headline as imported: verbatim, never rewritten. */
+  headline: string;
+  body: string | null;
+  cta: string | null;
+  format: CreativeFormat;
+  platform: string | null;
+  /** Explicit operator import only; null = no imported file. Never fetched. */
+  thumbnailUrl: string | null;
+  landingPage: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  sightings: number;
+  method: CreativeMethod;
+  source: string;
+  evidenceId: string;
+  importedBy: string | null;
+  importedAt: string;
+}
+
+/** One claim imported verbatim from a creative, linked to its creative. A
+ * claim is always labelled "Claim in creative, not verified fact": the engine
+ * never verifies it, and an uncovered claim is flagged for review, never
+ * auto-accused. */
+export interface CreativeClaimRow {
+  claimId: string;
+  panelId: string;
+  creativeId: string;
+  claimText: string;
+  norm: string;
+  evidenceId: string;
+  importedBy: string | null;
+  importedAt: string;
+}
+
+/** One confirmed fact of the own domain, declared by the operator with its
+ * source: never guessed, never scraped. Facts are only ever the comparison
+ * reference of the imported claims. */
+export interface ConfirmedFactRow {
+  factId: string;
+  panelId: string;
+  factText: string;
+  norm: string;
+  source: string;
+  evidenceId: string;
+  importedBy: string | null;
+  importedAt: string;
+}
+
+export interface CreativeInput {
+  domain: string;
+  headline: string;
+  body?: string;
+  cta?: string;
+  format: string;
+  platform?: string;
+  thumbnailUrl?: string;
+  landingPage?: string;
+  firstSeen: string;
+  lastSeen?: string;
+  method: CreativeMethod;
+  source: string;
+  claims?: string[];
+}
+
+export interface CreativeImportResult {
+  added: number;
+  duplicates: Array<{ headline: string; domain: string; keptCreativeId: string }>;
+  claimsAdded: number;
+  claimsDuplicates: number;
+  sightings: Array<{ headline: string; domain: string; firstSeenAt: string; lastSeenAt: string; sightings: number }>;
+  total: number;
+}
+
+export interface ConfirmedFactImportResult {
+  added: number;
+  duplicates: Array<{ factText: string; keptFactId: string }>;
+  total: number;
+}
+
+const creativeUrl = (raw: unknown, field: string): string | null => {
+  if (raw === undefined || raw === null || typeof raw !== "string" || !raw.trim()) return null;
+  const value = raw.trim().slice(0, 2000);
+  try { const parsed = new URL(value); if (!["http:", "https:"].includes(parsed.protocol)) throw new Error(); } catch { throw new Error(`${field} invalide : ${value}`); }
+  return value;
+};
+
+/** Bounded operator-triggered creative import: manual file, explicit URL or
+ * operator API only — no auto-download from ad networks, no scraping. The
+ * creative text is verbatim; a re-imported creative gains a dated sighting,
+ * its text never moves; the same row twice is a reported duplicate with the
+ * kept creative, never merged. Claims are imported verbatim and linked to
+ * their creative, labelled "claim in a creative, not a verified fact". */
+export function importCreatives(
+  tenantId: string, panelId: string, rows: CreativeInput[], importedBy: string | null = null,
+): CreativeImportResult {
+  validateTenant(tenantId);
+  if (!rows.length) throw new Error("Au moins un créatif est requis.");
+  if (rows.length > DISPLAY_IMPORT_MAX) throw new Error(`${DISPLAY_IMPORT_MAX} créatifs maximum par import.`);
+  const panel = readPanel(tenantId, panelId);
+  if (panel.status !== "active") throw new Error("Panneau archivé : aucun nouvel import autorisé.");
+  const allowed = new Set([panel.ownDomain, ...panel.competitors.map((c) => c.domain)]);
+  ensureSchema();
+  const db = database();
+  const existing = new Map<string, CreativeRow>();
+  for (const row of db.prepare("SELECT payload FROM competitor_creatives WHERE tenant_id = ? AND panel_id = ?").all(tenantId, panelId) as PayloadRow[]) {
+    const stored = JSON.parse(row.payload) as CreativeRow;
+    existing.set(`${stored.domain}|${stored.headline}|${stored.body ?? ""}|${stored.cta ?? ""}|${stored.format}|${stored.platform ?? ""}|${stored.thumbnailUrl ?? ""}|${stored.landingPage ?? ""}`, stored);
+  }
+  const existingClaims = new Map<string, CreativeClaimRow>();
+  for (const row of db.prepare("SELECT payload FROM competitor_creative_claims WHERE tenant_id = ? AND panel_id = ?").all(tenantId, panelId) as PayloadRow[]) {
+    const stored = JSON.parse(row.payload) as CreativeClaimRow;
+    existingClaims.set(`${stored.creativeId}|${stored.norm}`, stored);
+  }
+  const creativesCount = (db.prepare("SELECT COUNT(*) AS n FROM competitor_creatives WHERE tenant_id = ?").get(tenantId) as { n: number }).n;
+  const claimsCount = (db.prepare("SELECT COUNT(*) AS n FROM competitor_creative_claims WHERE tenant_id = ?").get(tenantId) as { n: number }).n;
+  const insertCreative = db.prepare("INSERT INTO competitor_creatives (tenant_id, creative_id, panel_id, created_at, payload) VALUES (?, ?, ?, ?, ?)");
+  const updateCreative = db.prepare("UPDATE competitor_creatives SET payload = ? WHERE tenant_id = ? AND creative_id = ?");
+  const insertClaim = db.prepare("INSERT INTO competitor_creative_claims (tenant_id, claim_id, panel_id, creative_id, created_at, payload) VALUES (?, ?, ?, ?, ?, ?)");
+  const result: CreativeImportResult = { added: 0, duplicates: [], claimsAdded: 0, claimsDuplicates: 0, sightings: [], total: existing.size };
+  const batchCreatives = new Map<string, CreativeRow>();
+  for (const row of rows) {
+    const headline = row.headline.trim().replace(/\s+/g, " ").slice(0, 200);
+    if (!headline) throw new Error("Titre (headline) requis pour chaque créatif : le texte importé reste verbatim, jamais réécrit.");
+    const domain = normalizeDomain(row.domain);
+    if (!allowed.has(domain)) throw new Error(`Domaine hors panneau : ${domain}. Seuls le domaine propre et les concurrents déclarés sont comparés.`);
+    if (!CREATIVE_METHODS.includes(row.method)) throw new Error("Méthode de créatif non autorisée (manual-file, manual-url ou operator-api) : aucun téléchargement automatique.");
+    if (!CREATIVE_FORMATS.includes(row.format as CreativeFormat)) throw new Error("Format de créatif non autorisé (display, video ou social).");
+    const body = typeof row.body === "string" && row.body.trim() ? row.body.trim().slice(0, 1000) : null;
+    const cta = typeof row.cta === "string" && row.cta.trim() ? row.cta.trim().slice(0, 100) : null;
+    const platform = typeof row.platform === "string" && row.platform.trim() ? row.platform.trim().slice(0, 60) : null;
+    const thumbnailUrl = creativeUrl(row.thumbnailUrl, "Vignette (fichier importé explicitement)");
+    const landingPage = creativeUrl(row.landingPage, "Page de destination");
+    const firstSeen = isoDate(row.firstSeen);
+    const lastSeen = row.lastSeen === undefined || row.lastSeen === null || row.lastSeen === "" ? firstSeen : isoDate(row.lastSeen);
+    if (lastSeen < firstSeen) throw new Error("Dates de sighting invalides : lastSeen est avant firstSeen.");
+    const source = typeof row.source === "string" ? row.source.trim().slice(0, 200) : "";
+    if (!source) throw new Error("Source requise : un créatif importé affiche toujours sa source, jamais une estimation.");
+    const claims = (row.claims ?? []).filter((c): c is string => typeof c === "string" && c.trim().length > 0).map((c) => c.trim().slice(0, 500));
+    const dupKey = `${domain}|${headline}|${body ?? ""}|${cta ?? ""}|${row.format}|${platform ?? ""}|${thumbnailUrl ?? ""}|${landingPage ?? ""}`;
+    const stored = existing.get(dupKey) ?? batchCreatives.get(dupKey) ?? null;
+    let creativeId: string;
+    if (stored) {
+      if (stored.firstSeenAt === firstSeen && stored.lastSeenAt === lastSeen) {
+        // The exact same row twice: a reported duplicate with the kept creative, never merged.
+        result.duplicates.push({ headline, domain, keptCreativeId: stored.creativeId });
+        creativeId = stored.creativeId;
+      } else {
+        // A dated sighting of the same creative: the verbatim text never moves.
+        stored.firstSeenAt = firstSeen < stored.firstSeenAt ? firstSeen : stored.firstSeenAt;
+        stored.lastSeenAt = lastSeen > stored.lastSeenAt ? lastSeen : stored.lastSeenAt;
+        stored.sightings += 1;
+        updateCreative.run(JSON.stringify(stored), tenantId, stored.creativeId);
+        result.sightings.push({ headline, domain, firstSeenAt: stored.firstSeenAt, lastSeenAt: stored.lastSeenAt, sightings: stored.sightings });
+        creativeId = stored.creativeId;
+      }
+    } else {
+      if (creativesCount + result.added >= DISPLAY_CREATIVES_MAX) throw new Error(`Limite de ${DISPLAY_CREATIVES_MAX} créatifs conservés atteinte.`);
+      const creative: CreativeRow = {
+        creativeId: crypto.randomUUID(), panelId, domain,
+        headline, body, cta, format: row.format as CreativeFormat, platform,
+        thumbnailUrl, landingPage, firstSeenAt: firstSeen, lastSeenAt: lastSeen,
+        sightings: 1, method: row.method, source,
+        evidenceId: "", importedBy, importedAt: now(),
+      };
+      creative.evidenceId = creative.creativeId; // the creative is its own evidence
+      insertCreative.run(tenantId, creative.creativeId, panelId, now(), JSON.stringify(creative));
+      batchCreatives.set(dupKey, creative);
+      result.added += 1;
+      creativeId = creative.creativeId;
+    }
+    // Claims: imported verbatim, linked to their creative, never verified here.
+    for (const claimText of claims) {
+      const norm = normalizeKeyword(claimText);
+      const claimKey = `${creativeId}|${norm}`;
+      if (existingClaims.has(claimKey)) { result.claimsDuplicates += 1; continue; }
+      if (claimsCount + result.claimsAdded >= DISPLAY_CLAIMS_MAX) throw new Error(`Limite de ${DISPLAY_CLAIMS_MAX} affirmations conservées atteinte.`);
+      const claim: CreativeClaimRow = {
+        claimId: crypto.randomUUID(), panelId, creativeId, claimText, norm,
+        evidenceId: "", importedBy, importedAt: now(),
+      };
+      claim.evidenceId = claim.claimId; // the verbatim claim is its own evidence
+      insertClaim.run(tenantId, claim.claimId, panelId, creativeId, now(), JSON.stringify(claim));
+      existingClaims.set(claimKey, claim);
+      result.claimsAdded += 1;
+    }
+  }
+  result.total = existing.size + result.added;
+  return result;
+}
+
+/** Retained creatives of one panel, latest sighting first. */
+export function listCreatives(tenantId: string, panelId: string): CreativeRow[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  return (database().prepare("SELECT payload FROM competitor_creatives WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, creative_id").all(tenantId, panelId) as PayloadRow[])
+    .map((row) => JSON.parse(row.payload) as CreativeRow);
+}
+
+/** Retained claims of one panel, linked to their creative. */
+export function listCreativeClaims(tenantId: string, panelId: string): CreativeClaimRow[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  return (database().prepare("SELECT payload FROM competitor_creative_claims WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, claim_id").all(tenantId, panelId) as PayloadRow[])
+    .map((row) => JSON.parse(row.payload) as CreativeClaimRow);
+}
+
+/** Bounded operator-declared confirmed facts of the own domain: verbatim with
+ * their source, never guessed. Duplicates (normalized fact) are reported with
+ * the kept fact, never merged. */
+export function importConfirmedFacts(
+  tenantId: string, panelId: string, rows: Array<{ factText: string; source: string }>, importedBy: string | null = null,
+): ConfirmedFactImportResult {
+  validateTenant(tenantId);
+  if (!rows.length) throw new Error("Au moins un fait confirmé est requis.");
+  if (rows.length > DISPLAY_FACTS_IMPORT_MAX) throw new Error(`${DISPLAY_FACTS_IMPORT_MAX} faits confirmés maximum par import.`);
+  const panel = readPanel(tenantId, panelId);
+  if (panel.status !== "active") throw new Error("Panneau archivé : aucun nouvel import autorisé.");
+  ensureSchema();
+  const db = database();
+  const existing = new Map<string, ConfirmedFactRow>();
+  for (const row of db.prepare("SELECT payload FROM competitor_confirmed_facts WHERE tenant_id = ? AND panel_id = ?").all(tenantId, panelId) as PayloadRow[]) {
+    const stored = JSON.parse(row.payload) as ConfirmedFactRow;
+    existing.set(stored.norm, stored);
+  }
+  const factsCount = (db.prepare("SELECT COUNT(*) AS n FROM competitor_confirmed_facts WHERE tenant_id = ?").get(tenantId) as { n: number }).n;
+  const insert = db.prepare("INSERT INTO competitor_confirmed_facts (tenant_id, fact_id, panel_id, created_at, payload) VALUES (?, ?, ?, ?, ?)");
+  const result: ConfirmedFactImportResult = { added: 0, duplicates: [], total: existing.size };
+  for (const row of rows) {
+    const factText = row.factText.trim().replace(/\s+/g, " ").slice(0, 500);
+    if (!factText) throw new Error("Texte de fait confirmé requis : un fait est conservé verbatim, jamais réécrit.");
+    const source = row.source.trim().slice(0, 200);
+    if (!source) throw new Error("Source requise : un fait confirmé affiche toujours sa source, jamais une affirmation sans preuve.");
+    const norm = normalizeKeyword(factText);
+    const kept = existing.get(norm);
+    if (kept) { result.duplicates.push({ factText, keptFactId: kept.factId }); continue; }
+    if (factsCount + result.added >= DISPLAY_FACTS_MAX) throw new Error(`Limite de ${DISPLAY_FACTS_MAX} faits confirmés conservés atteinte.`);
+    const fact: ConfirmedFactRow = {
+      factId: crypto.randomUUID(), panelId, factText, norm, source,
+      evidenceId: "", importedBy, importedAt: now(),
+    };
+    fact.evidenceId = fact.factId; // the declared fact is its own evidence
+    insert.run(tenantId, fact.factId, panelId, now(), JSON.stringify(fact));
+    existing.set(norm, fact);
+    result.added += 1;
+  }
+  result.total = existing.size;
+  return result;
+}
+
+/** Retained confirmed facts of one panel, most recently imported first. */
+export function listConfirmedFacts(tenantId: string, panelId: string): ConfirmedFactRow[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  return (database().prepare("SELECT payload FROM competitor_confirmed_facts WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, fact_id").all(tenantId, panelId) as PayloadRow[])
+    .map((row) => JSON.parse(row.payload) as ConfirmedFactRow);
 }
