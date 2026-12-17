@@ -656,9 +656,12 @@ export function computePositionTracking(input: {
   // non-null) and the own Share of Voice decreased. A measured difference with
   // explicit numerators and denominators — never a causal claim, and no AI data
   // in a window means no alert, never a proof that the SoV did not drop.
-  if (input.aiSov && input.aiSov.before.value !== null && input.aiSov.now.value !== null && input.aiSov.now.value < input.aiSov.before.value) {
+  const aiSovInput = input.aiSov;
+  if (aiSovInput && aiSovInput.before !== null && aiSovInput.now !== null
+    && aiSovInput.before.value !== null && aiSovInput.now.value !== null
+    && aiSovInput.now.value < aiSovInput.before.value) {
     alertCounts["ai-sov-drop"] += 1;
-    alerts.push({ alertId: hash(`ai-sov-drop|${key}|${prevKey}|${panel.ownDomain}`).slice(0, 32), kind: "ai-sov-drop", domain: panel.ownDomain, sov: { before: input.aiSov.before, now: input.aiSov.now }, evidenceIds: input.aiSov.evidenceIds });
+    alerts.push({ alertId: hash(`ai-sov-drop|${key}|${prevKey}|${panel.ownDomain}`).slice(0, 32), kind: "ai-sov-drop", domain: panel.ownDomain, sov: { before: aiSovInput.before, now: aiSovInput.now }, evidenceIds: aiSovInput.evidenceIds });
   }
   const kindOrder: Record<PositionTrackingAlert["kind"], string> = { critical: "1", warning: "2", "new-competitor-top-3": "3", "competitor-content-change": "4", "ai-sov-drop": "5" };
   alerts.sort((a, b) => kindOrder[a.kind].localeCompare(kindOrder[b.kind]) || (a.norm ?? "").localeCompare(b.norm ?? "") || a.domain.localeCompare(b.domain));
