@@ -1461,3 +1461,214 @@ it.each(["fr", "en"])("keeps the creatives view Unknown without any import, in %
   expect(box.textContent).toContain("jamais devinées, jamais inventées"); // no import: Unknown, never zero
   expect(box.textContent).toContain((lang === "fr" ? "Confiance" : "Confidence") + " : low");
 });
+
+/* ---- AI visibility competitor screens (CR-20) ---- */
+
+const aiVisibilityAnswer = (over: Record<string, unknown> = {}) => ({
+  panel: { id: "p1", version: 2, ownDomain: "acme.fr", competitors: ["beta.fr"] },
+  computationId: "av1", panelId: "p1", panelVersion: 2, metricVersion: "aivisibility-v1", judgeVersion: "answer-judge-v1",
+  promptPool: [
+    { promptId: "pr1", text: "Quel est le meilleur CRM pour PME ?", intent: "comparison", locale: "fr-FR", cohortId: "ac-11111111-2222", cohortStatus: "approved", source: "template-bank", status: "tracked" },
+    { promptId: "pr2", text: "CRM pas cher pour une petite entreprise", intent: "comparison", locale: "fr-FR", cohortId: "ac-11111111-2222", cohortStatus: "approved", source: "manual", status: "tracked" },
+  ],
+  mentions: [
+    { mentionId: "m1", answerId: "an1", promptId: "pr1", promptText: "Quel est le meilleur CRM pour PME ?", engine: "openai", observedAt: "2026-12-10", brand: "acme.fr", isOwn: true, claimVerbatim: "Acme CRM est un CRM fiable pour les PME", citationUrl: "https://acme.fr/crm", citationHost: "acme.fr", hostClass: "own", humanReview: "confirmed", reviewedBy: "u1", reviewedAt: "2026-12-11", reviewFacts: ["fc1"], sentiment: "positive", confidence: "medium", evidenceId: "m1" },
+    { mentionId: "m2", answerId: "an2", promptId: "pr2", promptText: "CRM pas cher pour une petite entreprise", engine: "mistral", observedAt: "2026-12-10", brand: "beta.fr", isOwn: false, claimVerbatim: "Beta est un choix coûteux pour les PME", citationUrl: null, citationHost: null, hostClass: null, humanReview: "confirmed", reviewedBy: "u1", reviewedAt: "2026-12-11", reviewFacts: [], sentiment: "negative", confidence: "low", evidenceId: "m2" },
+    { mentionId: "m3", answerId: "an3", promptId: "pr1", promptText: "Quel est le meilleur CRM pour PME ?", engine: "openai", observedAt: "2026-12-09", brand: "beta.fr", isOwn: false, claimVerbatim: "Beta, mention en attente", citationUrl: "https://beta.fr/offre", citationHost: "beta.fr", hostClass: "competitor", humanReview: "pending", reviewedBy: null, reviewedAt: null, reviewFacts: [], sentiment: "mixed", confidence: "low", evidenceId: "m3" },
+  ],
+  sov: {
+    formula: "SoV = mentions validées de la marque / mentions validées totales du panneau", totalValidated: 2,
+    brands: [
+      { brand: "acme.fr", sov: { value: 0.5, numerator: 1, denominator: 2 } },
+      { brand: "beta.fr", sov: { value: 0.5, numerator: 1, denominator: 2 } },
+    ],
+  },
+  sovByEngine: [
+    { engine: "mistral", validated: 1, sampleConfidence: { level: "low", responses: 1, minimumMedium: 30, minimumHigh: 100 }, brands: [{ brand: "acme.fr", sov: { value: 0, numerator: 0, denominator: 1 } }, { brand: "beta.fr", sov: { value: 1, numerator: 1, denominator: 1 } }] },
+    { engine: "openai", validated: 1, sampleConfidence: { level: "low", responses: 2, minimumMedium: 30, minimumHigh: 100 }, brands: [{ brand: "acme.fr", sov: { value: 1, numerator: 1, denominator: 1 } }, { brand: "beta.fr", sov: { value: 0, numerator: 0, denominator: 1 } }] },
+  ],
+  citationGap: {
+    hosts: [{ host: "acme.fr", class: "own", validatedMentions: 1 }],
+    ownHosts: ["acme.fr"], competitorHosts: [], thirdPartyHosts: [],
+    mentionsWithoutCitation: [{ mentionId: "m2", brand: "beta.fr", claimVerbatim: "Beta est un choix coûteux pour les PME" }],
+  },
+  comparison: [
+    { brand: "acme.fr", isOwn: true, sov: { value: 0.5, numerator: 1, denominator: 2 }, citationRate: { value: 1, numerator: 1, denominator: 1 }, recommendationProminence: { value: 0.98, numerator: 98, denominator: 100 }, sentiment: { positive: 1, negative: 0, mixed: 0, unknown: 0, net: 1 }, validatedMentions: 1 },
+    { brand: "beta.fr", isOwn: false, sov: { value: 0.5, numerator: 1, denominator: 2 }, citationRate: { value: 0, numerator: 0, denominator: 1 }, recommendationProminence: { value: null, numerator: 0, denominator: 0 }, sentiment: { positive: 0, negative: 1, mixed: 0, unknown: 0, net: -1 }, validatedMentions: 1 },
+  ],
+  budget: [{ cohortId: "ac-11111111-2222", status: "approved", budgetPerDay: 5, used: 0 }],
+  unknownReason: null, confidence: "low",
+  summary: { cohorts: 1, prompts: 2, answers: 3, mentions: 3, validated: 2, pending: 1, rejected: 0 },
+  note: "Vue de visibilité IA calculée en local à partir des réponses importées.",
+  ...over,
+} as Record<string, any>);
+
+it.each(["fr", "en"])("hides the AI visibility screens and shows the operator instruction while the flag is off, in %s", async lang => {
+  const { document } = dom(lang);
+  const { api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: true, aiEnabled: false, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+  });
+  const box = await openPanelView(api, document, member);
+  const aiBox = bySummary(box, lang === "fr" ? "Visibilité IA concurrente (aivisibility-v1)" : "AI visibility competitor (aivisibility-v1)")!;
+  // the Phase 3 flag gates the whole module: no AI screens at all while off
+  expect(aiBox.textContent).toContain("COMPETITOR_AI_V1=true");
+  expect(bySummary(aiBox, lang === "fr" ? "Créer une cohorte de prompts" : "Create a prompt cohort")).toBeUndefined();
+  expect(bySummary(aiBox, lang === "fr" ? "Importer une réponse IA" : "Import an AI answer")).toBeUndefined();
+  expect(bySummary(aiBox, lang === "fr" ? "Vue visibilité IA" : "AI visibility view")).toBeUndefined();
+});
+
+it.each(["fr", "en"])("creates a prompt cohort, adds prompts, then opens the honest validated-only view, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: false, aiEnabled: true, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/ai-visibility/cohort/create": { cohort: { cohortId: "ac-11111111-2222", status: "hypothesis", budgetPerDay: 0, prompts: [{ promptId: "pr1", text: "Quel est le meilleur CRM pour PME ?" }, { promptId: "pr2", text: "CRM pas cher pour une petite entreprise" }] }, duplicates: [], note: "Chaque prompt issu de la banque de modèles est étiqueté Hypothèse." },
+    "/competitor-research/ai-visibility/cohort/prompts/add": { added: [{ promptId: "pr3", text: "Comparatif CRM PME 2026" }], duplicates: [], cohort: { cohortId: "ac-11111111-2222" }, note: "Ajout borné, doublons jamais fusionnés." },
+    "/competitor-research/ai-visibility": aiVisibilityAnswer(),
+  });
+  const box = await openPanelView(api, document, member);
+  const aiBox = bySummary(box, lang === "fr" ? "Visibilité IA concurrente (aivisibility-v1)" : "AI visibility competitor (aivisibility-v1)")!;
+  expect(aiBox.textContent).toContain(lang === "fr" ? "aucun moteur n’est appelé, aucun scraping" : "no engine is called, no scraping");
+  // a member never sees the administrator approval screens
+  expect(bySummary(aiBox, lang === "fr" ? "Approuver ou archiver une cohorte (administrateur)" : "Approve or archive a cohort (administrator)")).toBeUndefined();
+  // cohort creation: offer-bound, prompts typed here are the operator's own words
+  const cohortBox = bySummary(aiBox, lang === "fr" ? "Créer une cohorte de prompts" : "Create a prompt cohort")!;
+  const inputs = [...cohortBox.querySelectorAll("input")] as HTMLInputElement[];
+  const textarea = cohortBox.querySelector("textarea")!;
+  inputs[0].value = "CRM pour PME";
+  inputs[1].value = "fr-FR";
+  inputs[2].value = "comparison";
+  inputs[3].value = "Qui est cité quand les acheteurs demandent un CRM ?";
+  textarea.value = "Quel est le meilleur CRM pour PME ?\nCRM pas cher pour une petite entreprise";
+  buttonByText(cohortBox, lang === "fr" ? "Créer la cohorte" : "Create the cohort")!.click();
+  await vi.waitFor(() => expect(cohortBox.textContent).toContain("ac-11111111-2222"));
+  expect(cohortBox.textContent).toContain(lang === "fr" ? "2 prompt(s), doublons signalés avec le prompt conservé, jamais fusionnés." : "2 prompt(s), duplicates reported with the kept prompt, never merged.");
+  const createCall = calls.find((call) => call.path === "/competitor-research/ai-visibility/cohort/create")!;
+  expect(createCall.body).toMatchObject({
+    panelId: "p1", offer: "CRM pour PME", locale: "fr-FR", intent: "comparison",
+    measurementObjective: "Qui est cité quand les acheteurs demandent un CRM ?",
+    prompts: ["Quel est le meilleur CRM pour PME ?", "CRM pas cher pour une petite entreprise"], // the operator's own words, never a hypothesis
+  });
+  // prompt additions to one cohort: bounded, duplicates never merged
+  const addBox = bySummary(aiBox, lang === "fr" ? "Ajouter des prompts à une cohorte" : "Add prompts to a cohort")!;
+  const addInputs = [...addBox.querySelectorAll("input")] as HTMLInputElement[];
+  const addTextarea = addBox.querySelector("textarea")!;
+  addInputs[0].value = "ac-11111111-2222";
+  addTextarea.value = "Comparatif CRM PME 2026";
+  buttonByText(addBox, lang === "fr" ? "Ajouter les prompts" : "Add the prompts")!.click();
+  await vi.waitFor(() => expect(addBox.textContent).toContain(lang === "fr" ? "1 prompt(s) ajouté(s)" : "1 prompt(s) added"));
+  expect(calls.find((call) => call.path === "/competitor-research/ai-visibility/cohort/prompts/add")!.body).toMatchObject({ panelId: "p1", cohortId: "ac-11111111-2222", prompts: ["Comparatif CRM PME 2026"] });
+  // the deterministic view: prompt pool labelled by origin, validated-only SoV, citation gaps, local judge
+  const viewBox = bySummary(aiBox, lang === "fr" ? "Vue visibilité IA" : "AI visibility view")!;
+  buttonByText(viewBox, lang === "fr" ? "Ouvrir la vue visibilité IA" : "Open the AI visibility view")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("answer-judge-v1"));
+  expect(box.textContent).toContain(lang === "fr" ? "Réservoir de prompts (étiquetés par origine)" : "Prompt pool (labelled by origin)");
+  expect(box.textContent).toContain("Quel est le meilleur CRM pour PME ?"); // verbatim, never rewritten
+  expect(box.textContent).toContain(lang === "fr" ? "il ne devient suivi que lorsqu’une réponse conservée le référence" : "it only becomes tracked when a retained answer references it");
+  // mentions: verbatim claims, engine label, human review, judge heuristics
+  expect(box.textContent).toContain("Acme CRM est un CRM fiable pour les PME");
+  expect(box.textContent).toContain(lang === "fr" ? "en attente de relecture" : "pending review");
+  expect(box.textContent).toContain(lang === "fr" ? "confirmée" : "confirmed");
+  expect(box.textContent).toContain("https://acme.fr/crm");
+  expect(box.textContent).toContain(lang === "fr" ? "Une mention rejetée ne compte nulle part" : "A rejected mention counts nowhere");
+  expect(box.textContent).toContain(lang === "fr" ? "aucune (un écart signalé, jamais une citation inventée)" : "none (a reported gap, never an invented citation)");
+  // Share of Voice: validated mentions only, formula and denominator always shown
+  expect(box.textContent).toContain("SoV = mentions validées de la marque / mentions validées totales du panneau");
+  expect(box.textContent).toContain(lang === "fr" ? "mentions validées totales du panneau" : "panel total validated mentions");
+  expect(box.textContent).toContain("1 / 2 = 50%");
+  // per engine, never pooled: each engine keeps its own denominator
+  expect(box.textContent).toContain(lang === "fr" ? "Par moteur (jamais mis en commun)" : "Per engine (never pooled)");
+  expect(box.textContent).toContain(lang === "fr" ? "Les moteurs et les origines ne sont jamais mis en commun" : "Engines and origins are never pooled");
+  // citation gap: classified hosts, the citation-less mention stays a reported gap
+  expect(box.textContent).toContain(lang === "fr" ? "Écarts de citation (hôtes classés)" : "Citation gap (classified hosts)");
+  expect(box.textContent).toContain(lang === "fr" ? "hôte propre" : "own host");
+  expect(box.textContent).toContain("Beta est un choix coûteux pour les PME");
+  // comparison: explicit numerators and denominators, local judge, never verdicts
+  expect(box.textContent).toContain(lang === "fr" ? "Comparaison (juge local answer-judge-v1, jamais un verdict)" : "Comparison (local judge answer-judge-v1, never a verdict)");
+  expect(box.textContent).toContain(lang === "fr" ? "jamais des verdicts" : "never verdicts");
+  // declared budgets: never consumed, no API collection exists
+  expect(box.textContent).toContain(lang === "fr" ? "Budgets déclarés (jamais consommés ici)" : "Declared budgets (never consumed here)");
+  expect(box.textContent).toContain(lang === "fr" ? "budget par jour" : "budget per day");
+  expect(box.textContent).toContain(lang === "fr" ? "Aucune collecte API n’existe dans ce module" : "No API collection exists in this module");
+  expect(box.textContent).toContain((lang === "fr" ? "Confiance" : "Confidence") + " : low");
+  expect(box.textContent).toContain(lang === "fr" ? "moyenne uniquement sur un échantillon validé suffisant où chaque domaine déclaré est mentionné" : "medium only on a sufficient validated sample where every declared domain is mentioned");
+});
+
+it.each(["fr", "en"])("reviews a pending mention with its named facts, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: false, aiEnabled: true, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/ai-visibility": aiVisibilityAnswer(),
+    "/competitor-research/ai-visibility/mention/review": { mention: { mentionId: "m3", humanReview: "rejected", reviewFacts: ["fc1"] }, note: "Un faux positif ne reste jamais." },
+  });
+  const box = await openPanelView(api, document, member);
+  const aiBox = bySummary(box, lang === "fr" ? "Visibilité IA concurrente (aivisibility-v1)" : "AI visibility competitor (aivisibility-v1)")!;
+  const viewBox = bySummary(aiBox, lang === "fr" ? "Vue visibilité IA" : "AI visibility view")!;
+  buttonByText(viewBox, lang === "fr" ? "Ouvrir la vue visibilité IA" : "Open the AI visibility view")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("answer-judge-v1"));
+  // the pending mention carries its own review controls; the named facts travel with the review
+  const factsInput = ([...viewBox.querySelectorAll("table input")] as HTMLInputElement[])[0];
+  factsInput.value = "fc1";
+  buttonByText(viewBox, lang === "fr" ? "Rejeter" : "Reject")!.click();
+  await vi.waitFor(() => expect(calls.filter((call) => call.path === "/competitor-research/ai-visibility/mention/review")).toHaveLength(1));
+  expect(calls.find((call) => call.path === "/competitor-research/ai-visibility/mention/review")!.body).toMatchObject({ panelId: "p1", mentionId: "m3", decision: "reject", reviewFacts: ["fc1"] });
+  // the view is rerun after the review: only the current retained evidence is ever shown
+  await vi.waitFor(() => expect(calls.filter((call) => call.path === "/competitor-research/ai-visibility")).toHaveLength(2));
+});
+
+it.each(["fr", "en"])("keeps the AI visibility view Unknown without any import, in %s", async lang => {
+  const { document } = dom(lang);
+  const { api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: false, aiEnabled: true, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/ai-visibility": aiVisibilityAnswer({
+      promptPool: [], mentions: [],
+      sov: { formula: "SoV = mentions validées de la marque / mentions validées totales du panneau", totalValidated: 0, brands: [{ brand: "acme.fr", sov: { value: null, numerator: 0, denominator: 0 } }, { brand: "beta.fr", sov: { value: null, numerator: 0, denominator: 0 } }] },
+      sovByEngine: [],
+      citationGap: { hosts: [], ownHosts: [], competitorHosts: [], thirdPartyHosts: [], mentionsWithoutCitation: [] },
+      comparison: [],
+      budget: [{ cohortId: "ac-11111111-2222", status: "hypothesis", budgetPerDay: 0, used: 0 }],
+      unknownReason: "aucune réponse IA importée : la visibilité IA des concurrents reste Unknown, jamais devinée, jamais inventée",
+      confidence: "low",
+      summary: { cohorts: 1, prompts: 0, answers: 0, mentions: 0, validated: 0, pending: 0, rejected: 0 },
+    }),
+  });
+  const box = await openPanelView(api, document, member);
+  const aiBox = bySummary(box, lang === "fr" ? "Visibilité IA concurrente (aivisibility-v1)" : "AI visibility competitor (aivisibility-v1)")!;
+  const viewBox = bySummary(aiBox, lang === "fr" ? "Vue visibilité IA" : "AI visibility view")!;
+  buttonByText(viewBox, lang === "fr" ? "Ouvrir la vue visibilité IA" : "Open the AI visibility view")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("answer-judge-v1"));
+  expect(box.textContent).toContain(lang === "fr" ? "Visibilité IA : Inconnu" : "AI visibility : Unknown");
+  expect(box.textContent).toContain("jamais devinée, jamais inventée"); // the exact CR-19 reason
+  expect(box.textContent).toContain((lang === "fr" ? "Confiance" : "Confidence") + " : low");
+});
+
+it.each(["fr", "en"])("lets an administrator approve a cohort with its declared budget or archive it, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: false, aiEnabled: true, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/ai-visibility/cohort/approve": { cohort: { cohortId: "ac-11111111-2222", status: "approved", budgetPerDay: 5 }, note: "Le budget est déclaratif : aucune collecte n’existe." },
+    "/competitor-research/ai-visibility/cohort/archive": { cohort: { cohortId: "ac-11111111-2222", status: "archived", budgetPerDay: 5 }, note: "Archivage doux : les preuves restent consultables." },
+    "/competitor-research/ai-visibility": aiVisibilityAnswer(),
+  });
+  const box = await openPanelView(api, document, admin);
+  const aiBox = bySummary(box, lang === "fr" ? "Visibilité IA concurrente (aivisibility-v1)" : "AI visibility competitor (aivisibility-v1)")!;
+  const adminBox = bySummary(aiBox, lang === "fr" ? "Approuver ou archiver une cohorte (administrateur)" : "Approve or archive a cohort (administrator)")!;
+  const adminInputs = [...adminBox.querySelectorAll("input")] as HTMLInputElement[];
+  adminInputs[0].value = "ac-11111111-2222";
+  adminInputs[1].value = "5";
+  buttonByText(adminBox, lang === "fr" ? "Approuver la cohorte" : "Approve the cohort")!.click();
+  await vi.waitFor(() => expect(adminBox.textContent).toContain(lang === "fr" ? "approuvée" : "approved"));
+  expect(calls.find((call) => call.path === "/competitor-research/ai-visibility/cohort/approve")!.body).toMatchObject({ panelId: "p1", cohortId: "ac-11111111-2222", budgetPerDay: 5 }); // the declared per-day budget
+  buttonByText(adminBox, lang === "fr" ? "Archiver la cohorte" : "Archive the cohort")!.click();
+  await vi.waitFor(() => expect(adminBox.textContent).toContain(lang === "fr" ? "archivée" : "archived"));
+  expect(calls.find((call) => call.path === "/competitor-research/ai-visibility/cohort/archive")!.body).toMatchObject({ panelId: "p1", cohortId: "ac-11111111-2222" });
+});

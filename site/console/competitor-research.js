@@ -31,6 +31,10 @@ const QUALITY_LABELS = { 1: ["Éditorial confirmé (1.0)", "Confirmed editorial 
 const PROSPECT_LABELS = { none: ["Aucun", "None"], draft: ["Brouillon", "Draft"], approved: ["Approuvé", "Approved"], revoked: ["Révoqué", "Revoked"], ignored: ["Ignoré", "Ignored"] };
 const PROSPECT_COLOURS = { none: "#5f6368", draft: "#b45309", approved: "#08734c", revoked: "#b3261e", ignored: "#5f6368" };
 const GAP_SCORE_FORMULA = ["Score d’écart = nombre de concurrents liens (0-4) × pertinence (0-1, manuelle) × qualité éditoriale (1.0 confirmé, 0.5 graphe d’hôtes). Une pertinence non renseignée laisse le score inconnu, jamais deviné.", "Gap score = competitors linking (0-4) x relevance (0-1, manual) x editorial quality (1.0 confirmed, 0.5 host-graph). An undeclared relevance keeps the score Unknown, never guessed."];
+const AI_COHORT_STATUS_LABELS = { hypothesis: ["hypothèse", "hypothesis"], approved: ["approuvée", "approved"], archived: ["archivée", "archived"] };
+const AI_PROMPT_STATUS_LABELS = { hypothesis: ["hypothèse", "hypothesis"], tracked: ["suivi", "tracked"] };
+const AI_REVIEW_LABELS = { pending: ["en attente de relecture", "pending review"], confirmed: ["confirmée", "confirmed"], rejected: ["rejetée", "rejected"] };
+const AI_HOST_CLASS_LABELS = { own: ["hôte propre", "own host"], competitor: ["hôte concurrent", "competitor host"], "third-party": ["hôte tiers", "third-party host"] };
 
 const gapBadge = (type) => {
   const b = el("span", "cr-gap-badge");
@@ -983,7 +987,158 @@ export function renderCompetitorResearch({ api, me }) {
 
     topPagesBox.append(topPagesViewBox);
 
-    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, trafficBox, adsBox, plaBox, displayBox, topPagesBox, computationsBox);
+    /* ---- AI visibility competitor (aivisibility-v1): prompt cohorts, imported answers only, human-reviewed mentions, validated-only share of voice ---- */
+    const aiBox = el("details");
+    aiBox.open = true;
+    aiBox.append(el("summary", "", L("Visibilité IA concurrente (aivisibility-v1)", "AI visibility competitor (aivisibility-v1)")));
+    if (!data.aiEnabled) {
+      // The Phase 3 flag gates the whole module: no AI screens at all while
+      // off, only the operator instruction, never a half-enabled interface.
+      aiBox.append(el("p", "c-note", L(
+        "Module IA non activé : définissez COMPETITOR_AI_V1=true sur le serveur pour activer les cohortes de prompts et la visibilité IA (Phase 3, budget par défaut 0). Rien n’est collecté, aucune réponse n’existe avant un import que vous déclenchez.",
+        "AI module not enabled: set COMPETITOR_AI_V1=true on the server to enable the prompt cohorts and the AI visibility view (Phase 3, budget default 0). Nothing is collected, no answer exists before an import you trigger.",
+      )));
+    } else {
+      aiBox.append(el("p", "c-note", L(
+        "Cohortes de prompts liées au panneau (offre déclarée, langue, intention, objectif de mesure), réponses IA importées uniquement (export Meteoria, Peec AI, Qwairy, Profound ou relevé manuel, origine toujours « imported » : aucun moteur n’est appelé, aucun scraping), mentions verbatim qui démarrent en attente de relecture humaine. La part de voix ne compte que les mentions confirmées, par moteur sans jamais mettre en commun les moteurs ni les origines ; une mention sans citation couvrante est un écart signalé, jamais une citation inventée. Sans import, tout reste Unknown, jamais zéro.",
+        "Prompt cohorts bound to the panel (declared offer, locale, intent, measurement objective), imported AI answers only (Meteoria, Peec AI, Qwairy, Profound export or manual record, origin always “imported”: no engine is called, no scraping), verbatim mentions that start awaiting human review. The share of voice counts confirmed mentions only, per engine without ever pooling engines or origins; a mention without a covering citation is a reported gap, never an invented citation. Without an import everything stays Unknown, never zero.",
+      )));
+
+      /* prompt cohort creation: an offer-bound hypothesis, prompts typed here are the operator's own words */
+      const aiCohortBox = el("details");
+      aiCohortBox.append(el("summary", "", L("Créer une cohorte de prompts", "Create a prompt cohort")), el("p", "c-note", L(
+        "Chaque prompt de la banque de modèles ou du générateur local est étiqueté Hypothèse ; un prompt que vous saisissez ici est votre propre formulation, jamais une hypothèse. Rien n’est collecté : la cohorte reste une hypothèse jusqu’à l’approbation administrateur qui déclare le budget journalier (0 par défaut : aucune collecte API n’existe dans ce module). Les doublons (texte normalisé identique) sont signalés avec le prompt conservé, jamais fusionnés.",
+        "Every prompt from the template bank or the local generator is labelled Hypothesis; a prompt you type here is your own wording, never a hypothesis. Nothing is collected: the cohort stays a hypothesis until the administrator approval declares the per-day budget (0 by default: no API collection exists in this module). Duplicates (same normalized text) are reported with the kept prompt, never merged.",
+      )));
+      const aiOffer = el("input"); aiOffer.size = 24; aiOffer.placeholder = L("Offre déclarée (obligatoire)", "Declared offer (required)");
+      const aiLocale = el("input"); aiLocale.size = 10; aiLocale.placeholder = L("Langue (ex. fr-FR, obligatoire)", "Locale (e.g. fr-FR, required)");
+      const aiIntent = el("input"); aiIntent.size = 18; aiIntent.placeholder = L("Intention (obligatoire)", "Intent (required)");
+      const aiObjective = el("input"); aiObjective.size = 34; aiObjective.placeholder = L("Objectif de mesure (obligatoire)", "Measurement objective (required)");
+      const aiPrompts = el("textarea"); aiPrompts.rows = 3; aiPrompts.placeholder = L("Prompts, un par ligne (votre formulation, optionnels)", "Prompts, one per line (your own wording, optional)");
+      const aiCohortResult = el("div");
+      aiCohortBox.append(
+        field(L("Offre déclarée", "Declared offer"), aiOffer),
+        field(L("Langue", "Locale"), aiLocale),
+        field(L("Intention", "Intent"), aiIntent),
+        field(L("Objectif de mesure", "Measurement objective"), aiObjective),
+        field(L("Prompts (un par ligne)", "Prompts (one per line)"), aiPrompts),
+        button(L("Créer la cohorte", "Create the cohort"), () => {
+          run(() => api("/competitor-research/ai-visibility/cohort/create", {
+            panelId: panel.id, offer: aiOffer.value, locale: aiLocale.value, intent: aiIntent.value, measurementObjective: aiObjective.value,
+            prompts: aiPrompts.value.split("\n").map((line) => line.trim()).filter(Boolean),
+          }), (result) => { aiCohortResult.replaceChildren(drawAiCohortResult(result)); runAi(); });
+        }),
+        aiCohortResult,
+      );
+
+      /* prompt additions to one cohort: bounded, duplicates reported, never merged */
+      const aiPromptsAddBox = el("details");
+      aiPromptsAddBox.append(el("summary", "", L("Ajouter des prompts à une cohorte", "Add prompts to a cohort")), el("p", "c-note", L(
+        "Ajout borné à une cohorte existante : le même texte normalisé est un doublon signalé avec le prompt conservé, jamais fusionné. Un prompt ajouté ici est votre propre formulation, jamais une hypothèse.",
+        "Bounded addition to an existing cohort: the same normalized text is a duplicate reported with the kept prompt, never merged. A prompt added here is your own wording, never a hypothesis.",
+      )));
+      const aiAddCohortId = el("input"); aiAddCohortId.size = 24; aiAddCohortId.placeholder = L("Identifiant de cohorte (obligatoire)", "Cohort id (required)");
+      const aiAddPrompts = el("textarea"); aiAddPrompts.rows = 3; aiAddPrompts.placeholder = L("Prompts, un par ligne (obligatoires)", "Prompts, one per line (required)");
+      const aiPromptsAddResult = el("div");
+      aiPromptsAddBox.append(
+        field(L("Cohorte", "Cohort"), aiAddCohortId),
+        field(L("Prompts (un par ligne)", "Prompts (one per line)"), aiAddPrompts),
+        button(L("Ajouter les prompts", "Add the prompts"), () => {
+          run(() => api("/competitor-research/ai-visibility/cohort/prompts/add", { panelId: panel.id, cohortId: aiAddCohortId.value, prompts: aiAddPrompts.value.split("\n").map((line) => line.trim()).filter(Boolean) }),
+            (result) => { aiPromptsAddResult.replaceChildren(drawAiPromptsAddResult(result)); runAi(); });
+        }),
+        aiPromptsAddResult,
+      );
+
+      /* administrator approval and archive: the budget is declared, never consumed here */
+      const aiAdminBox = el("details");
+      aiAdminBox.append(el("summary", "", L("Approuver ou archiver une cohorte (administrateur)", "Approve or archive a cohort (administrator)")), el("p", "c-note", L(
+        "L’approbation administrateur déclare le budget journalier d’appels API de la cohorte. Aucune collecte API n’existe dans ce module : le budget reste déclaratif, used reste 0, aucun moteur n’est appelé, aucun scraping.",
+        "The administrator approval declares the cohort’s per-day API call budget. No API collection exists in this module: the budget stays declared, used stays 0, no engine is called, no scraping.",
+      )));
+      const aiAdminCohortId = el("input"); aiAdminCohortId.size = 24; aiAdminCohortId.placeholder = L("Identifiant de cohorte", "Cohort id");
+      const aiBudget = el("input"); aiBudget.setAttribute("type", "number"); aiBudget.min = "0"; aiBudget.value = "0"; aiBudget.style.width = "90px";
+      const aiAdminResult = el("div");
+      aiAdminBox.append(
+        field(L("Cohorte", "Cohort"), aiAdminCohortId),
+        field(L("Budget par jour (appels API, 0 par défaut)", "Budget per day (API calls, 0 by default)"), aiBudget),
+        button(L("Approuver la cohorte", "Approve the cohort"), () => {
+          run(() => api("/competitor-research/ai-visibility/cohort/approve", { panelId: panel.id, cohortId: aiAdminCohortId.value, budgetPerDay: Number(aiBudget.value) || 0 }),
+            (result) => { aiAdminResult.replaceChildren(drawAiCohortStateResult(result)); runAi(); });
+        }),
+        " ",
+        button(L("Archiver la cohorte", "Archive the cohort"), () => {
+          run(() => api("/competitor-research/ai-visibility/cohort/archive", { panelId: panel.id, cohortId: aiAdminCohortId.value }),
+            (result) => { aiAdminResult.replaceChildren(drawAiCohortStateResult(result)); runAi(); });
+        }),
+        aiAdminResult,
+      );
+
+      /* bounded AI answer import: an operator-triggered export or manual record only, never an API collection */
+      const aiImportBox = el("details");
+      aiImportBox.append(el("summary", "", L("Importer une réponse IA", "Import an AI answer")), el("p", "c-note", L(
+        "Import autorisé, borné et déclenché par vous (export Meteoria, Peec AI, Qwairy, Profound ou relevé manuel) : origine toujours « imported », l’origine « api » est refusée, aucun moteur n’est appelé, aucun scraping, aucune collecte autonome. La réponse et sa mention sont conservées verbatim, jamais réécrites ; une mention sans citation couvrante garde une citation absente (un écart signalé, jamais une citation inventée). Chaque mention démarre en attente de relecture humaine.",
+        "Authorized, bounded import triggered by you (Meteoria, Peec AI, Qwairy, Profound export or manual record): origin always “imported”, the “api” origin is refused, no engine is called, no scraping, no autonomous collection. The answer and its mention are kept verbatim, never rewritten; a mention without a covering citation keeps an absent citation (a reported gap, never an invented citation). Every mention starts awaiting human review.",
+      )));
+      const aiAnswerCohortId = el("input"); aiAnswerCohortId.size = 20; aiAnswerCohortId.placeholder = L("Identifiant de cohorte (obligatoire)", "Cohort id (required)");
+      const aiAnswerPromptId = el("input"); aiAnswerPromptId.size = 20; aiAnswerPromptId.placeholder = L("Identifiant de prompt (obligatoire)", "Prompt id (required)");
+      const aiEngine = select([["openai", "openai"], ["claude", "claude"], ["mistral", "mistral"], ["grok", "grok"], ["imported", L("importé (export d’outil tiers)", "imported (third-party tool export)")]], "imported", () => {});
+      const aiObservedAt = el("input"); aiObservedAt.setAttribute("type", "date");
+      const aiCollectionMode = el("input"); aiCollectionMode.size = 22; aiCollectionMode.placeholder = L("Mode de collecte (ex. Export Peec AI, obligatoire)", "Collection mode (e.g. Peec AI export, required)");
+      const aiAnswerText = el("textarea"); aiAnswerText.rows = 4; aiAnswerText.placeholder = L("Réponse verbatim (obligatoire, jamais réécrite)", "Verbatim answer (required, never rewritten)");
+      const aiCitations = el("textarea"); aiCitations.rows = 2; aiCitations.placeholder = L("URLs citées https, une par ligne (optionnelles)", "Cited https URLs, one per line (optional)");
+      const aiMentionBrand = select([[panel.ownDomain, `${panel.ownDomain} (${L("domaine propre", "own domain")})`], ...panel.competitors.map((competitor) => [competitor.domain, `${competitor.domain} (${L("concurrent", "competitor")})`])], panel.ownDomain, () => {});
+      const aiMentionClaim = el("input"); aiMentionClaim.size = 34; aiMentionClaim.placeholder = L("Affirmation verbatim de la mention (obligatoire)", "Verbatim claim of the mention (required)");
+      const aiMentionCitation = el("input"); aiMentionCitation.size = 28; aiMentionCitation.placeholder = L("URL de citation https (optionnelle, absente = écart signalé)", "Citation https URL (optional, absent = reported gap)");
+      const aiMentionAliases = el("input"); aiMentionAliases.size = 28; aiMentionAliases.placeholder = L("Alias de la marque (séparés par des virgules, optionnels)", "Brand aliases (comma-separated, optional)");
+      const aiImportResult = el("div");
+      aiImportBox.append(
+        field(L("Cohorte", "Cohort"), aiAnswerCohortId),
+        field(L("Prompt", "Prompt"), aiAnswerPromptId),
+        field(L("Moteur (une étiquette, jamais un moteur appelé)", "Engine (a label, never an engine called)"), aiEngine),
+        field(L("Observé le", "Observed on"), aiObservedAt),
+        field(L("Mode de collecte", "Collection mode"), aiCollectionMode),
+        field(L("Réponse verbatim", "Verbatim answer"), aiAnswerText),
+        field(L("URLs citées (une par ligne)", "Cited URLs (one per line)"), aiCitations),
+        field(L("Marque mentionnée", "Mentioned brand"), aiMentionBrand),
+        field(L("Affirmation verbatim", "Verbatim claim"), aiMentionClaim),
+        field(L("Citation de la mention", "Citation of the mention"), aiMentionCitation),
+        field(L("Alias de la marque", "Brand aliases"), aiMentionAliases),
+        button(L("Importer la réponse", "Import the answer"), () => {
+          const mention = { brand: aiMentionBrand.value, claimVerbatim: aiMentionClaim.value };
+          if (aiMentionCitation.value) mention.citationUrl = aiMentionCitation.value;
+          const aliases = aiMentionAliases.value.split(",").map((alias) => alias.trim()).filter((alias) => alias.length >= 3);
+          if (aliases.length) mention.brandAliases = aliases;
+          const row = { cohortId: aiAnswerCohortId.value, promptId: aiAnswerPromptId.value, engine: aiEngine.value, observedAt: aiObservedAt.value, collectionMode: aiCollectionMode.value, answerText: aiAnswerText.value, mentions: [mention] };
+          const citations = aiCitations.value.split("\n").map((line) => line.trim()).filter(Boolean);
+          if (citations.length) row.citations = citations;
+          run(() => api("/competitor-research/ai-visibility/answers/import", { panelId: panel.id, rows: [row] }),
+            (result) => { aiImportResult.replaceChildren(drawAiImportResult(result)); runAi(); });
+        }),
+        aiImportResult,
+      );
+
+      /* the deterministic AI visibility view itself, opened by the operator */
+      const aiOutput = el("div");
+      const aiViewBox = el("details");
+      aiViewBox.append(el("summary", "", L("Vue visibilité IA", "AI visibility view")));
+      aiViewBox.append(
+        button(L("Ouvrir la vue visibilité IA", "Open the AI visibility view"), () => runAi()),
+        aiOutput,
+      );
+
+      function runAi() {
+        run(() => api("/competitor-research/ai-visibility", { panelId: panel.id }), (result) => {
+          aiOutput.replaceChildren(drawAiVisibilityOutput(result, { rerun: runAi }));
+        });
+      }
+
+      aiBox.append(aiCohortBox, aiPromptsAddBox);
+      if (admin) aiBox.append(aiAdminBox);
+      aiBox.append(aiImportBox, aiViewBox);
+    }
+
+    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, trafficBox, adsBox, plaBox, displayBox, topPagesBox, aiBox, computationsBox);
 
     function runGap() {
       if (!setSelect.value) { gapOutput.replaceChildren(note(L("Un ensemble de mots-clés déclaré est requis.", "A declared keyword set is required."))); return; }
@@ -2191,6 +2346,215 @@ export function renderCompetitorResearch({ api, me }) {
     output.append(note(`${L("Confiance", "Confidence")} : ${unknownCell(data.confidence)} — ${L("moyenne uniquement si chaque domaine déclaré a une page observée, sinon faible.", "medium only when every declared domain has an observed page, otherwise low.")}`));
     if (data.note) output.append(note(data.note));
     return output;
+  };
+
+  /* ---- AI visibility output: Unknown card or the deterministic validated-only view ---- */
+  const drawAiVisibilityOutput = (data, helpers) => {
+    const output = el("div");
+    const unknownCell = (value) => (value === null || value === undefined ? L("Inconnu", "Unknown") : String(value));
+    const rational = (r) => r ? `${r.numerator} / ${r.denominator} = ${r.value === null || r.value === undefined ? L("Inconnu", "Unknown") : `${Math.round(r.value * 1000) / 10}%`}` : L("Inconnu", "Unknown");
+    const reviewMention = (mentionId, decision, factsText) => {
+      const reviewFacts = factsText.split(",").map((fact) => fact.trim()).filter(Boolean);
+      run(() => api("/competitor-research/ai-visibility/mention/review", { panelId: data.panel.id, mentionId, decision, ...(reviewFacts.length ? { reviewFacts } : {}) }),
+        () => { if (helpers.rerun) helpers.rerun(); });
+    };
+    output.append(el("h4", "", `${data.metricVersion} · ${L("juge", "judge")} ${data.judgeVersion} · ${L("panneau v", "panel v")}${data.panel?.version ?? "—"}`));
+    if (data.unknownReason) {
+      const unknown = el("section");
+      unknown.append(el("h5", "", L("Visibilité IA des concurrents", "Competitor AI visibility")));
+      unknown.append(el("p", "", `${L("Visibilité IA", "AI visibility")} : ${L("Inconnu", "Unknown")}`));
+      unknown.append(note(data.unknownReason));
+      output.append(unknown);
+    } else {
+      // Prompt pool: every cohort prompt, labelled by origin, statuses never flipped by a caller.
+      const poolCard = el("section");
+      poolCard.append(el("h5", "", L("Réservoir de prompts (étiquetés par origine)", "Prompt pool (labelled by origin)")));
+      const poolTable = el("table", "c-table app-table");
+      const poolHead = el("tr");
+      for (const label of [L("Prompt", "Prompt"), L("Intention", "Intent"), L("Langue", "Locale"), L("Origine", "Source"), L("Statut", "Status"), L("Cohorte", "Cohort")]) {
+        const th = el("th", "", label); th.setAttribute("scope", "col"); poolHead.append(th);
+      }
+      poolTable.append(poolHead);
+      for (const prompt of data.promptPool ?? []) {
+        const tr = el("tr");
+        const cell = (value) => el("td", "", value === null || value === undefined ? "—" : String(value));
+        tr.append(cell(prompt.text), cell(prompt.intent), cell(prompt.locale), cell(prompt.source), cell(L(...(AI_PROMPT_STATUS_LABELS[prompt.status] ?? [prompt.status, prompt.status]))), cell(`${L(...(AI_COHORT_STATUS_LABELS[prompt.cohortStatus] ?? [prompt.cohortStatus, prompt.cohortStatus]))} · ${prompt.cohortId.slice(0, 8)}`));
+        poolTable.append(tr);
+      }
+      poolCard.append(poolTable);
+      poolCard.append(note(L(
+        "Un prompt de la banque de modèles ou du générateur local est une hypothèse étiquetée ; il ne devient suivi que lorsqu’une réponse conservée le référence. Un prompt que vous saisissez est votre propre formulation.",
+        "A prompt from the template bank or the local generator is a labelled hypothesis; it only becomes tracked when a retained answer references it. A prompt you type is your own wording.",
+      )));
+      output.append(poolCard);
+
+      // Mentions: verbatim claims, engine label, citation or reported gap, human review.
+      const mentionsCard = el("section");
+      mentionsCard.append(el("h5", "", L("Mentions (verbatim, relecture humaine)", "Mentions (verbatim, human review)")));
+      const mentionsTable = el("table", "c-table app-table");
+      const mentionsHead = el("tr");
+      for (const label of [L("Marque", "Brand"), L("Affirmation verbatim", "Verbatim claim"), L("Moteur", "Engine"), L("Observé le", "Observed on"), L("Citation", "Citation"), L("Hôte", "Host"), L("Relecture", "Review"), L("Sentiment", "Sentiment"), L("Confiance", "Confidence")]) {
+        const th = el("th", "", label); th.setAttribute("scope", "col"); mentionsHead.append(th);
+      }
+      mentionsTable.append(mentionsHead);
+      for (const mention of data.mentions ?? []) {
+        const tr = el("tr");
+        const cell = (value, aria) => { const td = el("td", "", value === null || value === undefined ? "—" : String(value)); if (aria) td.setAttribute("aria-label", aria); return td; };
+        const reviewCell = el("td", "");
+        if (mention.humanReview === "pending") {
+          const facts = el("input"); facts.size = 14; facts.placeholder = L("faits nommés (ids, optionnels)", "named facts (ids, optional)");
+          reviewCell.append(facts, " ", button(L("Confirmer", "Confirm"), () => reviewMention(mention.mentionId, "confirm", facts.value)), " ", button(L("Rejeter", "Reject"), () => reviewMention(mention.mentionId, "reject", facts.value)));
+        } else {
+          const parts = [L(...(AI_REVIEW_LABELS[mention.humanReview] ?? [mention.humanReview, mention.humanReview]))];
+          if (mention.reviewedBy) parts.push(`${mention.reviewedBy} · ${mention.reviewedAt}`);
+          if ((mention.reviewFacts ?? []).length) parts.push(`${L("faits nommés", "named facts")} : ${mention.reviewFacts.join(", ")}`);
+          reviewCell.append(parts.join(" — "));
+        }
+        tr.append(
+          cell(`${mention.brand}${mention.isOwn ? L(" (nous)", " (us)") : ""}`),
+          cell(mention.claimVerbatim), // verbatim, never rewritten
+          cell(mention.engine),
+          cell(mention.observedAt),
+          cell(mention.citationUrl ?? L("aucune (un écart signalé, jamais une citation inventée)", "none (a reported gap, never an invented citation)"), mention.citationUrl ? undefined : L("sans citation", "without citation")),
+          cell(mention.citationHost && mention.hostClass ? `${mention.citationHost} (${L(...(AI_HOST_CLASS_LABELS[mention.hostClass] ?? [mention.hostClass, mention.hostClass]))})` : "—"),
+          reviewCell,
+          cell(mention.sentiment), // the local judge's labelled heuristic, never a verdict
+          cell(mention.confidence),
+        );
+        mentionsTable.append(tr);
+      }
+      mentionsCard.append(mentionsTable);
+      mentionsCard.append(note(L(
+        "Une mention rejetée ne compte nulle part : seules les mentions confirmées comptent. Un faux positif ne reste jamais : la relecture est correctible par affirmation et nomme ses faits confirmés sourcés.",
+        "A rejected mention counts nowhere: only confirmed mentions ever count. A false positive never stays: the review is correctable per claim and names its confirmed sourced facts.",
+      )));
+      output.append(mentionsCard);
+
+      // Share of Voice: validated mentions only, formula and denominator always shown.
+      const sovCard = el("section");
+      sovCard.append(el("h5", "", L("Part de voix (mentions validées seulement)", "Share of voice (validated mentions only)")));
+      sovCard.append(el("p", "", `${L("Formule", "Formula")} : ${data.sov.formula} — ${L("mentions validées totales du panneau", "panel total validated mentions")} : ${data.sov.totalValidated}`));
+      const sovList = el("ul", "c-list");
+      for (const brand of data.sov.brands ?? []) sovList.append(el("li", "", `${brand.brand} : ${rational(brand.sov)}`));
+      sovCard.append(sovList);
+      output.append(sovCard);
+
+      // Per engine: engines and origins are never pooled, each engine keeps its own denominator.
+      const enginesCard = el("section");
+      enginesCard.append(el("h5", "", L("Par moteur (jamais mis en commun)", "Per engine (never pooled)")));
+      const enginesList = el("ul", "c-list");
+      for (const engineRow of data.sovByEngine ?? []) {
+        const shares = (engineRow.brands ?? []).map((brand) => `${brand.brand} : ${rational(brand.sov)}`).join(" · ");
+        enginesList.append(el("li", "", `${engineRow.engine} — ${L("validées", "validated")} : ${engineRow.validated} · ${L("confiance d’échantillon", "sample confidence")} : ${engineRow.sampleConfidence?.level ?? L("Inconnu", "Unknown")} (${engineRow.sampleConfidence?.responses ?? 0} ${L("réponses", "responses")}, ${L("minimum moyenne", "medium minimum")} ${engineRow.sampleConfidence?.minimumMedium ?? "—"}, ${L("minimum haute", "high minimum")} ${engineRow.sampleConfidence?.minimumHigh ?? "—"}) — ${shares}`));
+      }
+      if ((data.sovByEngine ?? []).length) enginesCard.append(enginesList);
+      else enginesCard.append(note(L("Aucune réponse importée pour l’instant.", "No answer imported yet.")));
+      enginesCard.append(note(L(
+        "Les moteurs et les origines ne sont jamais mis en commun : chaque moteur garde son propre dénominateur, un petit échantillon reste de faible confiance.",
+        "Engines and origins are never pooled: each engine keeps its own denominator, a small sample stays low-confidence.",
+      )));
+      output.append(enginesCard);
+
+      // Citation gap: classified cited hosts and the validated mentions without a covering citation.
+      const gapCard = el("section");
+      gapCard.append(el("h5", "", L("Écarts de citation (hôtes classés)", "Citation gap (classified hosts)")));
+      const hostsList = el("ul", "c-list");
+      for (const host of data.citationGap?.hosts ?? []) hostsList.append(el("li", "", `${host.host} — ${L(...(AI_HOST_CLASS_LABELS[host.class] ?? [host.class, host.class]))} — ${L("mentions validées", "validated mentions")} : ${host.validatedMentions}`));
+      if ((data.citationGap?.hosts ?? []).length) gapCard.append(hostsList);
+      else gapCard.append(note(L("Aucun hôte cité validé pour l’instant.", "No validated cited host yet.")));
+      const withoutCitation = data.citationGap?.mentionsWithoutCitation ?? [];
+      if (withoutCitation.length) {
+        const gaps = el("ul", "c-list");
+        for (const gap of withoutCitation) gaps.append(el("li", "", `${gap.brand} — « ${gap.claimVerbatim} »`));
+        gapCard.append(el("p", "c-note", L("Mentions validées sans citation couvrante (un écart signalé, jamais une citation inventée) :", "Validated mentions without a covering citation (a reported gap, never an invented citation):")), gaps);
+      }
+      output.append(gapCard);
+
+      // Competitor comparison: explicit numerators and denominators, local judge, never verdicts.
+      const comparisonCard = el("section");
+      comparisonCard.append(el("h5", "", L("Comparaison (juge local answer-judge-v1, jamais un verdict)", "Comparison (local judge answer-judge-v1, never a verdict)")));
+      const comparisonList = el("ul", "c-list");
+      for (const row of data.comparison ?? []) {
+        comparisonList.append(el("li", "", `${row.brand}${row.isOwn ? L(" (nous)", " (us)") : ""} — ${L("SoV", "SoV")} : ${rational(row.sov)} · ${L("taux de citation", "citation rate")} : ${rational(row.citationRate)} · ${L("proéminence de recommandation", "recommendation prominence")} : ${rational(row.recommendationProminence)} · ${L("sentiment", "sentiment")} : ${row.sentiment.positive} + / ${row.sentiment.negative} − / ${row.sentiment.mixed} ± / ${row.sentiment.unknown} ? (${L("net", "net")} : ${row.sentiment.net === null ? L("Inconnu", "Unknown") : row.sentiment.net}) · ${L("mentions validées", "validated mentions")} : ${row.validatedMentions}`));
+      }
+      comparisonCard.append(comparisonList);
+      comparisonCard.append(note(L(
+        "Proéminence et sentiment viennent du juge local déterministe answer-judge-v1 : des heuristiques étiquetées avec numérateur, dénominateur et confiance d’échantillon, jamais des verdicts.",
+        "Prominence and sentiment come from the deterministic local judge answer-judge-v1: labelled heuristics with numerator, denominator and sample confidence, never verdicts.",
+      )));
+      output.append(comparisonCard);
+
+      // Declared budgets: never consumed here, no API collection exists in this module.
+      const budgetCard = el("section");
+      budgetCard.append(el("h5", "", L("Budgets déclarés (jamais consommés ici)", "Declared budgets (never consumed here)")));
+      const budgetList = el("ul", "c-list");
+      for (const budget of data.budget ?? []) budgetList.append(el("li", "", `${budget.cohortId.slice(0, 8)} — ${L(...(AI_COHORT_STATUS_LABELS[budget.status] ?? [budget.status, budget.status]))} · ${L("budget par jour", "budget per day")} : ${budget.budgetPerDay} · ${L("consommé", "used")} : ${budget.used}`));
+      budgetCard.append(budgetList);
+      budgetCard.append(note(L(
+        "Aucune collecte API n’existe dans ce module : le budget reste déclaratif, used reste 0, aucun moteur n’est appelé, aucun scraping.",
+        "No API collection exists in this module: the budget stays declared, used stays 0, no engine is called, no scraping.",
+      )));
+      output.append(budgetCard);
+    }
+    output.append(note(`${L("Confiance", "Confidence")} : ${unknownCell(data.confidence)} — ${L("moyenne uniquement sur un échantillon validé suffisant où chaque domaine déclaré est mentionné, sinon faible.", "medium only on a sufficient validated sample where every declared domain is mentioned, otherwise low.")}`));
+    if (data.note) output.append(note(data.note));
+    return output;
+  };
+
+  /* ---- AI visibility import and cohort results: honest counts, reported duplicates, never merged ---- */
+  const drawAiCohortResult = (result) => {
+    const wrap = el("div");
+    const cohort = result.cohort;
+    wrap.append(el("p", "c-note", L(
+      `Cohorte créée : ${cohort.cohortId} — ${cohort.prompts.length} prompt(s), doublons signalés avec le prompt conservé, jamais fusionnés.`,
+      `Cohort created: ${cohort.cohortId} — ${cohort.prompts.length} prompt(s), duplicates reported with the kept prompt, never merged.`,
+    )));
+    if (result.duplicates?.length) {
+      const list = el("ul", "c-list");
+      for (const duplicate of result.duplicates) list.append(el("li", "", duplicate.text));
+      wrap.append(el("p", "c-note", L("Doublons signalés, jamais fusionnés :", "Duplicates reported, never merged:")), list);
+    }
+    wrap.append(note(result.note));
+    return wrap;
+  };
+
+  const drawAiPromptsAddResult = (result) => {
+    const wrap = el("div");
+    wrap.append(el("p", "c-note", L(
+      `${result.added.length} prompt(s) ajouté(s), ${result.duplicates.length} doublon(s) signalé(s) avec le prompt conservé, jamais fusionné(s).`,
+      `${result.added.length} prompt(s) added, ${result.duplicates.length} duplicate(s) reported with the kept prompt, never merged.`,
+    )));
+    if (result.duplicates?.length) {
+      const list = el("ul", "c-list");
+      for (const duplicate of result.duplicates) list.append(el("li", "", duplicate.text));
+      wrap.append(list);
+    }
+    wrap.append(note(result.note));
+    return wrap;
+  };
+
+  const drawAiCohortStateResult = (result) => {
+    const wrap = el("div");
+    const cohort = result.cohort;
+    wrap.append(el("p", "c-note", `${L("Cohorte", "Cohort")} ${cohort.cohortId} — ${L("statut", "status")} : ${L(...(AI_COHORT_STATUS_LABELS[cohort.status] ?? [cohort.status, cohort.status]))} · ${L("budget par jour", "budget per day")} : ${cohort.budgetPerDay}.`));
+    wrap.append(note(result.note));
+    return wrap;
+  };
+
+  const drawAiImportResult = (result) => {
+    const wrap = el("div");
+    wrap.append(el("p", "c-note", L(
+      `${result.answersAdded} réponse(s) ajoutée(s), ${result.mentionsAdded} mention(s) ajoutée(s), ${result.promptsTracked} prompt(s) devenu(s) suivi(s), ${result.total} réponse(s) conservée(s).`,
+      `${result.answersAdded} answer(s) added, ${result.mentionsAdded} mention(s) added, ${result.promptsTracked} prompt(s) became tracked, ${result.total} answer(s) retained.`,
+    )));
+    if (result.answersDuplicates?.length) {
+      const list = el("ul", "c-list");
+      for (const duplicate of result.answersDuplicates) list.append(el("li", "", `${duplicate.promptId} — ${duplicate.engine} — ${duplicate.observedAt}`));
+      wrap.append(el("p", "c-note", L("Doublons signalés avec la réponse conservée, jamais fusionnés :", "Duplicates reported with the kept answer, never merged:")), list);
+    }
+    if (result.mentionsDuplicates) wrap.append(el("p", "c-note", L(`${result.mentionsDuplicates} mention(s) en doublon signalée(s), jamais fusionnée(s).`, `${result.mentionsDuplicates} duplicate mention(s) reported, never merged.`)));
+    wrap.append(note(result.note));
+    return wrap;
   };
 
   /* ---- retained computations: versioned, reproducible, read-only ---- */

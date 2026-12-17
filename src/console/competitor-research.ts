@@ -2037,6 +2037,9 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
         // The advertising screens are only drawn when the module flag is on:
         // the flag gates the display too, never a half-enabled interface.
         adsEnabled: adsFlagEnabled(),
+        // The AI visibility screens are only drawn when the Phase 3 flag is on:
+        // fail-closed, budget default 0, never a half-enabled interface.
+        aiEnabled: aiFlagEnabled(),
         note: panel.status === "archived"
           ? "Panneau archivé (suppression douce) : les preuves et calculs conservés restent consultables, aucune nouvelle comparaison."
           : PANEL_NOTE,
