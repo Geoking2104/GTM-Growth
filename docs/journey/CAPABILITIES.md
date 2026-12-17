@@ -55,22 +55,6 @@ guide](../technical/COMPETITOR-RESEARCH.md) document the quotas and limits.
 Source validation and CI receipts belong to the implementation PRs; this
 entry is not a production activation receipt.
 
-Increment of **5 December 2026 (Europe/Paris)**: the [local-first research roadmap](../product/OPEN-SOURCE-SEO-ROADMAP.md), [22 specialist skills](../../skills/README.md), [MCP Apps](../mcp/APPS.md), [Report Studio](../product/REPORT-STUDIO.md) and [Agency Client Portal](../product/AGENCY-CLIENT-PORTAL.md) are implemented as initial source increments. Local project memory, retained search evidence, lexical clustering, rank and backlink imports, a Common Crawl sample extractor, confirmed CRM prospects, prompt hypotheses and verified-host static crawl jobs are available without mandatory paid APIs. Seven read-only interactive views and five new member OAuth MCP reads accompany the specialist skills. Report sharing is opt-in. The [PR #152 CI](https://github.com/Geoking2104/GTM-Growth/actions/runs/47573545951) passed all eight jobs; independent production and real-host acceptance remain separate. See linked contracts for limits and remaining work.
-
-Increment of **27 November 2026 (Europe/Paris)**: the
-[native AI tracker](../product/AI-TRACKER-NATIVE.md) is implemented in source
-(PR #114 backend, PR #115 front): dedicated SQLite storage, official-API
-collectors (mode `api-approximation`), a per-engine Playwright scraper
-(mode `consumer-ui`), a local Ollama judge versioned per judgement, read-time
-metrics, opportunity rules, an idempotent worker, MCP tools `ai_tracker.*` and
-the bilingual `#ai_tracker` console section. Scrapers are off by default per
-tenant: activation is a tenant-admin act behind a versioned GTM Growth
-disclaimer (`GTM_TRACKER_DISCLAIMER_VERSION`) recorded in
-`ai_engine_settings`; the worker re-checks the current consent before each
-collection and `AI_TRACKER_SCRAPER_<ENGINE>_ENABLED=false` locks an engine on
-the deployment. Source validation and CI receipts belong to the implementation
-PRs; this entry is not a production activation receipt.
-
 Increment of **17 December 2026 (Europe/Paris)**, position tracking alerts
 completion (CR-24..CR-26, PRs #282..#284): the position tracking module of
 the [Competitor Research
@@ -98,6 +82,22 @@ CHANGELOG block-transfer defect (the CR-05/CR-06 entry bodies misplaced
 and one truncated) was repaired in the same increment. Source validation
 and CI receipts belong to the implementation PRs; this entry is not a
 production activation receipt.
+
+Increment of **5 December 2026 (Europe/Paris)**: the [local-first research roadmap](../product/OPEN-SOURCE-SEO-ROADMAP.md), [22 specialist skills](../../skills/README.md), [MCP Apps](../mcp/APPS.md), [Report Studio](../product/REPORT-STUDIO.md) and [Agency Client Portal](../product/AGENCY-CLIENT-PORTAL.md) are implemented as initial source increments. Local project memory, retained search evidence, lexical clustering, rank and backlink imports, a Common Crawl sample extractor, confirmed CRM prospects, prompt hypotheses and verified-host static crawl jobs are available without mandatory paid APIs. Seven read-only interactive views and five new member OAuth MCP reads accompany the specialist skills. Report sharing is opt-in. The [PR #152 CI](https://github.com/Geoking2104/GTM-Growth/actions/runs/47573545951) passed all eight jobs; independent production and real-host acceptance remain separate. See linked contracts for limits and remaining work.
+
+Increment of **27 November 2026 (Europe/Paris)**: the
+[native AI tracker](../product/AI-TRACKER-NATIVE.md) is implemented in source
+(PR #114 backend, PR #115 front): dedicated SQLite storage, official-API
+collectors (mode `api-approximation`), a per-engine Playwright scraper
+(mode `consumer-ui`), a local Ollama judge versioned per judgement, read-time
+metrics, opportunity rules, an idempotent worker, MCP tools `ai_tracker.*` and
+the bilingual `#ai_tracker` console section. Scrapers are off by default per
+tenant: activation is a tenant-admin act behind a versioned GTM Growth
+disclaimer (`GTM_TRACKER_DISCLAIMER_VERSION`) recorded in
+`ai_engine_settings`; the worker re-checks the current consent before each
+collection and `AI_TRACKER_SCRAPER_<ENGINE>_ENABLED=false` locks an engine on
+the deployment. Source validation and CI receipts belong to the implementation
+PRs; this entry is not a production activation receipt.
 
 Increment of **20 November 2026 (Europe/Paris)**: [Campaign Studio](../product/CAMPAIGN-STUDIO.md)
 is implemented in source: JointJS graph, channel schedule and table; durable
