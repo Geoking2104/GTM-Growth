@@ -370,6 +370,28 @@
   domain has an observed page, otherwise low. FR/EN parity on every label,
   CSP-safe styling (no inline style attributes on app content), member-level
   screens over member-level routes.
+- Competitor Research Studio: display & creative intelligence backend (CR-17): a
+  versioned (`display-v1`) deterministic creative module (spec 5.9, Phase 2)
+  computed from operator imports only — manual file, explicitly imported URL or
+  operator API; nothing is ever auto-downloaded from an ad network and no
+  creative is ever guessed. Creatives (display, video, social) are retained
+  verbatim (headline, body, CTA, format, platform, explicit thumbnail import,
+  landing page, first/last seen, source): a re-import with new dates gains a
+  dated sighting, the text never moves; the exact same row twice is a reported
+  duplicate with the kept creative, never merged. Claims are imported verbatim
+  and linked to their creative, always labelled "claim in a creative, not a
+  verified fact": the engine never verifies a claim. The comparison to the
+  operator-declared confirmed facts (verbatim, always with their source,
+  duplicates reported never merged) is deterministic — a claim is covered when
+  a confirmed fact contains it, otherwise it is flagged for review, never
+  auto-accused. No spend, no impressions, no reach is ever estimated. Without
+  an import the view answers Unknown, never zero; confidence is medium only
+  when every declared domain has an imported creative. Exposed on the
+  member-level routes `/competitor-research/display/creatives/import`,
+  `/competitor-research/display/facts/import` and `/competitor-research/display`,
+  fail-closed behind the `COMPETITOR_ADS_V1` flag (no MCP tool: the spec keeps
+  display console-only); nothing is fetched before an operator-triggered
+  import.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —

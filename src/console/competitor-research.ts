@@ -33,10 +33,13 @@ import {
   TOP_PAGES_METRIC_VERSION,
   TRAFFIC_IMPORT_MAX,
   TRAFFIC_MARKET_METRIC_VERSION,
+  DISPLAY_METRIC_VERSION,
   createBacklinkProspect,
   importAdObservations,
   importAdSpend,
   importBacklinkEdges,
+  importConfirmedFacts,
+  importCreatives,
   importMarketSize,
   importPlaObservations,
   importTrafficRecords,
@@ -45,6 +48,9 @@ import {
   listAdCopies,
   listAdObservations,
   listAdSpends,
+  listConfirmedFacts,
+  listCreatives,
+  listCreativeClaims,
   listPlaCopies,
   listPlaObservations,
   listMarketSizes,
@@ -78,6 +84,11 @@ import {
   type AdObservationRow,
   type AdSpendRow,
   type AdsMethod,
+  type ConfirmedFactRow,
+  type CreativeClaimRow,
+  type CreativeInput,
+  type CreativeMethod,
+  type CreativeRow,
   type PlaCopyRow,
   type PlaObservationInput,
   type PlaObservationRow,
@@ -1468,6 +1479,148 @@ export function computeTopPages(input: {
   };
 }
 
+/* ---------------- display-v1 engine (CR-17) ---------------- */
+
+/** One claim of one imported creative: verbatim, linked to its creative. A
+ * claim is always labelled "claim" — "Claim in creative, not verified fact":
+ * the engine never verifies a claim. `coveringFact` is the operator-declared
+ * confirmed fact that deterministically covers the claim (one normalized text
+ * contains the other), or null — and null only ever means "flagged for
+ * review", never "false", never an accusation. */
+export interface DisplayClaimRow {
+  claimId: string;
+  creativeId: string;
+  claimText: string;
+  label: "claim";
+  coveringFact: { factId: string; factText: string; source: string } | null;
+  review: "covered" | "for-review";
+}
+
+/** One imported creative card: verbatim text, its sighting history, its
+ * explicit operator-provided thumbnail (never auto-downloaded), its source
+ * and its claims. No spend, no impressions, no reach is ever estimated. */
+export interface DisplayCreativeRow {
+  domain: string;
+  isOwn: boolean;
+  headline: string;
+  body: string | null;
+  cta: string | null;
+  format: string;
+  platform: string | null;
+  thumbnailUrl: string | null;
+  landingPage: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  sightings: number;
+  method: string;
+  source: string;
+  claims: DisplayClaimRow[];
+  evidenceId: string;
+}
+
+export interface DisplayComputation {
+  computationId: string;
+  panelId: string;
+  panelVersion: number;
+  metricVersion: string;
+  /** Imported creative cards, domain then latest sighting first. */
+  creatives: DisplayCreativeRow[];
+  /** Operator-declared confirmed facts of the panel: verbatim with source. */
+  confirmedFacts: Array<{ factId: string; factText: string; source: string }>;
+  claimsCovered: number;
+  claimsForReview: number;
+  unknownReason: string | null;
+  confidence: "low" | "medium";
+  summary: { creatives: number; claims: number; facts: number; claimsCovered: number; claimsForReview: number };
+}
+
+/** Deterministic display & creative intelligence (`display-v1`) from the
+ * retained operator imports only. Pure and deterministic: same panel version
+ * and same retained evidence → byte-identical rows. Nothing is ever
+ * auto-downloaded from an ad network; a creative and its claims are verbatim;
+ * a claim without a covering confirmed fact is flagged for review, never
+ * auto-accused. Without an import the view answers Unknown, never zero. */
+export function computeDisplay(input: {
+  panel: CompetitorPanelRow;
+  creatives: CreativeRow[];
+  claims: CreativeClaimRow[];
+  facts: ConfirmedFactRow[];
+}): DisplayComputation {
+  const panel = input.panel;
+  const domains = [panel.ownDomain, ...panel.competitors.map((c) => c.domain)];
+  // Deterministic cover rule: a confirmed fact covers a claim when one
+  // normalized text contains the other. Verbatim, explainable, never fuzzy.
+  const covers = (claim: CreativeClaimRow, fact: ConfirmedFactRow): boolean =>
+    fact.norm === claim.norm || fact.norm.includes(claim.norm) || claim.norm.includes(fact.norm);
+  const claimsByCreative = new Map<string, CreativeClaimRow[]>();
+  for (const claim of input.claims) {
+    if (!claimsByCreative.has(claim.creativeId)) claimsByCreative.set(claim.creativeId, []);
+    claimsByCreative.get(claim.creativeId)!.push(claim);
+  }
+  const creatives: DisplayCreativeRow[] = [...input.creatives]
+    .filter((c) => domains.includes(c.domain))
+    .sort((a, b) => a.domain.localeCompare(b.domain) || b.lastSeenAt.localeCompare(a.lastSeenAt) || a.headline.localeCompare(b.headline) || a.creativeId.localeCompare(b.creativeId))
+    .map((creative) => {
+      const claims = (claimsByCreative.get(creative.creativeId) ?? [])
+        .slice()
+        .sort((a, b) => a.norm.localeCompare(b.norm) || a.claimId.localeCompare(b.claimId))
+        .map((claim) => {
+          // The first covering fact wins (deterministic order: import order, then factId).
+          const covering = input.facts
+            .filter((fact) => covers(claim, fact))
+            .sort((a, b) => b.importedAt.localeCompare(a.importedAt) || a.factId.localeCompare(b.factId))[0] ?? null;
+          return {
+            claimId: claim.claimId,
+            creativeId: claim.creativeId,
+            claimText: claim.claimText, // verbatim, never rewritten
+            label: "claim" as const, // "Claim in creative, not verified fact"
+            coveringFact: covering ? { factId: covering.factId, factText: covering.factText, source: covering.source } : null,
+            // No covering fact = flagged for review, never auto-accused.
+            review: covering ? ("covered" as const) : ("for-review" as const),
+          };
+        });
+      return {
+        domain: creative.domain,
+        isOwn: creative.domain === panel.ownDomain,
+        headline: creative.headline,
+        body: creative.body,
+        cta: creative.cta,
+        format: creative.format,
+        platform: creative.platform,
+        thumbnailUrl: creative.thumbnailUrl,
+        landingPage: creative.landingPage,
+        firstSeenAt: creative.firstSeenAt,
+        lastSeenAt: creative.lastSeenAt,
+        sightings: creative.sightings,
+        method: creative.method,
+        source: creative.source,
+        claims,
+        evidenceId: creative.evidenceId,
+      };
+    });
+  const allClaims = creatives.flatMap((c) => c.claims);
+  const claimsCovered = allClaims.filter((c) => c.review === "covered").length;
+  const everyDomainObserved = domains.every((domain) => input.creatives.some((c) => c.domain === domain));
+  return {
+    computationId: hash(`${panel.id}|${panel.version}|display|${input.creatives.length}|${input.claims.length}|${input.facts.length}`).slice(0, 32),
+    panelId: panel.id,
+    panelVersion: panel.version,
+    metricVersion: DISPLAY_METRIC_VERSION,
+    creatives,
+    confirmedFacts: [...input.facts]
+      .sort((a, b) => b.importedAt.localeCompare(a.importedAt) || a.factId.localeCompare(b.factId))
+      .map((fact) => ({ factId: fact.factId, factText: fact.factText, source: fact.source })),
+    claimsCovered,
+    claimsForReview: allClaims.length - claimsCovered,
+    unknownReason: input.creatives.length
+      ? null
+      : "aucun créatif importé : les créatifs display, vidéo et social des concurrents restent Unknown, jamais devinées, jamais inventées",
+    // Medium only when every declared domain has an imported creative.
+    confidence: input.creatives.length && everyDomainObserved ? "medium" : "low",
+    summary: { creatives: creatives.length, claims: allClaims.length, facts: input.facts.length, claimsCovered, claimsForReview: allClaims.length - claimsCovered },
+  };
+}
+
 /* ---------------- console routes ---------------- */
 
 const tenantOf = (ctx: HandlerContext) => {
@@ -1493,6 +1646,9 @@ const ADS_NOTE = "Vue publicitaire calculée en local à partir des observations
 const PLA_IMPORT_NOTE = "Import PLA autorisé, borné et déclenché par vous (observation Shopping SERP datée, export PLA ou relevé manuel de flux produits) : aucun scraping, aucune collecte autonome. Un prix est toujours « observé le [date] via [source] », jamais un prix actuel, jamais rafraîchi en silence. Pour un service sans produit physique, le module cartographie les offres (mode offre) : le mapping est explicite, jamais deviné. Les copies PLA sont conservées verbatim, jamais réécrites ; les doublons (produit, domaine, date, prix) sont signalés avec l’observation conservée, jamais fusionnés.";
 const PLA_NOTE = "Vue PLA calculée en local à partir des observations importées : positions produits avec prix observés (toujours « observé le [date] via [source] », jamais un prix actuel), recoupement produit observé avec son dénominateur (jamais une audience), copies verbatim jamais réécrites. Sans observation, tout reste Unknown, jamais zéro. Le module PLA vit derrière le drapeau COMPETITOR_ADS_V1 (Phase 2 : annonces + PLA), désactivé par défaut.";
 const TOP_PAGES_NOTE = "Vue pages de contenu calculée en local à partir des observations importées d’une seule cohorte appariée : une page n’est jamais jugée, seulement observée (aucune heuristique de longueur ou de lisibilité n’est calculée ici). Un écart de contenu n’existe que pour un sujet observé chez un concurrent sans observation propre, jamais deviné ; un candidat de cannibalisation n’existe que sur des URLs propres multiples observées pour un même sujet : un candidat n’est jamais un verdict, sa confirmation ou son rejet appartient à un relecteur. Sans observation, tout reste Unknown, jamais zéro. Rien n’est récupéré avant un import que vous déclenquez.";
+const DISPLAY_IMPORT_NOTE = "Import de créatifs autorisé, borné et déclenché par vous (fichier manuel, URL importée explicitement ou API via l’opérateur) : aucun téléchargement automatique depuis un réseau publicitaire, aucun scraping, aucune collecte autonome. Les créatifs (display, vidéo, social) sont conservées verbatim avec leur méthode et leurs dates : une observation datée gagne un sighting, le texte ne change jamais ; la même ligne deux fois est un doublon signalé avec le créatif conservé, jamais fusionné. Les affirmations sont importées verbatim et reliées à leur créatif, toujours étiquetées « affirmation dans un créatif, pas un fait vérifié » : sans fait confirmé qui la couvre, une affirmation est signalée pour relecture, jamais accusée automatiquement. La vignette n’est jamais récupérée par GTM Growth : elle n’existe que si vous l’importez explicitement.";
+const DISPLAY_FACTS_NOTE = "Faits confirmés déclarés par vous, verbatim avec leur source : jamais devinés, jamais extraits automatiquement. Ils servent uniquement de référence de comparaison aux affirmations des créatifs ; les doublons (fait normalisé identique) sont signalés avec le fait conservé, jamais fusionnés.";
+const DISPLAY_NOTE = "Vue display calculée en local à partir des créatifs importés : cartes verbatim avec leur historique de sightings, leurs affirmations verbatim reliées et leur comparaison déterministe aux faits confirmés déclarés (une affirmation est couverte si un fait confirmé la contient, sinon elle est signalée pour relecture, jamais accusée automatiquement). Aucune dépense, aucun volume d’impressions, aucune portée n’est jamais estimé ici. Sans import, tout reste Unknown, jamais zéro. Le module créatifs vit derrière le drapeau COMPETITOR_ADS_V1 (Phase 2 : annonces + PLA + créatifs), désactivé par défaut.";
 
 /** Cohort from the request body, falling back to the panel's declared
  * engine/market/locale/device/depth when the request is less specific. */
@@ -2427,6 +2583,97 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
         observedCohorts: cohorts.map((c) => c.cohort),
         ...computation, // carries metricVersion: TOP_PAGES_METRIC_VERSION and cohort: requested
         note: TOP_PAGES_NOTE,
+      };
+    } },
+
+    /** Bounded creative import (flag-gated): manual file, explicit URL or
+     * operator API only — no auto-download from ad networks, no scraping. The
+     * creative text is verbatim with its sighting history; claims are imported
+     * verbatim and linked to their creative, labelled "claim in a creative,
+     * not a verified fact". */
+    { path: "/competitor-research/display/creatives/import", needsUrl: false, handler: async (ctx) => {
+      if (!adsFlagEnabled()) throw new Error("Module publicitaire non activé : définissez COMPETITOR_ADS_V1=true pour activer les imports et vues créatifs (désactivé par défaut).");
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const rawRows = Array.isArray(ctx.body.rows) ? (ctx.body.rows as unknown[]) : [];
+      if (!rawRows.length) throw new Error("Au moins un créatif est requis.");
+      if (rawRows.length > 200) throw new Error("200 créatifs maximum par import.");
+      const rows: CreativeInput[] = rawRows.map((raw) => {
+        const row = (typeof raw === "string" ? { headline: raw } : raw) as Record<string, unknown>;
+        const headline = typeof row.headline === "string" ? row.headline : "";
+        if (!headline.trim()) throw new Error("Titre (headline) requis pour chaque créatif : le texte importé reste verbatim, jamais réécrit.");
+        const method = typeof row.method === "string" ? row.method : "manual-url";
+        if (!["manual-file", "manual-url", "operator-api"].includes(method)) throw new Error("Méthode de créatif non autorisée (manual-file, manual-url ou operator-api) : aucun téléchargement automatique.");
+        const format = typeof row.format === "string" ? row.format : "display";
+        if (!["display", "video", "social"].includes(format)) throw new Error("Format de créatif non autorisé (display, video ou social).");
+        return {
+          headline,
+          domain: typeof row.domain === "string" ? row.domain : "",
+          body: typeof row.body === "string" ? row.body : undefined,
+          cta: typeof row.cta === "string" ? row.cta : undefined,
+          format,
+          platform: typeof row.platform === "string" ? row.platform : undefined,
+          thumbnailUrl: typeof row.thumbnailUrl === "string" ? row.thumbnailUrl : undefined,
+          landingPage: typeof row.landingPage === "string" ? row.landingPage : undefined,
+          firstSeen: typeof row.firstSeen === "string" ? row.firstSeen : "",
+          lastSeen: typeof row.lastSeen === "string" ? row.lastSeen : undefined,
+          method: method as CreativeMethod,
+          source: typeof row.source === "string" ? row.source : "",
+          claims: Array.isArray(row.claims) ? (row.claims as unknown[]).filter((c): c is string => typeof c === "string") : undefined,
+        };
+      });
+      const result = importCreatives(tenant.id, panelId, rows, ctx.user?.sub ?? null);
+      return {
+        ...result,
+        note: DISPLAY_IMPORT_NOTE,
+      };
+    } },
+
+    /** Bounded operator-declared confirmed facts import (flag-gated): the
+     * comparison reference of the imported claims. Verbatim with source,
+     * never guessed; duplicates reported with the kept fact, never merged. */
+    { path: "/competitor-research/display/facts/import", needsUrl: false, handler: async (ctx) => {
+      if (!adsFlagEnabled()) throw new Error("Module publicitaire non activé : définissez COMPETITOR_ADS_V1=true pour activer les imports et vues créatifs (désactivé par défaut).");
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const rawRows = Array.isArray(ctx.body.rows) ? (ctx.body.rows as unknown[]) : [];
+      if (!rawRows.length) throw new Error("Au moins un fait confirmé est requis.");
+      const rows = rawRows.map((raw) => {
+        const row = (typeof raw === "string" ? { factText: raw } : raw) as Record<string, unknown>;
+        return { factText: typeof row.factText === "string" ? row.factText : "", source: typeof row.source === "string" ? row.source : "" };
+      });
+      const result = importConfirmedFacts(tenant.id, panelId, rows, ctx.user?.sub ?? null);
+      return {
+        ...result,
+        note: DISPLAY_FACTS_NOTE,
+      };
+    } },
+
+    /** Deterministic display & creative intelligence view (`display-v1`,
+     * flag-gated): verbatim creative cards with their sighting history and
+     * claims, compared deterministically to the operator-declared confirmed
+     * facts. An uncovered claim is flagged for review, never auto-accused; no
+     * spend, no impressions, no reach is ever estimated; without an import
+     * the view answers Unknown, never zero. */
+    { path: "/competitor-research/display", needsUrl: false, handler: async (ctx) => {
+      if (!adsFlagEnabled()) throw new Error("Module publicitaire non activé : définissez COMPETITOR_ADS_V1=true pour activer les imports et vues créatifs (désactivé par défaut).");
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const panel = getCompetitorPanel(tenant.id, panelId);
+      if (panel.status !== "active") throw new Error("Panneau archivé : les preuves et calculs conservés restent consultables, aucune nouvelle comparaison.");
+      const computation = computeDisplay({
+        panel,
+        creatives: listCreatives(tenant.id, panelId),
+        claims: listCreativeClaims(tenant.id, panelId),
+        facts: listConfirmedFacts(tenant.id, panelId),
+      });
+      return {
+        panel: { id: panel.id, version: panel.version, ownDomain: panel.ownDomain, competitors: panel.competitors.map((c) => c.domain) },
+        ...computation, // carries metricVersion: DISPLAY_METRIC_VERSION
+        note: DISPLAY_NOTE,
       };
     } },
   ];

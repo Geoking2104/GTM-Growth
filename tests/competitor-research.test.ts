@@ -22,6 +22,9 @@ import {
   type AdCopyRow,
   type AdObservationRow,
   type AdSpendRow,
+  type ConfirmedFactRow,
+  type CreativeClaimRow,
+  type CreativeRow,
   type PlaCopyRow,
   type PlaObservationRow,
   type BacklinkEdgeRow,
@@ -47,6 +50,7 @@ import {
   computeAds,
   computePla,
   computeTopPages,
+  computeDisplay,
   cohortWindowDays,
   latestObservations,
   opportunity,
@@ -1726,3 +1730,188 @@ describe("competition MCP exposure (CR-01)", () => {
   });
 });
 
+
+/* ---------------- display & creative intelligence (CR-17) ---------------- */
+
+describe("display-v1 engine (CR-17)", () => {
+  const creativeFixture = (overrides: Partial<CreativeRow> = {}): CreativeRow => ({
+    creativeId: "cv1", panelId: "panel-1", domain: "rival.fr",
+    headline: "Audit DPE en 48 h", body: "Intervention partout en France", cta: "Demander un devis",
+    format: "display", platform: "Meta", thumbnailUrl: null, landingPage: "https://rival.fr/dpe",
+    firstSeenAt: "2026-11-05", lastSeenAt: "2026-11-20", sightings: 2,
+    method: "manual-url", source: "Bibliothèque d’annonces Meta", evidenceId: "cv1",
+    importedBy: "admin", importedAt: "2026-12-01T09:00:00.000Z",
+    ...overrides,
+  });
+  const claimFixture = (overrides: Partial<CreativeClaimRow> = {}): CreativeClaimRow => ({
+    claimId: "cm1", panelId: "panel-1", creativeId: "cv1",
+    claimText: "48 heures ouvrées", norm: "48 heures ouvrées",
+    evidenceId: "cm1", importedBy: "admin", importedAt: "2026-12-01T09:00:00.000Z",
+    ...overrides,
+  });
+  const factFixture = (overrides: Partial<ConfirmedFactRow> = {}): ConfirmedFactRow => ({
+    factId: "fc1", panelId: "panel-1",
+    factText: "Nos rapports sont remis sous 48 heures ouvrées", norm: "nos rapports sont remis sous 48 heures ouvrées",
+    source: "Page tarifs, 2026-10-01", evidenceId: "fc1", importedBy: "admin", importedAt: "2026-12-01T09:00:00.000Z",
+    ...overrides,
+  });
+
+  it("compares the imported claims to the confirmed facts deterministically, flagged for review, never auto-accused", () => {
+    const display = computeDisplay({
+      panel: twoCompetitorPanel(),
+      creatives: [creativeFixture({ creativeId: "cv1", domain: "rival.fr" }), creativeFixture({ creativeId: "cv2", domain: "acme.fr", headline: "CRM pour PME" })],
+      claims: [
+        claimFixture({ claimId: "cm1", creativeId: "cv1", claimText: "48 heures ouvrées", norm: "48 heures ouvrées" }),
+        claimFixture({ claimId: "cm2", creativeId: "cv1", claimText: "Résultat garanti en 48 heures", norm: "résultat garanti en 48 heures" }),
+      ],
+      facts: [factFixture()],
+    });
+    expect(display.metricVersion).toBe("display-v1");
+    const rival = display.creatives.find((c) => c.domain === "rival.fr")!;
+    expect(rival.claims).toHaveLength(2);
+    const byClaim = new Map(rival.claims.map((c) => [c.claimId, c]));
+    // A covered claim: the confirmed fact contains the verbatim claim, with its source.
+    expect(byClaim.get("cm1")).toMatchObject({ label: "claim", review: "covered", coveringFact: { factId: "fc1", source: "Page tarifs, 2026-10-01" } });
+    // An uncovered claim: flagged for review with a null covering fact, never "false", never an accusation.
+    expect(byClaim.get("cm2")).toMatchObject({ label: "claim", review: "for-review", coveringFact: null });
+    expect(display.claimsCovered).toBe(1);
+    expect(display.claimsForReview).toBe(1);
+    expect(display.confirmedFacts[0]).toMatchObject({ factText: "Nos rapports sont remis sous 48 heures ouvrées", source: "Page tarifs, 2026-10-01" }); // a fact always carries its source
+  });
+
+  it("keeps the cards verbatim with their sighting history and never estimates anything", () => {
+    const display = computeDisplay({
+      panel: twoCompetitorPanel(),
+      creatives: [creativeFixture({ creativeId: "cv1", domain: "rival.fr", thumbnailUrl: "https://cdn.rival.fr/dpe.png" })],
+      claims: [],
+      facts: [],
+    });
+    expect(display.creatives[0]).toMatchObject({
+      headline: "Audit DPE en 48 h", body: "Intervention partout en France", cta: "Demander un devis",
+      format: "display", platform: "Meta", thumbnailUrl: "https://cdn.rival.fr/dpe.png",
+      firstSeenAt: "2026-11-05", lastSeenAt: "2026-11-20", sightings: 2, source: "Bibliothèque d’annonces Meta",
+    }); // verbatim, dated, sourced — no spend, no impressions, no reach anywhere
+    expect(display.unknownReason).toBeNull();
+    expect(display.confidence).toBe("low"); // autre.fr has no imported creative
+    // Every declared domain observed → medium, never before.
+    const full = computeDisplay({
+      panel: twoCompetitorPanel(),
+      creatives: [
+        creativeFixture({ creativeId: "cv1", domain: "rival.fr" }),
+        creativeFixture({ creativeId: "cv2", domain: "acme.fr", headline: "CRM pour PME" }),
+        creativeFixture({ creativeId: "cv3", domain: "autre.fr", headline: "Autre offre" }),
+      ],
+      claims: [], facts: [],
+    });
+    expect(full.confidence).toBe("medium");
+    const empty = computeDisplay({ panel: twoCompetitorPanel(), creatives: [], claims: [], facts: [] });
+    expect(empty.unknownReason).toMatch(/Unknown/); // no import: Unknown, never zero
+    expect(empty.creatives).toEqual([]);
+    expect(empty.confidence).toBe("low");
+  });
+
+  it("is deterministic: same evidence, byte-identical computation", () => {
+    const run = () => computeDisplay({
+      panel: twoCompetitorPanel(),
+      creatives: [creativeFixture({ creativeId: "cv1", domain: "rival.fr" })],
+      claims: [claimFixture()],
+      facts: [factFixture()],
+    });
+    expect(run()).toEqual(run());
+  });
+});
+
+describe("display routes (CR-17)", () => {
+  const routes = competitorResearchRoutes().reduce((map, route) => map.set(route.path, route), new Map<string, ConsoleRoute>());
+  const ctx = (extra: Record<string, unknown> = {}) => ({
+    url: "",
+    body: {},
+    tenancy: { tenant: { id: "acme", domains: ["acme.fr"], gscProperties: [] } },
+    ...extra,
+  }) as unknown as HandlerContext;
+
+  it("keeps the creative import, the facts import and the display view member-level", () => {
+    expect(routes.get("/competitor-research/display/creatives/import")?.adminOnly).toBeFalsy();
+    expect(routes.get("/competitor-research/display/facts/import")?.adminOnly).toBeFalsy();
+    expect(routes.get("/competitor-research/display")?.adminOnly).toBeFalsy();
+  });
+
+  it("refuses all display routes while the flag is off (fail-closed)", async () => {
+    delete process.env.COMPETITOR_ADS_V1;
+    process.env.OPS_STORE_PATH = dir();
+    const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+    const panelId = created.panel.id;
+    await expect(routes.get("/competitor-research/display/creatives/import")!.handler(ctx({ body: { panelId, rows: [] } }))).rejects.toThrow(/non activé/);
+    await expect(routes.get("/competitor-research/display/facts/import")!.handler(ctx({ body: { panelId, rows: [] } }))).rejects.toThrow(/non activé/);
+    await expect(routes.get("/competitor-research/display")!.handler(ctx({ body: { panelId } }))).rejects.toThrow(/non activé/);
+  });
+
+  it("runs the honest flow behind the flag: verbatim creatives, dated sightings, claims labelled and compared to declared facts", async () => {
+    process.env.COMPETITOR_ADS_V1 = "true";
+    process.env.OPS_STORE_PATH = dir();
+    try {
+      const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+      const panelId = created.panel.id;
+      await routes.get("/competitor-research/panel/add-competitor")!.handler(ctx({ body: { id: panelId, domain: "rival.fr" } }));
+      const creativeImport = (rows: Record<string, unknown>[]) => routes.get("/competitor-research/display/creatives/import")!.handler(ctx({ body: { panelId, rows } }));
+      await expect(creativeImport([{ headline: "Audit DPE en 48 h", domain: "rival.fr", format: "display", firstSeen: "2026-11-05", method: "invalide", source: "Bibliothèque d’annonces Meta" }])).rejects.toThrow(/Méthode de créatif/);
+      await expect(creativeImport([{ headline: "Audit DPE en 48 h", domain: "inconnu.fr", format: "display", firstSeen: "2026-11-05", source: "Bibliothèque d’annonces Meta" }])).rejects.toThrow(/Domaine hors panneau/);
+      await expect(creativeImport([{ headline: "Audit DPE en 48 h", domain: "rival.fr", format: "affiche", firstSeen: "2026-11-05", source: "Bibliothèque d’annonces Meta" }])).rejects.toThrow(/Format de créatif/);
+      await expect(creativeImport([{ headline: "Audit DPE en 48 h", domain: "rival.fr", format: "display", firstSeen: "2026-11-05" }])).rejects.toThrow(/Source/);
+      await expect(creativeImport([{ headline: "Audit DPE en 48 h", domain: "rival.fr", format: "display", firstSeen: "2026-11-05", source: "Bibliothèque d’annonces Meta", thumbnailUrl: "file://local/interdit.png" }])).rejects.toThrow(/Vignette/); // a non-http thumbnail is refused: nothing is fetched
+      const imported = await creativeImport([
+        { headline: "Audit DPE en 48 h", domain: "rival.fr", body: "Intervention partout en France", cta: "Demander un devis", format: "display", platform: "Meta", thumbnailUrl: "https://cdn.rival.fr/dpe.png", landingPage: "https://rival.fr/dpe", firstSeen: "2026-11-05", lastSeen: "2026-11-20", method: "manual-url", source: "Bibliothèque d’annonces Meta", claims: ["48 heures ouvrées", "Résultat garanti en 48 heures"] },
+        { headline: "Audit DPE en 48 h", domain: "rival.fr", body: "Intervention partout en France", cta: "Demander un devis", format: "display", platform: "Meta", thumbnailUrl: "https://cdn.rival.fr/dpe.png", landingPage: "https://rival.fr/dpe", firstSeen: "2026-11-05", lastSeen: "2026-11-20", method: "manual-url", source: "Bibliothèque d’annonces Meta" }, // the exact same row twice: a reported duplicate, never merged
+        { headline: "CRM pour PME", domain: "acme.fr", format: "social", platform: "LinkedIn", firstSeen: "2026-11-10", method: "manual-file", source: "Capture exportée manuellement" },
+      ]) as { added: number; duplicates: Array<{ headline: string; domain: string }>; claimsAdded: number; note: string };
+      expect(imported.added).toBe(2);
+      expect(imported.duplicates).toHaveLength(1); // reported with the kept creative, never merged
+      expect(imported.duplicates[0]).toMatchObject({ headline: "Audit DPE en 48 h", domain: "rival.fr" });
+      expect(imported.claimsAdded).toBe(2);
+      expect(imported.note).toMatch(/jamais accusée automatiquement/);
+      const sighted = await creativeImport([
+        { headline: "Audit DPE en 48 h", domain: "rival.fr", body: "Intervention partout en France", cta: "Demander un devis", format: "display", platform: "Meta", thumbnailUrl: "https://cdn.rival.fr/dpe.png", landingPage: "https://rival.fr/dpe", firstSeen: "2026-11-10", lastSeen: "2026-11-25", method: "manual-url", source: "Bibliothèque d’annonces Meta", claims: ["48 heures ouvrées"] },
+      ]) as { added: number; sightings: Array<{ headline: string; firstSeenAt: string; lastSeenAt: string; sightings: number }>; claimsAdded: number; claimsDuplicates: number };
+      expect(sighted.added).toBe(0);
+      expect(sighted.sightings).toHaveLength(1); // a dated sighting: the verbatim text never moves
+      expect(sighted.sightings[0]).toMatchObject({ headline: "Audit DPE en 48 h", firstSeenAt: "2026-11-05", lastSeenAt: "2026-11-25", sightings: 2 });
+      expect(sighted.claimsAdded).toBe(0);
+      expect(sighted.claimsDuplicates).toBe(1); // the same verbatim claim is never stored twice
+      const factsImport = (rows: Record<string, unknown>[]) => routes.get("/competitor-research/display/facts/import")!.handler(ctx({ body: { panelId, rows } }));
+      await expect(factsImport([{ factText: "Nos rapports sont remis sous 48 heures ouvrées" }])).rejects.toThrow(/Source/); // a fact without a source is never accepted
+      const facts = await factsImport([
+        { factText: "Nos rapports sont remis sous 48 heures ouvrées", source: "Page tarifs, 2026-10-01" },
+        { factText: "Nos rapports sont remis sous 48 heures ouvrées", source: "Page tarifs, 2026-10-01" }, // the same normalized fact: a reported duplicate, never merged
+      ]) as { added: number; duplicates: Array<{ factText: string }>; note: string };
+      expect(facts.added).toBe(1);
+      expect(facts.duplicates).toHaveLength(1);
+      expect(facts.note).toMatch(/jamais devinés/);
+      const display = await routes.get("/competitor-research/display")!.handler(ctx({ body: { panelId } })) as {
+        metricVersion: string;
+        creatives: Array<{ domain: string; headline: string; body: string | null; cta: string | null; format: string; platform: string | null; thumbnailUrl: string | null; firstSeenAt: string; lastSeenAt: string; sightings: number; source: string; claims: Array<{ claimText: string; label: string; review: string; coveringFact: { factText: string } | null }> }>;
+        claimsCovered: number;
+        claimsForReview: number;
+        unknownReason: string | null;
+        confidence: string;
+        note: string;
+      };
+      expect(display.metricVersion).toBe("display-v1");
+      const byHeadline = new Map(display.creatives.map((c) => [`${c.domain}|${c.headline}`, c]));
+      const rival = byHeadline.get("rival.fr|Audit DPE en 48 h")!;
+      expect(rival).toMatchObject({ body: "Intervention partout en France", cta: "Demander un devis", format: "display", platform: "Meta", firstSeenAt: "2026-11-05", lastSeenAt: "2026-11-25", sightings: 2, source: "Bibliothèque d’annonces Meta" }); // verbatim with its sighting history
+      expect(byHeadline.get("acme.fr|CRM pour PME")).toMatchObject({ format: "social", platform: "LinkedIn", source: "Capture exportée manuellement", thumbnailUrl: null }); // no thumbnail without an explicit import: never fetched
+      const byClaim = new Map(rival.claims.map((c) => [c.claimText, c]));
+      expect(byClaim.get("48 heures ouvrées")).toMatchObject({ label: "claim", review: "covered", coveringFact: { factText: "Nos rapports sont remis sous 48 heures ouvrées" } }); // covered by the declared fact
+      expect(byClaim.get("Résultat garanti en 48 heures")).toMatchObject({ label: "claim", review: "for-review", coveringFact: null }); // flagged for review, never auto-accused
+      expect(display.claimsCovered).toBe(1);
+      expect(display.claimsForReview).toBe(1);
+      expect(display.unknownReason).toBeNull();
+      expect(display.confidence).toBe("medium"); // every declared domain has an imported creative
+      expect(display.note).toMatch(/COMPETITOR_ADS_V1/);
+      const blogilvista = { tenant: { id: "blogilvista", domains: ["blogilvista.fr"], gscProperties: [] } };
+      await expect(routes.get("/competitor-research/display")!.handler(ctx({ tenancy: blogilvista, body: { panelId } }))).rejects.toThrow(/introuvable/); // tenant isolation
+    } finally {
+      delete process.env.COMPETITOR_ADS_V1;
+    }
+  });
+});
