@@ -1329,3 +1329,135 @@ it.each(["fr", "en"])("keeps the top pages view Unknown without any import, in %
   expect(box.textContent).toContain("jamais zéro, jamais devinées"); // no observation: Unknown, never zero (the exact CR-15 reason)
   expect(box.textContent).toContain((lang === "fr" ? "Confiance" : "Confidence") + " : low");
 });
+/* ---- display & creative intelligence screens (CR-18) ---- */
+
+const displayAnswer = (over: Record<string, unknown> = {}) => ({
+  panel: { id: "p1", version: 2, ownDomain: "acme.fr", competitors: ["beta.fr"] },
+  computationId: "d1", panelId: "p1", panelVersion: 2, metricVersion: "display-v1",
+  creatives: [
+    {
+      domain: "beta.fr", isOwn: false, headline: "Audit DPE en 48 h", body: "Intervention partout en France", cta: "Demander un devis",
+      format: "display", platform: "Meta", thumbnailUrl: "https://cdn.beta.fr/dpe.png", landingPage: "https://beta.fr/dpe",
+      firstSeenAt: "2026-11-05", lastSeenAt: "2026-11-25", sightings: 2, method: "manual-url", source: "Bibliothèque d’annonces Meta",
+      claims: [
+        { claimId: "cm1", creativeId: "cv1", claimText: "48 heures ouvrées", label: "claim", coveringFact: { factId: "fc1", factText: "Nos rapports sont remis sous 48 heures ouvrées", source: "Page tarifs, 2026-10-01" }, review: "covered" },
+        { claimId: "cm2", creativeId: "cv1", claimText: "Résultat garanti en 48 heures", label: "claim", coveringFact: null, review: "for-review" },
+      ],
+      evidenceId: "cv1",
+    },
+    {
+      domain: "acme.fr", isOwn: true, headline: "CRM pour PME", body: null, cta: null,
+      format: "social", platform: "LinkedIn", thumbnailUrl: null, landingPage: null,
+      firstSeenAt: "2026-11-10", lastSeenAt: "2026-11-10", sightings: 1, method: "manual-file", source: "Capture exportée manuellement",
+      claims: [], evidenceId: "cv2",
+    },
+  ],
+  confirmedFacts: [{ factId: "fc1", factText: "Nos rapports sont remis sous 48 heures ouvrées", source: "Page tarifs, 2026-10-01" }],
+  claimsCovered: 1, claimsForReview: 1,
+  unknownReason: null, confidence: "medium",
+  summary: { creatives: 2, claims: 2, facts: 1, claimsCovered: 1, claimsForReview: 1 },
+  note: "Vue créatifs calculée en local à partir des imports déclenchés par vous.",
+  ...over,
+} as Record<string, any>);
+
+it.each(["fr", "en"])("hides the display screens and shows the operator instruction while the flag is off, in %s", async lang => {
+  const { document } = dom(lang);
+  const { api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: false, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+  });
+  const box = await openPanelView(api, document, member);
+  const displayBox = bySummary(box, lang === "fr" ? "Créatifs display & social (display-v1)" : "Display & social creatives (display-v1)")!;
+  // the same Phase 2 flag gates the creatives display: no screens at all while off
+  expect(displayBox.textContent).toContain("COMPETITOR_ADS_V1=true");
+  expect(bySummary(displayBox, lang === "fr" ? "Importer un créatif" : "Import a creative")).toBeUndefined();
+  expect(bySummary(displayBox, lang === "fr" ? "Vue créatifs" : "Creatives view")).toBeUndefined();
+});
+
+it.each(["fr", "en"])("imports a creative with verbatim claims, declares a confirmed fact, then shows the honest view, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: true, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/display/creatives/import": { added: 1, duplicates: [], claimsAdded: 2, claimsDuplicates: 0, sightings: [], total: 1, note: "Import de créatifs autorisé, borné et déclenché par vous." },
+    "/competitor-research/display/facts/import": { added: 1, duplicates: [], total: 1, note: "Faits confirmés déclarés par vous, verbatim avec leur source." },
+    "/competitor-research/display": displayAnswer(),
+  });
+  const box = await openPanelView(api, document, member);
+  const displayBox = bySummary(box, lang === "fr" ? "Créatifs display & social (display-v1)" : "Display & social creatives (display-v1)")!;
+  expect(displayBox.textContent).toContain(lang === "fr" ? "jamais accusée automatiquement" : "never auto-accused");
+  // creative import: every field is explicit, the thumbnail is an operator import, claims travel verbatim
+  const importBox = bySummary(displayBox, lang === "fr" ? "Importer un créatif" : "Import a creative")!;
+  const selects = [...importBox.querySelectorAll("select")] as HTMLSelectElement[];
+  const inputs = [...importBox.querySelectorAll("input")] as HTMLInputElement[];
+  const textarea = importBox.querySelector("textarea")!;
+  selects[0].value = "beta.fr";
+  selects[1].value = "display";
+  selects[2].value = "manual-url";
+  inputs[0].value = "Audit DPE en 48 h";
+  inputs[1].value = "Intervention partout en France";
+  inputs[2].value = "Demander un devis";
+  inputs[3].value = "Meta";
+  inputs[4].value = "https://cdn.beta.fr/dpe.png";
+  inputs[5].value = "https://beta.fr/dpe";
+  inputs[6].value = "2026-11-05";
+  inputs[7].value = "2026-11-20";
+  inputs[8].value = "Bibliothèque d’annonces Meta";
+  textarea.value = "48 heures ouvrées\nRésultat garanti en 48 heures";
+  buttonByText(importBox, lang === "fr" ? "Importer le créatif" : "Import the creative")!.click();
+  await vi.waitFor(() => expect(importBox.textContent).toContain(lang === "fr" ? "1 créatif(s) ajouté(s), 2 affirmation(s) ajoutée(s), 1 créatif(s) conservé(s)." : "1 creative(s) added, 2 claim(s) added, 1 creative(s) retained."));
+  const creativeCall = calls.find((c) => c.path === "/competitor-research/display/creatives/import")!;
+  expect(creativeCall.body.rows[0]).toMatchObject({
+    domain: "beta.fr", headline: "Audit DPE en 48 h", format: "display", method: "manual-url",
+    thumbnailUrl: "https://cdn.beta.fr/dpe.png", landingPage: "https://beta.fr/dpe",
+    firstSeen: "2026-11-05", lastSeen: "2026-11-20",
+    claims: ["48 heures ouvrées", "Résultat garanti en 48 heures"], // verbatim, one per line, never verified here
+  });
+  // confirmed fact: the operator-declared comparison reference, always with its source
+  const factsBox = bySummary(displayBox, lang === "fr" ? "Déclarer un fait confirmé" : "Declare a confirmed fact")!;
+  const factInputs = [...factsBox.querySelectorAll("input")] as HTMLInputElement[];
+  factInputs[0].value = "Nos rapports sont remis sous 48 heures ouvrées";
+  factInputs[1].value = "Page tarifs, 2026-10-01";
+  buttonByText(factsBox, lang === "fr" ? "Déclarer le fait" : "Declare the fact")!.click();
+  await vi.waitFor(() => expect(factsBox.textContent).toContain(lang === "fr" ? "1 fait(s) confirmé(s) ajouté(s), 1 fait(s) conservé(s)." : "1 confirmed fact(s) added, 1 fact(s) retained."));
+  // the view: verbatim cards, labelled claims, deterministic comparison to the declared facts
+  const viewBox = bySummary(displayBox, lang === "fr" ? "Vue créatifs" : "Creatives view")!;
+  buttonByText(viewBox, lang === "fr" ? "Ouvrir la vue créatifs" : "Open the creatives view")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("display-v1"));
+  expect(box.textContent).toContain("« Audit DPE en 48 h »"); // verbatim, never rewritten
+  expect(box.textContent).toContain("https://cdn.beta.fr/dpe.png"); // the explicitly imported thumbnail
+  expect(box.textContent).toContain("2026-11-05 → 2026-11-25 · 2 ×"); // the dated sighting history
+  expect(box.textContent).toContain(lang === "fr" ? "affirmation dans un créatif, pas un fait vérifié" : "claim in a creative, not a verified fact");
+  expect(box.textContent).toContain(lang === "fr" ? "couverte par un fait confirmé : « Nos rapports sont remis sous 48 heures ouvrées » (Page tarifs, 2026-10-01)" : "covered by a confirmed fact : “Nos rapports sont remis sous 48 heures ouvrées” (Page tarifs, 2026-10-01)");
+  expect(box.textContent).toContain(lang === "fr" ? "aucun fait confirmé ne la couvre : signalée pour relecture, jamais accusée automatiquement" : "no confirmed fact covers it: flagged for review, never auto-accused");
+  expect(box.textContent).toContain("Résultat garanti en 48 heures");
+  expect(box.textContent).toContain(lang === "fr" ? "CRM pour PME" : "CRM pour PME");
+  expect(box.textContent).toContain(lang === "fr" ? "(nous)" : "(us)");
+  expect(box.textContent).toContain(lang === "fr" ? "aucune accusation automatique n’existe dans ce module" : "no automatic accusation exists in this module");
+  expect(box.textContent).toContain((lang === "fr" ? "Confiance" : "Confidence") + " : medium");
+  expect(box.textContent).toContain(lang === "fr" ? "moyenne uniquement si chaque domaine déclaré a un créatif importé" : "medium only when every declared domain has an imported creative");
+});
+
+it.each(["fr", "en"])("keeps the creatives view Unknown without any import, in %s", async lang => {
+  const { document } = dom(lang);
+  const { api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: true, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/display": displayAnswer({
+      creatives: [], confirmedFacts: [], claimsCovered: 0, claimsForReview: 0,
+      unknownReason: "aucun créatif importé : les créatifs display, vidéo et social des concurrents restent Unknown, jamais devinées, jamais inventées",
+      confidence: "low", summary: { creatives: 0, claims: 0, facts: 0, claimsCovered: 0, claimsForReview: 0 },
+    }),
+  });
+  const box = await openPanelView(api, document, member);
+  const displayBox = bySummary(box, lang === "fr" ? "Créatifs display & social (display-v1)" : "Display & social creatives (display-v1)")!;
+  const viewBox = bySummary(displayBox, lang === "fr" ? "Vue créatifs" : "Creatives view")!;
+  buttonByText(viewBox, lang === "fr" ? "Ouvrir la vue créatifs" : "Open the creatives view")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("display-v1"));
+  expect(box.textContent).toContain(lang === "fr" ? "Créatifs : Inconnu" : "Creatives : Unknown");
+  expect(box.textContent).toContain("jamais devinées, jamais inventées"); // no import: Unknown, never zero
+  expect(box.textContent).toContain((lang === "fr" ? "Confiance" : "Confidence") + " : low");
+});

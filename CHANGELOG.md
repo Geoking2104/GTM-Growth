@@ -392,6 +392,28 @@
   fail-closed behind the `COMPETITOR_ADS_V1` flag (no MCP tool: the spec keeps
   display console-only); nothing is fetched before an operator-triggered
   import.
+- Competitor Research Studio: display & creative intelligence screens (CR-18): the
+  member-level console UI of the `display-v1` module (CR-17 backend
+  unchanged), inside the competitor research panel detail after the PLA block,
+  gated by the same fail-closed `COMPETITOR_ADS_V1` flag: while off, no screen
+  at all, only the operator instruction, never a half-enabled interface. The
+  creative import carries explicit fields only (domain, verbatim headline,
+  body, CTA, format, platform, thumbnail as an explicitly imported https URL
+  — never fetched by GTM Growth — landing page, first/last seen, method
+  manual-file/manual-url/operator-api, required source, verbatim claims one
+  per line), reports dated sightings, duplicates with the kept creative and
+  the sighting history without ever rewriting a word. The confirmed-facts
+  declaration keeps the operator-declared comparison reference verbatim with
+  its source. The view renders verbatim creative cards with their sighting
+  history and source, every claim labelled “claim in a creative, not a
+  verified fact”, the deterministic comparison to the declared facts (covered
+  with its fact reference, otherwise flagged for review, never auto-accused,
+  with an explicit “no automatic accusation exists in this module” line), the
+  declared facts card, the covered/flagged claim counts and the confidence
+  line (medium only when every declared domain has an imported creative).
+  Without an import the view answers Unknown, never zero. FR/EN parity on
+  every label, CSP-safe styling, member-level screens over member-level
+  routes.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —
