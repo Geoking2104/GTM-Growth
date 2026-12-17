@@ -348,6 +348,28 @@
   `/competitor-research/top-pages` and to the tenant-scoped competition MCP
   (`competitor_top_pages_get`); nothing is fetched before an
   operator-triggered import.
+- Competitor Research Studio: top pages / content gap screens (CR-16): the
+  member-level console UI of the `toppages-v1` module (CR-15 backend
+  unchanged), inside the competitor research panel detail. The top pages view
+  carries its own cohort controls and opens only on the operator click; the
+  latest retained cohort is the honest default and a requested window without
+  an import is a refusal card listing the incompatibilities verbatim with a
+  one-click observed cohort reuse, never merged into one chart. Observed
+  pages render one row per observed (domain, URL) pair — own domain marked,
+  observed keyword count, best-observed top keyword, best position, first →
+  last observation dates (freshness) and evidence ids — and a page is only
+  ever an observed URL, never judged: no word count, no readability heuristic,
+  never a quality proof, “—” is an absence, never a zero. Content gaps render
+  only for observed topics (`sujet manquant` / `page non confirmée`) with the
+  competitor coverage kept verbatim, the own coverage honestly reported
+  (`aucune observation propre` when absent), the intent never inferred and no
+  brief ever created from this view. Cannibalisation candidates render with
+  their observed URLs and evidence and are never verdicts — confirming or
+  rejecting a candidate belongs to a reviewer. Without an import the view
+  answers Unknown, never zero; confidence is medium only when every declared
+  domain has an observed page, otherwise low. FR/EN parity on every label,
+  CSP-safe styling (no inline style attributes on app content), member-level
+  screens over member-level routes.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —

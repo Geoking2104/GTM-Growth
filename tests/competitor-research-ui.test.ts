@@ -1219,3 +1219,113 @@ it.each(["fr", "en"])("keeps the PLA overlap Unknown when the own domain has no 
   expect(box.textContent).toContain(lang === "fr" ? "Inconnu — jamais inventé" : "Unknown — never invented"); // no invented price range without an observation
   expect(box.textContent).toContain((lang === "fr" ? "Confiance" : "Confidence") + " : low");
 });
+
+/* ---- top pages / content gap screens (CR-16) ---- */
+
+const topAnswer = (over: Record<string, unknown> = {}) => ({
+  panel: { id: "p1", version: 2, ownDomain: "acme.fr", competitors: ["beta.fr"] },
+  observedCohorts: [cohort],
+  computationId: "tp1", panelId: "p1", panelVersion: 2, metricVersion: "toppages-v1", cohort,
+  pages: [
+    { domain: "acme.fr", isOwn: true, url: "https://acme.fr/crm", observedKeywords: 2, topKeyword: "logiciel crm", topPosition: 3, firstObservedAt: "2026-11-05", lastObservedAt: "2026-11-12", evidenceIds: ["r1", "r3"] },
+    { domain: "acme.fr", isOwn: true, url: "https://acme.fr/guide-crm", observedKeywords: 1, topKeyword: "crm pme", topPosition: 8, firstObservedAt: "2026-11-10", lastObservedAt: "2026-11-10", evidenceIds: ["r2"] },
+    { domain: "beta.fr", isOwn: false, url: "https://beta.fr/dpe", observedKeywords: 1, topKeyword: "audit dpe", topPosition: 1, firstObservedAt: "2026-11-15", lastObservedAt: "2026-11-15", evidenceIds: ["r4"] },
+    { domain: "beta.fr", isOwn: false, url: "https://beta.fr/essai", observedKeywords: 1, topKeyword: "essai gratuit crm", topPosition: 2, firstObservedAt: "2026-11-16", lastObservedAt: "2026-11-16", evidenceIds: ["r6"] },
+  ],
+  contentGap: [
+    { norm: "audit dpe", topic: "audit dpe", intent: null, competitorCoverage: [{ domain: "beta.fr", url: "https://beta.fr/dpe", position: 1, lastObservedAt: "2026-11-15" }], ownCoverage: null, gapType: "topic-missing", briefStatus: "none", evidenceIds: ["r4"] },
+    { norm: "essai gratuit crm", topic: "essai gratuit crm", intent: null, competitorCoverage: [{ domain: "beta.fr", url: "https://beta.fr/essai", position: 2, lastObservedAt: "2026-11-16" }], ownCoverage: { url: null, position: 9, lastObservedAt: "2026-11-16" }, gapType: "page-unconfirmed", briefStatus: "none", evidenceIds: ["r5", "r6"] },
+  ],
+  cannibalisation: [
+    { norm: "crm pme", topic: "crm pme", urls: [{ url: "https://acme.fr/crm", position: 4, lastObservedAt: "2026-11-05", evidenceIds: ["r1"] }, { url: "https://acme.fr/guide-crm", position: 8, lastObservedAt: "2026-11-10", evidenceIds: ["r2"] }], status: "candidate" },
+  ],
+  unknownReason: null, confidence: "medium",
+  summary: { observations: 6, pages: 4, gapTopics: 2, cannibalisation: 1 },
+  note: "Vue pages de contenu calculée en local à partir des observations importées d’une seule cohorte appariée : une page n’est jamais jugée, seulement observée.",
+  ...over,
+} as Record<string, any>);
+
+it.each(["fr", "en"])("opens the top pages view with observed pages, gaps only on observed topics and candidates never verdicts, in %s", async lang => {
+  const { document } = dom(lang);
+  const { api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/top-pages": topAnswer(),
+  });
+  const box = await openPanelView(api, document, member);
+  const topBox = bySummary(box, lang === "fr" ? "Pages de contenu (toppages-v1)" : "Top pages (toppages-v1)")!;
+  expect(topBox.textContent).toContain(lang === "fr" ? "une page n’est jamais jugée" : "a page is never judged");
+  const viewBox = bySummary(topBox, lang === "fr" ? "Vue pages de contenu" : "Top pages view")!;
+  buttonByText(viewBox, lang === "fr" ? "Ouvrir la vue pages de contenu" : "Open the top pages view")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("toppages-v1"));
+  // observed pages: URL, observed keywords, top keyword, freshness, evidence — never judged
+  const table = viewBox.querySelector("table")!;
+  expect(table.textContent).toContain("https://acme.fr/crm");
+  expect(table.textContent).toContain("logiciel crm");
+  expect(table.textContent).toContain("2026-11-05 → 2026-11-12"); // first → last observation
+  expect(table.textContent).toContain(lang === "fr" ? "(nous)" : "(us)");
+  expect(box.textContent).toContain("https://beta.fr/dpe");
+  // content gaps: only observed topics, coverage kept verbatim, never guessed
+  expect(box.textContent).toContain(lang === "fr" ? "Écarts de contenu (sujets observés seulement, jamais devinés)" : "Content gaps (observed topics only, never guessed)");
+  expect(box.textContent).toContain(lang === "fr" ? "audit dpe (sujet manquant)" : "audit dpe (topic missing)");
+  expect(box.textContent).toContain(lang === "fr" ? "essai gratuit crm (page non confirmée)" : "essai gratuit crm (page unconfirmed)");
+  expect(box.textContent).toContain(lang === "fr" ? "aucune observation propre" : "no own observation");
+  expect(box.textContent).toContain(lang === "fr" ? "aucun brief n’est créé depuis cette vue" : "no brief is created from this view");
+  // cannibalisation: a candidate with its URLs and evidence, never a verdict
+  expect(box.textContent).toContain(lang === "fr" ? "Candidats de cannibalisation (jamais des verdicts)" : "Cannibalisation candidates (never verdicts)");
+  expect(box.textContent).toContain("crm pme");
+  expect(box.textContent).toContain(lang === "fr" ? "jamais un verdict : sa confirmation ou son rejet appartient à un relecteur" : "never a verdict: confirming or rejecting it belongs to a reviewer");
+  expect(box.textContent).toContain((lang === "fr" ? "Confiance" : "Confidence") + " : medium");
+  expect(box.textContent).toContain(lang === "fr" ? "moyenne uniquement si chaque domaine déclaré a une page observée" : "medium only when every declared domain has an observed page");
+  expect(box.textContent).toContain(lang === "fr" ? "aucune heuristique de longueur ou de lisibilité" : "no length or readability heuristic");
+});
+
+it.each(["fr", "en"])("refuses an unmatched top pages cohort, then reuses the observed cohort, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/top-pages": [
+      { refused: true, incompatibilities: ["fenêtre : 2026-12-01 → 2026-12-31 ≠ 2026-11-01 → 2026-11-30"], observedCohort: cohort, note: "Cohortes non appariées." },
+      topAnswer(),
+    ],
+  });
+  const box = await openPanelView(api, document, member);
+  const topBox = bySummary(box, lang === "fr" ? "Pages de contenu (toppages-v1)" : "Top pages (toppages-v1)")!;
+  const viewBox = bySummary(topBox, lang === "fr" ? "Vue pages de contenu" : "Top pages view")!;
+  const inputs = [...viewBox.querySelectorAll("input")] as HTMLInputElement[];
+  inputs[2].value = "2026-12-01"; inputs[3].value = "2026-12-31"; // a window with no retained import
+  buttonByText(viewBox, lang === "fr" ? "Ouvrir la vue pages de contenu" : "Open the top pages view")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "Vue refusée : cohortes non appariées" : "View refused: unmatched cohorts"));
+  expect(box.textContent).toContain("fenêtre : 2026-12-01 → 2026-12-31 ≠ 2026-11-01 → 2026-11-30");
+  buttonByText(box, lang === "fr" ? "Utiliser la cohorte observée" : "Use the observed cohort")!.click();
+  await vi.waitFor(() => expect(calls.filter((c) => c.path === "/competitor-research/top-pages")).toHaveLength(2));
+  const reused = calls.filter((c) => c.path === "/competitor-research/top-pages")[1];
+  expect(reused.body).toMatchObject({ windowStart: "2026-11-01", windowEnd: "2026-11-30" }); // the observed cohort, reused in one click
+  await vi.waitFor(() => expect(box.textContent).toContain("toppages-v1"));
+});
+
+it.each(["fr", "en"])("keeps the top pages view Unknown without any import, in %s", async lang => {
+  const { document } = dom(lang);
+  const { api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/top-pages": topAnswer({
+      cohort: null, observedCohorts: [],
+      pages: [], contentGap: [], cannibalisation: [],
+      unknownReason: "aucune observation importée pour cette cohorte : les pages dirigeant la visibilité restent Unknown, jamais zéro, jamais devinées",
+      confidence: "low", summary: { observations: 0, pages: 0, gapTopics: 0, cannibalisation: 0 },
+    }),
+  });
+  const box = await openPanelView(api, document, member);
+  const topBox = bySummary(box, lang === "fr" ? "Pages de contenu (toppages-v1)" : "Top pages (toppages-v1)")!;
+  const viewBox = bySummary(topBox, lang === "fr" ? "Vue pages de contenu" : "Top pages view")!;
+  buttonByText(viewBox, lang === "fr" ? "Ouvrir la vue pages de contenu" : "Open the top pages view")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("toppages-v1"));
+  expect(box.textContent).toContain(lang === "fr" ? "Pages de contenu : Inconnu" : "Top pages : Unknown");
+  expect(box.textContent).toContain("jamais zéro, jamais devinées"); // no observation: Unknown, never zero (the exact CR-15 reason)
+  expect(box.textContent).toContain((lang === "fr" ? "Confiance" : "Confidence") + " : low");
+});

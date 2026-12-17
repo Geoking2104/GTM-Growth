@@ -844,7 +844,34 @@ export function renderCompetitorResearch({ api, me }) {
       plaBox.append(plaImportBox, plaViewBox);
     }
 
-    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, trafficBox, adsBox, plaBox, computationsBox);
+    /* ---- top pages / content gap (toppages-v1): observed pages, gaps only on observed topics, candidates never verdicts ---- */
+    const topPagesBox = el("details");
+    topPagesBox.open = true;
+    topPagesBox.append(el("summary", "", L("Pages de contenu (toppages-v1)", "Top pages (toppages-v1)")), el("p", "c-note", L(
+      "Pages observées par domaine avec leurs mots-clés observés, leur mot-clé principal et leur fraîcheur (dernière observation) : une page n’est jamais jugée, seulement observée (aucune heuristique de longueur ou de lisibilité). Un écart de contenu n’existe que pour un sujet observé chez un concurrent sans observation propre, jamais deviné ; un candidat de cannibalisation n’est jamais un verdict : sa confirmation ou son rejet appartient à un relecteur. Sans observation, tout reste Unknown, jamais zéro.",
+      "Pages observed per domain with their observed keywords, their top keyword and their freshness (last observation): a page is never judged, only observed (no length or readability heuristic). A content gap only exists for a topic observed at a competitor without an own observation, never guessed; a cannibalisation candidate is never a verdict: confirming or rejecting it belongs to a reviewer. Without an observation everything stays Unknown, never zero.",
+    )));
+
+    /* the deterministic top pages view itself: one matched cohort, opened by the operator */
+    const topPagesCohort = cohortControls(panel);
+    const topPagesOutput = el("div");
+    const topPagesViewBox = el("details");
+    topPagesViewBox.append(el("summary", "", L("Vue pages de contenu", "Top pages view")));
+    topPagesViewBox.append(
+      topPagesCohort.box,
+      button(L("Ouvrir la vue pages de contenu", "Open the top pages view"), () => runTopPages()),
+      topPagesOutput,
+    );
+
+    function runTopPages() {
+      run(() => api("/competitor-research/top-pages", { panelId: panel.id, ...topPagesCohort.values() }), (result) => {
+        topPagesOutput.replaceChildren(drawTopPagesOutput(result, { fillCohort: (cohort) => topPagesCohort.fill(cohort), rerun: runTopPages }));
+      });
+    }
+
+    topPagesBox.append(topPagesViewBox);
+
+    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, trafficBox, adsBox, plaBox, topPagesBox, computationsBox);
 
     function runGap() {
       if (!setSelect.value) { gapOutput.replaceChildren(note(L("Un ensemble de mots-clés déclaré est requis.", "A declared keyword set is required."))); return; }
@@ -1867,6 +1894,93 @@ export function renderCompetitorResearch({ api, me }) {
       output.append(competitorsCard);
     }
     output.append(note(`${L("Confiance", "Confidence")} : ${unknownCell(data.confidence)} — ${L("moyenne uniquement si chaque domaine déclaré a une observation PLA, sinon faible.", "medium only when every declared domain has a PLA observation, otherwise low.")}`));
+    if (data.note) output.append(note(data.note));
+    return output;
+  };
+
+  /* ---- top pages output: refusal card, Unknown card, or the deterministic observed content view ---- */
+  const drawTopPagesOutput = (data, helpers) => {
+    const output = el("div");
+    if (data.refused) {
+      const refusal = el("section");
+      refusal.append(el("h4", "", L("Vue refusée : cohortes non appariées", "View refused: unmatched cohorts")));
+      const list = el("ul", "c-list");
+      for (const reason of data.incompatibilities ?? []) list.append(el("li", "", reason));
+      refusal.append(list, note(L("La vue pages de contenu est refusée avec les incompatibilités listées, jamais fusionnée en un graphique.", "The top pages view is refused with the incompatibilities listed, never merged into one chart.")));
+      if (data.observedCohort && helpers.fillCohort) refusal.append(button(L("Utiliser la cohorte observée", "Use the observed cohort"), () => { helpers.fillCohort(data.observedCohort); if (helpers.rerun) helpers.rerun(); }));
+      if (data.note) refusal.append(note(data.note));
+      output.append(refusal);
+      return output;
+    }
+    const unknownCell = (value) => (value === null || value === undefined ? L("Inconnu", "Unknown") : String(value));
+    const cohort = data.cohort;
+    output.append(el("h4", "", `${data.metricVersion} · ${cohort ? `${cohort.engine} · ${cohort.market} · ${cohort.locale} · ${cohort.device} · top ${cohort.depth} · ${cohort.windowStart} → ${cohort.windowEnd}` : L("aucune cohorte d’observations retenue", "no retained observation cohort")} · ${L("panneau v", "panel v")}${data.panel?.version ?? "—"}`));
+    if (data.unknownReason) {
+      const unknown = el("section");
+      unknown.append(el("h5", "", L("Pages observées", "Observed pages")));
+      unknown.append(el("p", "", `${L("Pages de contenu", "Top pages")} : ${L("Inconnu", "Unknown")}`));
+      unknown.append(note(data.unknownReason));
+      output.append(unknown);
+    } else {
+      // Observed pages: one row per observed (domain, URL) pair of the cohort;
+      // a page is only ever observed, never judged.
+      const table = el("table", "c-table app-table");
+      const headRow = el("tr");
+      for (const label of [L("Domaine", "Domain"), L("URL", "URL"), L("Mots-clés observés", "Observed keywords"), L("Mot-clé principal", "Top keyword"), L("Meilleure position", "Best position"), L("Première → dernière observation", "First → last observation"), L("Preuves", "Evidence")]) {
+        const th = el("th", "", label); th.setAttribute("scope", "col"); headRow.append(th);
+      }
+      table.append(headRow);
+      for (const page of data.pages ?? []) {
+        const tr = el("tr");
+        const cell = (value, aria) => { const td = el("td", "", value === null || value === undefined ? "—" : String(value)); if (aria) td.setAttribute("aria-label", aria); return td; };
+        tr.append(cell(`${page.domain}${page.isOwn ? L(" (nous)", " (us)") : ""}`), cell(page.url), cell(page.observedKeywords), cell(page.topKeyword), cell(page.topPosition), cell(`${page.firstObservedAt} → ${page.lastObservedAt}`), cell((page.evidenceIds ?? []).join(", ")));
+        table.append(tr);
+      }
+      output.append(table);
+      output.append(note(L(
+        "« — » = absence d’observation ou de valeur importée, jamais un zéro, jamais une preuve d’absence. Une page n’est jamais jugée : aucun comptage de mots, aucune heuristique de lisibilité, jamais une preuve de qualité.",
+        "“—” = no observation or imported value, never a zero, never a proof of absence. A page is never judged: no word count, no readability heuristic, never a quality proof.",
+      )));
+      // Content gaps: only observed competitor topics, never guessed.
+      const gapCard = el("section");
+      gapCard.append(el("h5", "", L("Écarts de contenu (sujets observés seulement, jamais devinés)", "Content gaps (observed topics only, never guessed)")));
+      const gapTypeLabel = { "topic-missing": L("sujet manquant", "topic missing"), "page-unconfirmed": L("page non confirmée", "page unconfirmed") };
+      if ((data.contentGap ?? []).length) {
+        const list = el("ul", "c-list");
+        for (const gap of data.contentGap) {
+          const coverage = gap.competitorCoverage.map((entry) => `${entry.domain} → ${entry.url ?? "—"} (${unknownCell(entry.position)})`).join(" · ");
+          const own = gap.ownCoverage ? `${L("observée", "observed")} : ${unknownCell(gap.ownCoverage.position)}` : L("aucune observation propre", "no own observation");
+          list.append(el("li", "", `${gap.topic} (${gapTypeLabel[gap.gapType] ?? gap.gapType}) — ${L("couverture concurrente", "competitor coverage")} : ${coverage} — ${L("couverture propre", "own coverage")} : ${own} — ${L("intention", "intent")} : ${L("Inconnue (jamais devinée ici)", "Unknown (never guessed here)")} — ${L("brief", "brief")} : ${L("aucun (aucun brief n’est créé depuis cette vue)", "none (no brief is created from this view)")}`));
+        }
+        gapCard.append(list);
+      } else {
+        gapCard.append(note(L("Aucun écart de contenu observé pour l’instant.", "No content gap observed yet.")));
+      }
+      gapCard.append(note(L(
+        "Un écart n’existe que pour un sujet observé chez un concurrent sans observation propre (ou sans URL propre conservée) : jamais deviné, jamais inventé, et aucun brief n’est créé depuis cette vue.",
+        "A gap only exists for a topic observed at a competitor without an own observation (or without a retained own URL): never guessed, never invented, and no brief is created from this view.",
+      )));
+      output.append(gapCard);
+      // Cannibalisation candidates: an observation set, never a verdict.
+      const cannibalisationCard = el("section");
+      cannibalisationCard.append(el("h5", "", L("Candidats de cannibalisation (jamais des verdicts)", "Cannibalisation candidates (never verdicts)")));
+      if ((data.cannibalisation ?? []).length) {
+        const list = el("ul", "c-list");
+        for (const candidate of data.cannibalisation) {
+          const urls = candidate.urls.map((entry) => `${entry.url} (${unknownCell(entry.position)}, ${L("dernière observation", "last observed")} ${entry.lastObservedAt})`).join(" · ");
+          list.append(el("li", "", `${candidate.topic} — ${urls} — ${L("statut", "status")} : ${L("candidat", "candidate")}`));
+        }
+        cannibalisationCard.append(list);
+        cannibalisationCard.append(note(L(
+          "Un candidat est un ensemble d’observations avec ses preuves, jamais un verdict : sa confirmation ou son rejet appartient à un relecteur.",
+          "A candidate is an observation set with its evidence, never a verdict: confirming or rejecting it belongs to a reviewer.",
+        )));
+      } else {
+        cannibalisationCard.append(note(L("Aucun candidat de cannibalisation observé pour l’instant.", "No cannibalisation candidate observed yet.")));
+      }
+      output.append(cannibalisationCard);
+    }
+    output.append(note(`${L("Confiance", "Confidence")} : ${unknownCell(data.confidence)} — ${L("moyenne uniquement si chaque domaine déclaré a une page observée, sinon faible.", "medium only when every declared domain has an observed page, otherwise low.")}`));
     if (data.note) output.append(note(data.note));
     return output;
   };
