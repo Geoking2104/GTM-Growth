@@ -2403,7 +2403,7 @@ export function renderCompetitorResearch({ api, me }) {
         const reviewCell = el("td", "");
         if (mention.humanReview === "pending") {
           const facts = el("input"); facts.size = 14; facts.placeholder = L("faits nommés (ids, optionnels)", "named facts (ids, optional)");
-          reviewCell.append(facts, " ", button(L("Confirmer", "Confirm"), () => reviewMention(mention.mentionId, "confirm", facts.value)), " ", button(L("Rejeter", "Reject"), () => reviewMention(mention.mentionId, "reject", facts.value)));
+          reviewCell.append(`${L(...AI_REVIEW_LABELS.pending)} — `, facts, " ", button(L("Confirmer", "Confirm"), () => reviewMention(mention.mentionId, "confirm", facts.value)), " ", button(L("Rejeter", "Reject"), () => reviewMention(mention.mentionId, "reject", facts.value)));
         } else {
           const parts = [L(...(AI_REVIEW_LABELS[mention.humanReview] ?? [mention.humanReview, mention.humanReview]))];
           if (mention.reviewedBy) parts.push(`${mention.reviewedBy} · ${mention.reviewedAt}`);
