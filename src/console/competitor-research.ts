@@ -495,13 +495,20 @@ export interface PositionTrackingRow {
 
 export interface PositionTrackingAlert {
   alertId: string;
-  kind: "warning" | "critical" | "new-competitor-top-3";
-  keyword: string;
-  norm: string;
+  kind: "warning" | "critical" | "new-competitor-top-3" | "competitor-content-change" | "ai-sov-drop";
+  /** Absent for the panel-level AI SoV drop alert: it is not a keyword pair. */
+  keyword?: string;
+  norm?: string;
   domain: string;
-  fromPosition: number;
-  toPosition: number;
-  /** Before/after evidence: the pair's previous then current observation identifiers. */
+  /** Positions before/after when they apply: null = unobserved even when the declared pages are compared. */
+  fromPosition?: number | null;
+  toPosition?: number | null;
+  /** Declared pages behind a competitor content change: operator-imported URLs, never scraped. */
+  fromUrl?: string | null;
+  toUrl?: string | null;
+  /** Own Share of Voice before/after the drop: validated mentions only, panel-level formula. */
+  sov?: { before: AiRational; now: AiRational } | null;
+  /** Before/after evidence: the pair's previous then current observation identifiers, or the validated mention evidence. */
   evidenceIds: string[];
 }
 
@@ -518,7 +525,7 @@ export interface PositionTrackingComputation {
     keywords: number;
     /** Strictly comparable pairs per domain: the denominator of every change. */
     matchedPairs: Array<{ domain: string; matched: number }>;
-    alertCounts: Record<"warning" | "critical" | "new-competitor-top-3", number>;
+    alertCounts: Record<PositionTrackingAlert["kind"], number>;
     samples: Array<{ domain: string; observed: number }>;
     sampleMinimum: number;
     insufficientSample: boolean;
@@ -540,6 +547,10 @@ export function computePositionTracking(input: {
   observations: RankObservationRow[];
   previousObservations: RankObservationRow[];
   sampleMinimum?: number;
+  /** Panel-level own Share of Voice before/after (validated mentions only), for the
+   * AI SoV drop alert. Null values (no validated mention in a window) mean no
+   * alert — never a claim that the Share of Voice did not drop. */
+  aiSov?: { before: AiRational | null; now: AiRational | null; evidenceIds: string[] } | null;
 }): PositionTrackingComputation {
   const panel = input.panel;
   const sampleMinimum = input.sampleMinimum ?? GAP_SAMPLE_MINIMUM_DEFAULT;
@@ -550,7 +561,7 @@ export function computePositionTracking(input: {
     : new Map<string, RankObservationRow>();
   const key = cohortKey(input.cohort);
   const prevKey = input.previousCohort ? cohortKey(input.previousCohort) : "";
-  const alertCounts: Record<"warning" | "critical" | "new-competitor-top-3", number> = { warning: 0, critical: 0, "new-competitor-top-3": 0 };
+  const alertCounts: Record<PositionTrackingAlert["kind"], number> = { warning: 0, critical: 0, "new-competitor-top-3": 0, "competitor-content-change": 0, "ai-sov-drop": 0 };
   const matched = new Map<string, number>(domains.map((domain): [string, number] => [domain, 0]));
   const alerts: PositionTrackingAlert[] = [];
   const rows: PositionTrackingRow[] = input.keywords
@@ -585,6 +596,14 @@ export function computePositionTracking(input: {
           changes[domain] = null;
           pairNotes.push({ domain, reason: `méthodes différentes (${before.method} puis ${now.method}) : la paire n’est pas strictement comparable` });
           continue;
+        }
+        // Competitor content change: both declared pages are operator-imported
+        // URLs; a change under the same URL is unobservable from imports and
+        // never guessed. The alert names the two declared pages (before →
+        // after) with the pair's before/after evidence, positions or not.
+        if (domain !== panel.ownDomain && before.url !== null && now.url !== null && before.url !== now.url) {
+          alertCounts["competitor-content-change"] += 1;
+          alerts.push({ alertId: hash(`competitor-content-change|${key}|${prevKey}|${kw.norm}|${domain}`).slice(0, 32), kind: "competitor-content-change", keyword: kw.keyword, norm: kw.norm, domain, fromPosition: before.position, toPosition: now.position, fromUrl: before.url, toUrl: now.url, evidenceIds: [before.observationId, now.observationId] });
         }
         if (before.position === null || now.position === null) {
           changes[domain] = null;
@@ -633,8 +652,19 @@ export function computePositionTracking(input: {
   for (const obs of current.values()) observedPerDomain.set(obs.domain, (observedPerDomain.get(obs.domain) ?? 0) + 1);
   const samples = domains.map((domain) => ({ domain, observed: observedPerDomain.get(domain) ?? 0 }));
   const insufficientSample = samples.some((s) => s.observed < sampleMinimum);
-  const kindOrder: Record<PositionTrackingAlert["kind"], string> = { critical: "1", warning: "2", "new-competitor-top-3": "3" };
-  alerts.sort((a, b) => kindOrder[a.kind].localeCompare(kindOrder[b.kind]) || a.norm.localeCompare(b.norm) || a.domain.localeCompare(b.domain));
+  // Panel-level AI SoV drop: both windows carry validated mentions (values are
+  // non-null) and the own Share of Voice decreased. A measured difference with
+  // explicit numerators and denominators — never a causal claim, and no AI data
+  // in a window means no alert, never a proof that the SoV did not drop.
+  const aiSovInput = input.aiSov;
+  if (aiSovInput && aiSovInput.before !== null && aiSovInput.now !== null
+    && aiSovInput.before.value !== null && aiSovInput.now.value !== null
+    && aiSovInput.now.value < aiSovInput.before.value) {
+    alertCounts["ai-sov-drop"] += 1;
+    alerts.push({ alertId: hash(`ai-sov-drop|${key}|${prevKey}|${panel.ownDomain}`).slice(0, 32), kind: "ai-sov-drop", domain: panel.ownDomain, sov: { before: aiSovInput.before, now: aiSovInput.now }, evidenceIds: aiSovInput.evidenceIds });
+  }
+  const kindOrder: Record<PositionTrackingAlert["kind"], string> = { critical: "1", warning: "2", "new-competitor-top-3": "3", "competitor-content-change": "4", "ai-sov-drop": "5" };
+  alerts.sort((a, b) => kindOrder[a.kind].localeCompare(kindOrder[b.kind]) || (a.norm ?? "").localeCompare(b.norm ?? "") || a.domain.localeCompare(b.domain));
   return {
     computationId: hash(`${panel.id}|${panel.version}|tracking|${key}|${prevKey}|${input.keywords.length}`).slice(0, 32),
     panelId: panel.id,
@@ -1966,7 +1996,7 @@ const BACKLINK_IMPORT_NOTE = "Import autorisé, borné et déclenché par vous :
 const BACKLINK_GAP_NOTE = "Écart de backlinks calculé en local dans une seule cohorte de méthode, à partir de l’échantillon importé : l’absence de lien dans l’échantillon n’est jamais une preuve d’absence. Score d’écart = nombre de concurrents liens (0-4) × pertinence (0-1, manuelle) × qualité éditoriale (1.0 confirmé, 0.5 graphe d’hôtes), formule affichée en clair : jamais un score d’autorité, jamais une mesure de popularité inventée.";
 const PROSPECT_NOTE = "Prospect CRM en brouillon avec preuve publique obligatoire : aucun prospect sans preuve d’un lien concurrent importé. Au plus un brouillon actif par prospect, rien n’est envoyé depuis GTM Growth, aucun contact n’est créé sans approbation administrateur.";
 const GAP_NOTE = "Écart calculé en local à partir des observations importées, dans une seule cohorte appariée (moteur, marché, langue, appareil, profondeur, fenêtres égales). Une position absente est une absence d’observation, jamais une preuve d’absence. L’opportunité est une hypothèse pondérée transparente, jamais une mesure de volume.";
-const TRACKING_NOTE = "Suivi de positions comparé uniquement sur des paires strictement comparables (même mot-clé, même domaine, même cohorte, même méthode, fenêtres de même longueur) : une paire non appariée reste Unknown avec son motif, jamais un zéro, jamais une preuve d’absence. Une baisse ou une entrée d’un concurrent dans le top 3 est une différence mesurée avec ses preuves avant/après, jamais une affirmation de causalité (conflitants possibles : méthode et profondeur de l’import, concurrence, saisonnalité, sorties de produit). Aucune planification n’est active par défaut : chaque comparaison est déclenchée par vous, à partir des imports autorisés conservés.";
+const TRACKING_NOTE = "Suivi de positions comparé uniquement sur des paires strictement comparables (même mot-clé, même domaine, même cohorte, même méthode, fenêtres de même longueur) : une paire non appariée reste Unknown avec son motif, jamais un zéro, jamais une preuve d’absence. Une baisse ou une entrée d’un concurrent dans le top 3 est une différence mesurée avec ses preuves avant/après, jamais une affirmation de causalité (conflitants possibles : méthode et profondeur de l’import, concurrence, saisonnalité, sorties de produit). Un changement de contenu concurrent ne se déclenche que sur un changement d’URL déclarée entre les deux fenêtres : un changement sous la même URL est inobservable depuis les imports, jamais deviné. L’alerte de baisse de SoV IA n’existe que derrière le drapeau COMPETITOR_AI_V1 (désactivé par défaut), uniquement sur des mentions validées observées dans les deux fenêtres, avec numérateurs et dénominateurs explicites : sans données IA validées dans une fenêtre, aucune alerte, jamais une preuve d’absence de baisse. Aucune planification n’est active par défaut : chaque comparaison est déclenchée par vous, à partir des imports autorisés conservés.";
 const ATLAS_NOTE = "Atlas calculé en local dans une seule cohorte appariée et une seule cohorte de méthode, à partir des observations et échantillons importés : chaque KPI affiche son dénominateur et sa fenêtre. Aucun Authority Score n’est calculé ; un score importé d’un tiers serait affiché Importé avec sa source, jamais calculé par GTM Growth. Le trafic concurrent n’est jamais présenté comme mesuré. Ajouter un concurrent ne déclenche aucune récupération : aucune donnée avant un import que vous déclenchez.";
 const TRAFFIC_IMPORT_NOTE = "Import autorisé de relevés de trafic, borné et déclenché par vous : le domaine propre seul peut être importé comme mesuré (GA4, GSC ou relevé manuel), un concurrent uniquement comme estimé avec sa méthode et sa source, jamais comme mesuré. Les doublons (domaine, période, nature) sont signalés avec le relevé conservé, jamais fusionnés. Rien n’est récupéré sans un import que vous déclenchez.";
 const MARKET_SIZE_NOTE = "Taille de marché importée avec sa source et sa date d’observation : jamais calculée par GTM Growth, jamais présentée comme mesurée. Sans import, elle reste Unknown, aucune taille n’est inventée.";
@@ -2264,6 +2294,52 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
           previousObservations = listPanelObservations(tenant.id, panelId, previousCohort);
         }
       }
+      // AI SoV drop alert (spec §5.12): only behind the fail-closed
+      // COMPETITOR_AI_V1 flag, only from human-validated mentions whose answer
+      // was observed inside the two compared windows, panel-level formula as
+      // in the AI visibility view (SoV = own validated mentions / all
+      // validated mentions of the panel). No validated mention in a window
+      // means no alert — never a claim that the Share of Voice did not drop.
+      let aiSov: { before: AiRational | null; now: AiRational | null; evidenceIds: string[] } | null = null;
+      let aiSovCoverage: { enabled: boolean; reason: string | null; before: AiRational | null; now: AiRational | null } = {
+        enabled: false,
+        reason: "Module IA derrière le drapeau COMPETITOR_AI_V1 (désactivé par défaut) : aucune alerte de baisse de SoV IA n’est calculée, jamais une preuve d’absence de baisse.",
+        before: null,
+        now: null,
+      };
+      if (aiFlagEnabled()) {
+        const answersById = new Map(listAiAnswers(tenant.id, panelId).map((answer) => [answer.answerId, answer]));
+        const confirmed = listAiMentions(tenant.id, panelId)
+          .filter((mention) => mention.humanReview === "confirmed" && answersById.has(mention.answerId));
+        const inWindow = (window: CohortDescriptor | null) => window
+          ? confirmed.filter((mention) => {
+            const observedAt = (answersById.get(mention.answerId)!.observedAt ?? "").slice(0, 10);
+            return observedAt >= window.windowStart && observedAt <= window.windowEnd;
+          })
+          : [];
+        const beforeMentions = inWindow(previousCohort);
+        const nowMentions = inWindow(requested);
+        const sovOf = (mentions: AiMentionRow[]) => aiRational(mentions.filter((mention) => mention.brand === panel.ownDomain).length, mentions.length);
+        const before = sovOf(beforeMentions);
+        const now = sovOf(nowMentions);
+        aiSov = {
+          before,
+          now,
+          evidenceIds: [...new Set([...beforeMentions, ...nowMentions].filter((mention) => mention.brand === panel.ownDomain).map((mention) => mention.evidenceId))].sort(),
+        };
+        aiSovCoverage = {
+          enabled: true,
+          reason: before.value === null && now.value === null
+            ? "Aucune mention IA validée dans aucune des deux fenêtres : aucune alerte de baisse de SoV, jamais une preuve d’absence de baisse."
+            : before.value === null
+              ? "Aucune mention IA validée dans la fenêtre précédente : aucune alerte de baisse de SoV, jamais une preuve d’absence de baisse."
+              : now.value === null
+                ? "Aucune mention IA validée dans la fenêtre courante : aucune alerte de baisse de SoV, jamais une preuve d’absence de baisse."
+                : null,
+          before,
+          now,
+        };
+      }
       const computation = computePositionTracking({
         panel,
         cohort: requested,
@@ -2272,6 +2348,7 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
         observations,
         previousObservations,
         sampleMinimum,
+        aiSov,
       });
       // Position history per keyword across the strictly comparable observed
       // windows (same engine, market, locale, device, depth, same window
@@ -2305,6 +2382,7 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
         rows: computation.rows,
         alerts: computation.alerts,
         summary: computation.summary,
+        aiSov: aiSovCoverage,
         note: TRACKING_NOTE,
       };
     } },

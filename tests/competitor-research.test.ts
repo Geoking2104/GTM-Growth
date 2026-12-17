@@ -660,7 +660,7 @@ describe("backlink imports and gap routes (CR-03)", () => {
   });
 });
 
-describe("position-tracking-v1 engine (CR-05)", () => {
+describe("position-tracking-v2 engine (CR-05, CR-24)", () => {
   const PREV = { ...COHORT, windowStart: "2026-10-02", windowEnd: "2026-10-31" }; // same 30-day length, strictly before COHORT
 
   it("compares only strictly comparable pairs and lists why a change stays Unknown", () => {
@@ -687,7 +687,7 @@ describe("position-tracking-v1 engine (CR-05)", () => {
       ],
       sampleMinimum: 1,
     });
-    expect(computation.metricVersion).toBe("position-tracking-v1");
+    expect(computation.metricVersion).toBe("position-tracking-v2");
     const byKeyword = new Map(computation.rows.map((row) => [row.keyword, row]));
     const tracked = byKeyword.get("crm pme")!;
     expect(tracked.ownChange).toBe(10); // positions lost, a measured difference
@@ -704,7 +704,7 @@ describe("position-tracking-v1 engine (CR-05)", () => {
     const critical = computation.alerts.find((alert) => alert.kind === "critical")!;
     expect(critical).toMatchObject({ keyword: "crm pme", domain: "acme.fr", fromPosition: 4, toPosition: 14 });
     expect(critical.evidenceIds).toHaveLength(2); // before/after evidence travels with the alert
-    expect(computation.summary.alertCounts).toEqual({ warning: 0, critical: 1, "new-competitor-top-3": 1 });
+    expect(computation.summary.alertCounts).toEqual({ warning: 0, critical: 1, "new-competitor-top-3": 1, "competitor-content-change": 0, "ai-sov-drop": 0 });
     expect(computation.summary.matchedPairs).toEqual([{ domain: "acme.fr", matched: 1 }, { domain: "rival.fr", matched: 1 }]); // the denominator is disclosed
   });
 
@@ -734,9 +734,81 @@ describe("position-tracking-v1 engine (CR-05)", () => {
     expect(trackingIncompatibilities(COHORT, { ...COHORT, windowStart: "2026-11-15", windowEnd: "2026-12-14" }).join(" ")).toMatch(/chevauchantes/);
     expect(trackingIncompatibilities(COHORT, PREV)).toEqual([]); // strictly comparable: no refusal
   });
+
+  it("raises a competitor content change alert only on a declared URL change, never for the own domain or an unchanged page", () => {
+    const input = {
+      panel: twoCompetitorPanel(),
+      cohort: COHORT,
+      previousCohort: PREV,
+      keywords: [
+        { keyword: "crm pme", norm: "crm pme" },
+        { keyword: "audit dpe", norm: "audit dpe" },
+        { keyword: "logiciel", norm: "logiciel" },
+        { keyword: "comparatif", norm: "comparatif" },
+      ] as Array<{ keyword: string; norm: string }>,
+      observations: [
+        observationFixture({ observationId: "now-rival", domain: "rival.fr", position: 4, url: "https://rival.fr/crm-v2", observedAt: "2026-11-20" }), // declared page changed
+        observationFixture({ observationId: "now-autre", domain: "autre.fr", keyword: "audit dpe", norm: "audit dpe", position: 7, url: "https://autre.fr/dpe", observedAt: "2026-11-20" }), // unchanged declared page
+        observationFixture({ observationId: "now-own", domain: "acme.fr", keyword: "logiciel", norm: "logiciel", position: 6, url: "https://acme.fr/logiciel-b", observedAt: "2026-11-20" }), // own domain: never a competitor content change
+        observationFixture({ observationId: "now-null", domain: "rival.fr", keyword: "comparatif", norm: "comparatif", position: 5, url: null, observedAt: "2026-11-20" }), // no declared page now: never guessed
+      ],
+      previousObservations: [
+        observationFixture({ observationId: "prev-rival", domain: "rival.fr", position: 4, url: "https://rival.fr/crm", observedAt: "2026-10-10" }),
+        observationFixture({ observationId: "prev-autre", domain: "autre.fr", keyword: "audit dpe", norm: "audit dpe", position: 7, url: "https://autre.fr/dpe", observedAt: "2026-10-10" }),
+        observationFixture({ observationId: "prev-own", domain: "acme.fr", keyword: "logiciel", norm: "logiciel", position: 6, url: "https://acme.fr/logiciel-a", observedAt: "2026-10-10" }),
+        observationFixture({ observationId: "prev-null", domain: "rival.fr", keyword: "comparatif", norm: "comparatif", position: 5, url: "https://rival.fr/comparatif", observedAt: "2026-10-10" }),
+      ],
+      sampleMinimum: 1,
+    };
+    const computation = computePositionTracking(input);
+    expect(computation.alerts).toHaveLength(1); // one declared page change, nothing else: no position moved
+    const change = computation.alerts[0];
+    expect(change.kind).toBe("competitor-content-change");
+    expect(change).toMatchObject({ keyword: "crm pme", domain: "rival.fr", fromUrl: "https://rival.fr/crm", toUrl: "https://rival.fr/crm-v2", fromPosition: 4, toPosition: 4 });
+    expect(change.evidenceIds).toEqual(["prev-rival", "now-rival"]); // before/after evidence travels with the alert
+    expect(computation.summary.alertCounts).toEqual({ warning: 0, critical: 0, "new-competitor-top-3": 0, "competitor-content-change": 1, "ai-sov-drop": 0 });
+    // A null declared page is not an incompatibility: the rival.fr pair is measured (no note), only the page is unknown.
+    // The other panel domains honestly disclose that they have no observation for this keyword in either window.
+    expect(computation.rows.find((row) => row.keyword === "comparatif")!.pairNotes).toEqual([
+      { domain: "acme.fr", reason: "aucune observation dans aucune des deux fenêtres" },
+      { domain: "autre.fr", reason: "aucune observation dans aucune des deux fenêtres" },
+    ]);
+    const again = computePositionTracking(input);
+    expect(again.alerts.map((alert) => alert.alertId)).toEqual(computation.alerts.map((alert) => alert.alertId)); // deterministic identifiers
+  });
+
+  it("raises one panel-level AI SoV drop alert from validated mentions only, with explicit numerators and denominators", () => {
+    const base = {
+      panel: panelFixture(),
+      cohort: COHORT,
+      previousCohort: PREV,
+      keywords: [{ keyword: "crm pme", norm: "crm pme" }] as Array<{ keyword: string; norm: string }>,
+      observations: [observationFixture({ position: 4, observedAt: "2026-11-20" })],
+      previousObservations: [observationFixture({ position: 4, observedAt: "2026-10-10" })],
+      sampleMinimum: 1,
+    };
+    const dropped = computePositionTracking({ ...base, aiSov: { before: { value: 0.75, numerator: 3, denominator: 4 }, now: { value: 0.4, numerator: 2, denominator: 5 }, evidenceIds: ["ev-1", "ev-2", "ev-3", "ev-4", "ev-5"] } });
+    expect(dropped.alerts.map((alert) => alert.kind)).toEqual(["ai-sov-drop"]); // sorted last, panel-level
+    const sov = dropped.alerts[0];
+    expect(sov).toMatchObject({ domain: "acme.fr" });
+    expect(sov.keyword).toBeUndefined(); // not a keyword pair
+    expect(sov.fromPosition).toBeUndefined(); // positions do not apply
+    expect(sov.sov).toEqual({ before: { value: 0.75, numerator: 3, denominator: 4 }, now: { value: 0.4, numerator: 2, denominator: 5 } }); // explicit numerators and denominators
+    expect(sov.evidenceIds).toHaveLength(5); // the validated mention evidence travels with the alert
+    expect(dropped.summary.alertCounts).toEqual({ warning: 0, critical: 0, "new-competitor-top-3": 0, "competitor-content-change": 0, "ai-sov-drop": 1 });
+    const increased = computePositionTracking({ ...base, aiSov: { before: { value: 0.4, numerator: 2, denominator: 5 }, now: { value: 0.75, numerator: 3, denominator: 4 }, evidenceIds: ["ev-1"] } });
+    expect(increased.alerts).toHaveLength(0); // an increase is never a drop alert
+    const equal = computePositionTracking({ ...base, aiSov: { before: { value: 0.5, numerator: 2, denominator: 4 }, now: { value: 0.5, numerator: 2, denominator: 4 }, evidenceIds: ["ev-1"] } });
+    expect(equal.alerts).toHaveLength(0); // an equal SoV is never a drop alert
+    const missingWindow = computePositionTracking({ ...base, aiSov: { before: { value: 0.75, numerator: 3, denominator: 4 }, now: { value: null, numerator: 0, denominator: 0 }, evidenceIds: ["ev-1"] } });
+    expect(missingWindow.alerts).toHaveLength(0); // no validated mention in a window: no alert, never a proof the SoV did not drop
+    expect(missingWindow.summary.alertCounts["ai-sov-drop"]).toBe(0);
+    const noAiSov = computePositionTracking(base);
+    expect(noAiSov.alerts).toHaveLength(0); // without the AI input the tracking stays exactly as before
+  });
 });
 
-describe("position tracking routes (CR-05)", () => {
+describe("position tracking routes (CR-05, CR-24)", () => {
   const routes = competitorResearchRoutes().reduce((map, route) => map.set(route.path, route), new Map<string, ConsoleRoute>());
   const ctx = (extra: Record<string, unknown> = {}) => ({
     url: "",
@@ -775,7 +847,7 @@ describe("position tracking routes (CR-05)", () => {
       history: Array<{ cohort: typeof COHORT; perKeyword: Array<{ norm: string; positions: Record<string, number | null> }> }>;
       note: string;
     };
-    expect(tracked.metricVersion).toBe("position-tracking-v1");
+    expect(tracked.metricVersion).toBe("position-tracking-v2");
     expect(tracked.previousCohort).toMatchObject({ windowStart: "2026-10-02", windowEnd: "2026-10-31" }); // deterministic comparable default
     const byKeyword = new Map(tracked.rows.map((row) => [row.keyword, row]));
     expect(byKeyword.get("crm pme")!.ownChange).toBe(10); // a measured difference, never a causal claim
@@ -836,6 +908,73 @@ describe("position tracking routes (CR-05)", () => {
     await expect(routes.get("/competitor-research/position-tracking")!.handler(ctx({ body: { panelId } }))).rejects.toThrow(/ensemble de mots-clés déclaré/); // a declared demand, never an invented base
     const blogilvista = { tenant: { id: "blogilvista", domains: ["blogilvista.fr"], gscProperties: [] } };
     await expect(routes.get("/competitor-research/position-tracking")!.handler(ctx({ tenancy: blogilvista, body: { panelId, keywordSetId: set.id } }))).rejects.toThrow(/introuvable/); // tenant isolation
+  });
+
+  it("computes the AI SoV drop alert behind the flag, from validated mentions observed in both windows only, and stays silent fail-closed while the flag is off", async () => {
+    process.env.COMPETITOR_AI_V1 = "true";
+    process.env.OPS_STORE_PATH = dir();
+    try {
+      const { panelId, keywordSetId } = await seed();
+      // A declared AI prompt cohort, approved with a 0 budget (declarative, never consumed).
+      const cohortCreate = await routes.get("/competitor-research/ai-visibility/cohort/create")!.handler(ctx({ body: { panelId, offer: "CRM pour PME", locale: "fr-FR", intent: "comparison", measurementObjective: "Qui est cité ?", prompts: [{ text: "Quel est le meilleur CRM pour PME ?", source: "manual" }] } })) as { cohort: AiCohortRow };
+      const cohortId = cohortCreate.cohort.cohortId;
+      await routes.get("/competitor-research/ai-visibility/cohort/approve")!.handler(ctx({ body: { panelId, cohortId, budgetPerDay: 0 } }));
+      const promptId = cohortCreate.cohort.prompts[0].promptId;
+      const answerImport = (rows: Record<string, unknown>[]) => routes.get("/competitor-research/ai-visibility/answers/import")!.handler(ctx({ body: { panelId, rows } }));
+      // Previous window (2026-10-02 → 2026-10-31): two answers, four validated mentions, own SoV 2/4.
+      const previous = await answerImport([
+        { cohortId, promptId, engine: "openai", observedAt: "2026-10-15T09:00:00.000Z", collectionMode: "Relevé manuel", answerText: "Acme CRM est un CRM fiable pour les PME. Rival existe aussi.", mentions: [{ brand: "acme.fr", claimVerbatim: "Acme CRM est un CRM fiable pour les PME" }, { brand: "rival.fr", claimVerbatim: "Rival existe aussi" }] },
+        { cohortId, promptId, engine: "mistral", observedAt: "2026-10-20T09:00:00.000Z", collectionMode: "Relevé manuel", answerText: "Acme CRM revient souvent. Rival aussi.", mentions: [{ brand: "acme.fr", claimVerbatim: "Acme CRM revient souvent" }, { brand: "rival.fr", claimVerbatim: "Rival aussi" }] },
+      ]) as { answersAdded: number; mentionsAdded: number };
+      expect(previous.answersAdded).toBe(2);
+      // Current window (2026-11-01 → 2026-11-30): one answer, two validated rival mentions and one pending own mention: own SoV 0/2.
+      const current = await answerImport([
+        { cohortId, promptId, engine: "openai", observedAt: "2026-11-15T09:00:00.000Z", collectionMode: "Relevé manuel", answerText: "Rival domine les réponses cette fois.", mentions: [{ brand: "rival.fr", claimVerbatim: "Rival domine les réponses" }, { brand: "rival.fr", claimVerbatim: "Rival est cité en premier" }, { brand: "acme.fr", claimVerbatim: "Acme est absent de cette réponse" }] },
+      ]) as { answersAdded: number; mentionsAdded: number };
+      expect(current.answersAdded).toBe(1);
+      // Human review: only confirmed mentions ever count in the SoV.
+      const view = await routes.get("/competitor-research/ai-visibility")!.handler(ctx({ body: { panelId } })) as { mentions: Array<{ mentionId: string; brand: string; humanReview: string; observedAt: string }> };
+      const review = (mentionId: string, decision: string) => routes.get("/competitor-research/ai-visibility/mention/review")!.handler(ctx({ body: { panelId, mentionId, decision } }));
+      for (const mention of view.mentions) {
+        if (mention.brand === "acme.fr" && mention.observedAt.startsWith("2026-11")) continue; // the current own mention stays pending: never counted
+        await review(mention.mentionId, "confirm");
+      }
+      const tracked = await routes.get("/competitor-research/position-tracking")!.handler(ctx({ body: { panelId, keywordSetId, sampleMinimum: 1 } })) as {
+        metricVersion: string;
+        alerts: Array<{ kind: string; domain: string; sov?: { before: { value: number | null; numerator: number; denominator: number }; now: { value: number | null; numerator: number; denominator: number } }; evidenceIds: string[] }>;
+        aiSov: { enabled: boolean; reason: string | null; before: { value: number | null; numerator: number; denominator: number }; now: { value: number | null; numerator: number; denominator: number } };
+        note: string;
+      };
+      expect(tracked.metricVersion).toBe("position-tracking-v2");
+      expect(tracked.aiSov.enabled).toBe(true);
+      expect(tracked.aiSov.reason).toBeNull(); // both windows carry validated mentions: no refusal reason
+      expect(tracked.aiSov.before).toMatchObject({ numerator: 2, denominator: 4 }); // own validated mentions over all validated mentions of the window
+      expect(tracked.aiSov.now).toMatchObject({ numerator: 0, denominator: 2 }); // the pending own mention counts nowhere
+      const sovAlert = tracked.alerts.find((alert) => alert.kind === "ai-sov-drop")!;
+      expect(sovAlert.domain).toBe("acme.fr");
+      expect(sovAlert.sov).toEqual({ before: { value: 0.5, numerator: 2, denominator: 4 }, now: { value: 0, numerator: 0, denominator: 2 } });
+      expect(sovAlert.evidenceIds).toHaveLength(2); // the own validated mentions of the previous window carry the evidence
+      expect(tracked.note).toMatch(/baisse de SoV IA/); // the honest note travels with the response
+      // The mention review flow is honest: a rejected mention counts nowhere. Reject one previous own mention: the before window becomes 1/3.
+      const previousOwnMentions = view.mentions.filter((mention) => mention.brand === "acme.fr" && mention.observedAt.startsWith("2026-10"));
+      await review(previousOwnMentions[0].mentionId, "reject");
+      const afterReject = await routes.get("/competitor-research/position-tracking")!.handler(ctx({ body: { panelId, keywordSetId, sampleMinimum: 1 } })) as {
+        aiSov: { before: { value: number | null; numerator: number; denominator: number } };
+      };
+      expect(afterReject.aiSov.before).toMatchObject({ numerator: 1, denominator: 3 }); // a rejected mention counts nowhere, immediately
+    } finally {
+      delete process.env.COMPETITOR_AI_V1;
+    }
+    // Fail-closed: while the flag is off, no AI data is read and no SoV alert is computed — never a claim the SoV did not drop.
+    process.env.OPS_STORE_PATH = dir();
+    const { panelId, keywordSetId } = await seed();
+    const silent = await routes.get("/competitor-research/position-tracking")!.handler(ctx({ body: { panelId, keywordSetId, sampleMinimum: 1 } })) as {
+      alerts: Array<{ kind: string }>;
+      aiSov: { enabled: boolean; reason: string | null };
+    };
+    expect(silent.aiSov.enabled).toBe(false);
+    expect(silent.aiSov.reason).toMatch(/COMPETITOR_AI_V1/);
+    expect(silent.alerts.map((alert) => alert.kind)).not.toContain("ai-sov-drop");
   });
 });
 
