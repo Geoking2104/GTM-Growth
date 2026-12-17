@@ -30,6 +30,19 @@ versions help teams adapt their work without losing earlier decisions. Native
 modules retain their own review and delivery requirements; planned dates and
 budgets are not delivery or performance receipts.
 
+## Compare declared competitors on imported evidence
+
+The [Competitor Research Studio](COMPETITOR-RESEARCH.md) answers the competitor
+questions a team actually asks — keyword gap, backlinks, position tracking,
+traffic and market, search ads, PLA, display creatives, top pages and AI
+visibility — from evidence your team imports. A panel is declared, never
+inferred from traffic; a comparison only lives inside one matched cohort;
+an absent observation is Unknown, never a zero; a page, a creative claim or
+an AI mention is observed, never judged, and the confirmation of a candidate
+always belongs to a human reviewer. The ads, PLA, creatives and AI visibility
+screens ship behind fail-closed flags that are off by default, and nothing is
+fetched before an operator-triggered import.
+
 ## Who it serves
 
 | User | First useful result | Typical next connection | Responsibility |

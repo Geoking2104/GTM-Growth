@@ -17,6 +17,20 @@ AI requests reuse encrypted tenant account resolution. Keep `SCENARIOS_PATH` on
 the persistent data volume. See the guide for storage/call limits, roles,
 calendar-day semantics and `pnpm run qa:scenarios` validation.
 
+## Competitor Research Studio module
+
+The [Competitor Research Studio](COMPETITOR-RESEARCH.md) adds declared panels
+(own verified domain plus at most four explicit competitors, versioned, archived
+soft), bounded operator-triggered imports and deterministic, versioned metrics
+retained with their cohort and evidence. A comparison is refused fail-closed
+outside one matched cohort; an absent observation stays `Unknown` with its
+reason, never a zero. Ads, PLA and display creatives are gated by the
+fail-closed `COMPETITOR_ADS_V1` flag and AI visibility by `COMPETITOR_AI_V1`
+(both default off; the AI collection budget defaults to 0 and no API
+collection exists in the module). See the guide for the source map, the metric
+versions, the console route table, the read-only `competitor_*` MCP tools and
+the import quotas and limits.
+
 ## Runtime and responsibility map
 
 The [durable audit pipeline](AUDIT-PIPELINE.md) adds dedicated PostgreSQL request

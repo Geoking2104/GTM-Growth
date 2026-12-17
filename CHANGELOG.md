@@ -469,6 +469,28 @@
   exists in this module) and the Unknown card without an import, never zero.
   FR/EN parity on every label, member-level screens, admin-only approval and
   archive controls, CSP-safe styling.
+- Competitor Research Studio: documentation (CR-21): the Marketing Guide
+  (`docs/marketing/COMPETITOR-RESEARCH.md`) and the Technical Guide
+  (`docs/technical/COMPETITOR-RESEARCH.md`), both indexed from their README
+  hubs. The marketing guide answers the twelve competitor questions with the
+  screen they live on, states what the studio honestly does not do (no
+  autonomous collection, no quality judgement, no decision, no publishing),
+  explains the fail-closed activation flags (`COMPETITOR_ADS_V1`,
+  `COMPETITOR_AI_V1`, both default off, the AI budget default 0) and the
+  audiences it serves, and keeps the source-increment-not-activation
+  distinction explicit. The technical guide carries the source map, the
+  versioned-and-deterministic computation contract, the panels/cohorts/refusals
+  model, the ten metric versions with the answer judge (`gap-v1`,
+  `backlink-gap-v1`, `position-tracking-v1`, `atlas-v1`, `traffic-market-v1`,
+  `ads-v1`, `pla-v1`, `toppages-v1`, `display-v1`, `aivisibility-v1` judged by
+  `answer-judge-v1`), the console route table (member-level writes, reads and
+  administrator-only panel and prompt-cohort controls), the nine read-only
+  `competitor_*` MCP tools, the fail-closed flag table and the import quotas
+  and limits (per-run and retained, duplicates never merged, append-only with
+  soft deletes), plus the explicit limits section (no scraping, no invented
+  figure, verbatim never rewritten, human review authoritative, nothing
+  publishes from the module). Documentation only: no route, engine, screen or
+  store change in this increment.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —
