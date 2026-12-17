@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-17
+
 ### Added
 
 - Competitor Research Studio: explicit panels, authorized imports and the
@@ -469,43 +471,6 @@
   exists in this module) and the Unknown card without an import, never zero.
   FR/EN parity on every label, member-level screens, admin-only approval and
   archive controls, CSP-safe styling.
-- Competitor Research Studio: documentation (CR-21): the Marketing Guide
-  (`docs/marketing/COMPETITOR-RESEARCH.md`) and the Technical Guide
-  (`docs/technical/COMPETITOR-RESEARCH.md`), both indexed from their README
-  hubs. The marketing guide answers the twelve competitor questions with the
-  screen they live on, states what the studio honestly does not do (no
-  autonomous collection, no quality judgement, no decision, no publishing),
-  explains the fail-closed activation flags (`COMPETITOR_ADS_V1`,
-  `COMPETITOR_AI_V1`, both default off, the AI budget default 0) and the
-  audiences it serves, and keeps the source-increment-not-activation
-  distinction explicit. The technical guide carries the source map, the
-  versioned-and-deterministic computation contract, the panels/cohorts/refusals
-  model, the ten metric versions with the answer judge (`gap-v1`,
-  `backlink-gap-v1`, `position-tracking-v1`, `atlas-v1`, `traffic-market-v1`,
-  `ads-v1`, `pla-v1`, `toppages-v1`, `display-v1`, `aivisibility-v1` judged by
-  `answer-judge-v1`), the console route table (member-level writes, reads and
-  administrator-only panel and prompt-cohort controls), the nine read-only
-  `competitor_*` MCP tools, the fail-closed flag table and the import quotas
-  and limits (per-run and retained, duplicates never merged, append-only with
-  soft deletes), plus the explicit limits section (no scraping, no invented
-  figure, verbatim never rewritten, human review authoritative, nothing
-  publishes from the module). Documentation only: no route, engine, screen or
-  store change in this increment.
-- Competitor Research Studio: capability register (CR-22): the dated
-  capability register (`docs/journey/CAPABILITIES.md`) gains its
-  **17 December 2026 (Europe/Paris)** increment: the Competitor Research
-  Studio is recorded as implemented in source (CR-01..CR-21, PRs #258..#278)
-  with declared panels, bounded operator-triggered imports, deterministic
-  versioned metrics across the twelve screens, fail-closed matched-cohort
-  refusals, Unknown-never-zero, human review authoritative over
-  cannibalisation candidates, creative claim comparisons and AI mention
-  validations, the nine read-only `competitor_*` MCP reads, the fail-closed
-  `COMPETITOR_ADS_V1` and `COMPETITOR_AI_V1` flags (default off, AI budget
-  default 0, no API collection in the module) and the no-scraping /
-  no-invented-figure / no-publishing limits, linking the marketing and
-  technical guides for quotas and limits. Explicitly not a production
-  activation receipt; no version bump and no release review in this
-  increment (the Phase 4 v0.24.0 release remains a separate decision).
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —
@@ -1660,6 +1625,13 @@
   even after acceptance. Official APIs and manual import remain available
   without the disclaimer.
 
+- Release v0.24.0: the Competitor Research Studio is this release's headline.
+  Release readiness aligns the package version, the `gtm-growth` agent skill
+  (`skills/gtm-growth/SKILL.md`), `skills/gtm-growth/VERSION.txt` and the
+  capability register release review on 0.24.0, verified by
+  `scripts/check-release.mjs`. Source availability only: publication and
+  runtime activation remain separate evidence.
+
 ### Fixed
 
 - CLV report route test: the modeled value extrapolates the
@@ -1702,6 +1674,43 @@
 
 ### Documentation
 
+- Competitor Research Studio: documentation (CR-21): the Marketing Guide
+  (`docs/marketing/COMPETITOR-RESEARCH.md`) and the Technical Guide
+  (`docs/technical/COMPETITOR-RESEARCH.md`), both indexed from their README
+  hubs. The marketing guide answers the twelve competitor questions with the
+  screen they live on, states what the studio honestly does not do (no
+  autonomous collection, no quality judgement, no decision, no publishing),
+  explains the fail-closed activation flags (`COMPETITOR_ADS_V1`,
+  `COMPETITOR_AI_V1`, both default off, the AI budget default 0) and the
+  audiences it serves, and keeps the source-increment-not-activation
+  distinction explicit. The technical guide carries the source map, the
+  versioned-and-deterministic computation contract, the panels/cohorts/refusals
+  model, the ten metric versions with the answer judge (`gap-v1`,
+  `backlink-gap-v1`, `position-tracking-v1`, `atlas-v1`, `traffic-market-v1`,
+  `ads-v1`, `pla-v1`, `toppages-v1`, `display-v1`, `aivisibility-v1` judged by
+  `answer-judge-v1`), the console route table (member-level writes, reads and
+  administrator-only panel and prompt-cohort controls), the nine read-only
+  `competitor_*` MCP tools, the fail-closed flag table and the import quotas
+  and limits (per-run and retained, duplicates never merged, append-only with
+  soft deletes), plus the explicit limits section (no scraping, no invented
+  figure, verbatim never rewritten, human review authoritative, nothing
+  publishes from the module). Documentation only: no route, engine, screen or
+  store change in this increment.
+- Competitor Research Studio: capability register (CR-22): the dated
+  capability register (`docs/journey/CAPABILITIES.md`) gains its
+  **17 December 2026 (Europe/Paris)** increment: the Competitor Research
+  Studio is recorded as implemented in source (CR-01..CR-21, PRs #258..#278)
+  with declared panels, bounded operator-triggered imports, deterministic
+  versioned metrics across the twelve screens, fail-closed matched-cohort
+  refusals, Unknown-never-zero, human review authoritative over
+  cannibalisation candidates, creative claim comparisons and AI mention
+  validations, the nine read-only `competitor_*` MCP reads, the fail-closed
+  `COMPETITOR_ADS_V1` and `COMPETITOR_AI_V1` flags (default off, AI budget
+  default 0, no API collection in the module) and the no-scraping /
+  no-invented-figure / no-publishing limits, linking the marketing and
+  technical guides for quotas and limits. Explicitly not a production
+  activation receipt; no version bump and no release review in this
+  increment (the Phase 4 v0.24.0 release remains a separate decision).
 - Document the Growth Experimentation Studio (G06) and the Growth ROI
   Studio (G07) in the README: both module narratives join the local-first
   capability story, the capability table lists the two studios with their
