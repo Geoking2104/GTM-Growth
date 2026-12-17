@@ -1081,3 +1081,141 @@ it.each(["fr", "en"])("keeps the ads view Unknown without any import, in %s", as
   expect(box.textContent).toContain(lang === "fr" ? "Inconnu" : "Unknown");
   expect(box.textContent).toContain("jamais zéro, jamais devinés"); // no observation: Unknown, never zero
 });
+
+/* ---- PLA / shopping screens (CR-14) ---- */
+
+const plaAnswer = (over: Record<string, unknown> = {}) => ({
+  panel: { id: "p1", version: 2, ownDomain: "acme.fr", competitors: ["beta.fr"] },
+  computationId: "plac1", panelId: "p1", panelVersion: 2, metricVersion: "pla-v1",
+  positions: [
+    { domain: "acme.fr", product: "Pack audit DPE", norm: "pack audit dpe", mode: "offer", priceLow: 490, priceHigh: 690, currency: "EUR", observedAt: "2026-11-20", firstSeenAt: "2026-11-05", lastSeenAt: "2026-11-20", method: "serp-shopping-import", source: "Shopping SERP", landingPage: "https://acme.fr/dpe", category: "diagnostic", copyId: "c1" },
+    { domain: "beta.fr", product: "CRM Starter", norm: "crm starter", mode: "product", priceLow: 29, priceHigh: 29, currency: "EUR", observedAt: "2026-11-25", firstSeenAt: "2026-11-25", lastSeenAt: "2026-11-25", method: "pla-import", source: "Export PLA concurrent", landingPage: null, category: null, copyId: null },
+  ],
+  copies: [
+    { copyId: "c1", panelId: "p1", domain: "acme.fr", copyText: "Audit DPE certifié en 48 h", landingPage: "https://acme.fr/dpe", firstSeenAt: "2026-11-05", lastSeenAt: "2026-11-20", sightings: 2, method: "serp-shopping-import", evidenceId: "c1", importedBy: null, importedAt: "2026-12-01T10:00:00.000Z" },
+  ],
+  competitors: [
+    { domain: "acme.fr", isOwn: true, products: 1, priceLow: 490, priceHigh: 690, currency: "EUR", sharedWithOwn: 1, uniqueProducts: 0 },
+    { domain: "beta.fr", isOwn: false, products: 1, priceLow: 29, priceHigh: 29, currency: "EUR", sharedWithOwn: 0, uniqueProducts: 1 },
+  ],
+  unknownReason: null, confidence: "medium",
+  summary: { observations: 3, copies: 1 },
+  note: "Vue PLA calculée en local à partir des observations importées.",
+  ...over,
+} as Record<string, any>);
+
+it.each(["fr", "en"])("hides the PLA screens and shows the operator instruction while the flag is off, in %s", async lang => {
+  const { document } = dom(lang);
+  const { api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: false, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+  });
+  const box = await openPanelView(api, document, member);
+  const plaBox = bySummary(box, "PLA / Shopping (pla-v1)")!;
+  // the same Phase 2 flag gates the PLA display: no PLA screens at all while off
+  expect(plaBox.textContent).toContain("COMPETITOR_ADS_V1=true");
+  expect(bySummary(plaBox, lang === "fr" ? "Importer une observation PLA" : "Import a PLA observation")).toBeUndefined();
+  expect(bySummary(plaBox, lang === "fr" ? "Vue PLA" : "PLA view")).toBeUndefined();
+});
+
+it.each(["fr", "en"])("imports a PLA observation with a dated price and its source, then shows the view with observed prices only, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: true, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/pla/import": { added: 1, copiesAdded: 1, copySightings: [{ domain: "acme.fr", copyText: "Audit DPE certifié en 48 h", firstSeenAt: "2026-11-05", lastSeenAt: "2026-11-20", sightings: 2 }], duplicates: [{ product: "CRM Starter", domain: "beta.fr", observedAt: "2026-11-25", keptObservationId: "obs-9" }], total: 4, note: "Import PLA autorisé, borné et déclenché par vous : un prix est toujours « observé le [date] via [source] », jamais un prix actuel." },
+    "/competitor-research/pla": plaAnswer(),
+  });
+  const box = await openPanelView(api, document, member);
+  const plaBox = bySummary(box, "PLA / Shopping (pla-v1)")!;
+  expect(plaBox.textContent).toContain(lang === "fr" ? "jamais des prix actuels" : "never current prices");
+  const importBox = bySummary(plaBox, lang === "fr" ? "Importer une observation PLA" : "Import a PLA observation")!;
+  const selects = [...importBox.querySelectorAll("select")] as HTMLSelectElement[];
+  const inputs = [...importBox.querySelectorAll("input")] as HTMLInputElement[];
+  selects[0].value = "acme.fr";
+  selects[1].value = "offer"; // an explicit offer mapping for a service, never guessed
+  inputs[0].value = "Pack audit DPE";
+  inputs[1].value = "490"; inputs[2].value = "690"; // the observed range, never a current price
+  inputs[4].value = "2026-11-20";
+  inputs[5].value = "Shopping SERP";
+  inputs[6].value = "https://acme.fr/dpe";
+  inputs[7].value = "diagnostic";
+  inputs[8].value = "Audit DPE certifié en 48 h"; // a verbatim copy travels with its sighting
+  buttonByText(importBox, lang === "fr" ? "Importer l’observation PLA" : "Import the PLA observation")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "1 observation(s) PLA ajoutée(s)" : "1 PLA observation(s) added"));
+  const importCall = calls.find((c) => c.path === "/competitor-research/pla/import")!;
+  expect(importCall.body.rows[0]).toMatchObject({ product: "Pack audit DPE", domain: "acme.fr", mode: "offer", priceLow: 490, priceHigh: 690, currency: "EUR", observedAt: "2026-11-20", method: "serp-shopping-import", source: "Shopping SERP", landingPage: "https://acme.fr/dpe", category: "diagnostic", copyText: "Audit DPE certifié en 48 h" });
+  expect(importCall.body).toMatchObject({ panelId: "p1" });
+  expect(box.textContent).toContain(lang === "fr" ? "le texte verbatim ne change jamais" : "the verbatim text never changes");
+  expect(box.textContent).toContain("CRM Starter — beta.fr — 2026-11-25"); // a duplicate is reported with the kept observation, never merged
+  expect(box.textContent).toContain(lang === "fr" ? "jamais un prix actuel" : "never a current price");
+  // the view: observed positions only, every price with its date and source
+  await vi.waitFor(() => expect(box.textContent).toContain("pla-v1"));
+  const viewBox = bySummary(plaBox, lang === "fr" ? "Vue PLA" : "PLA view")!;
+  expect(box.textContent).toContain("490 → 690 EUR");
+  expect(box.textContent).toContain(lang === "fr" ? "observé le 2026-11-20 via Shopping SERP" : "observed on 2026-11-20 via Shopping SERP");
+  expect(viewBox.querySelector("table")!.textContent).toContain(lang === "fr" ? "Offre" : "Offer"); // the explicit offer mode label
+  expect(box.textContent).toContain("« Audit DPE certifié en 48 h »"); // verbatim, never rewritten
+  expect(box.textContent).toContain("2 × " + (lang === "fr" ? "observée" : "sighted"));
+  expect(box.textContent).toContain(lang === "fr" ? "Copies PLA (verbatim, jamais réécrites)" : "PLA copies (verbatim, never rewritten)");
+  expect(box.textContent).toContain((lang === "fr" ? "partagés avec le domaine propre" : "shared with the own domain") + " : 1");
+  expect(box.textContent).toContain("29 → 29 EUR"); // an observed point price is a range with equal bounds
+  expect(box.textContent).toContain((lang === "fr" ? "Confiance" : "Confidence") + " : medium");
+  expect(box.textContent).toContain(lang === "fr" ? "moyenne uniquement si chaque domaine déclaré a une observation PLA" : "medium only when every declared domain has a PLA observation");
+});
+
+it.each(["fr", "en"])("keeps the PLA view Unknown without any import, in %s", async lang => {
+  const { document } = dom(lang);
+  const { api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: true, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/pla": plaAnswer({
+      positions: [], copies: [],
+      competitors: [
+        { domain: "acme.fr", isOwn: true, products: 0, priceLow: null, priceHigh: null, currency: null, sharedWithOwn: null, uniqueProducts: null },
+        { domain: "beta.fr", isOwn: false, products: 0, priceLow: null, priceHigh: null, currency: null, sharedWithOwn: null, uniqueProducts: null },
+      ],
+      unknownReason: "aucune observation PLA importée : les produits et les prix restent Unknown, jamais zéro, jamais devinés",
+      confidence: "low", summary: { observations: 0, copies: 0 },
+    }),
+  });
+  const box = await openPanelView(api, document, member);
+  const plaBox = bySummary(box, "PLA / Shopping (pla-v1)")!;
+  const viewBox = bySummary(plaBox, lang === "fr" ? "Vue PLA" : "PLA view")!;
+  buttonByText(viewBox, lang === "fr" ? "Ouvrir la vue PLA" : "Open the PLA view")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("pla-v1"));
+  expect(box.textContent).toContain(lang === "fr" ? "Inconnu" : "Unknown");
+  expect(box.textContent).toContain("jamais zéro, jamais devinés"); // no observation: Unknown, never zero
+});
+
+it.each(["fr", "en"])("keeps the PLA overlap Unknown when the own domain has no PLA observation, in %s", async lang => {
+  const { document } = dom(lang);
+  const { api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: true, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/pla": plaAnswer({
+      positions: [
+        { domain: "beta.fr", product: "CRM Starter", norm: "crm starter", mode: "product", priceLow: 29, priceHigh: 29, currency: "EUR", observedAt: "2026-11-25", firstSeenAt: "2026-11-25", lastSeenAt: "2026-11-25", method: "pla-import", source: "Export PLA concurrent", landingPage: null, category: null, copyId: null },
+      ],
+      copies: [],
+      competitors: [
+        { domain: "acme.fr", isOwn: true, products: 0, priceLow: null, priceHigh: null, currency: null, sharedWithOwn: null, uniqueProducts: null },
+        { domain: "beta.fr", isOwn: false, products: 1, priceLow: 29, priceHigh: 29, currency: "EUR", sharedWithOwn: null, uniqueProducts: null },
+      ],
+      confidence: "low", summary: { observations: 1, copies: 0 },
+    }),
+  });
+  const box = await openPanelView(api, document, member);
+  const plaBox = bySummary(box, "PLA / Shopping (pla-v1)")!;
+  const viewBox = bySummary(plaBox, lang === "fr" ? "Vue PLA" : "PLA view")!;
+  buttonByText(viewBox, lang === "fr" ? "Ouvrir la vue PLA" : "Open the PLA view")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("pla-v1"));
+  expect(box.textContent).toContain("29 → 29 EUR"); // the observed competitor price
+  expect(box.textContent).toContain(lang === "fr" ? "Inconnu (aucune observation PLA du domaine propre)" : "Unknown (no PLA observation of the own domain)"); // an absent own side is never a zero overlap
+  expect(box.textContent).toContain(lang === "fr" ? "Inconnu — jamais inventé" : "Unknown — never invented"); // no invented price range without an observation
+  expect(box.textContent).toContain((lang === "fr" ? "Confiance" : "Confidence") + " : low");
+});
