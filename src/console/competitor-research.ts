@@ -2424,9 +2424,8 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
       const computation = computeTopPages({ panel, cohort: requested, observations });
       return {
         panel: { id: panel.id, version: panel.version, ownDomain: panel.ownDomain, competitors: panel.competitors.map((c) => c.domain) },
-        cohort: requested,
         observedCohorts: cohorts.map((c) => c.cohort),
-        ...computation, // carries metricVersion: TOP_PAGES_METRIC_VERSION
+        ...computation, // carries metricVersion: TOP_PAGES_METRIC_VERSION and cohort: requested
         note: TOP_PAGES_NOTE,
       };
     } },
