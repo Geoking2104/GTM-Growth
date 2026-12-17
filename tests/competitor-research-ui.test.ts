@@ -1326,6 +1326,6 @@ it.each(["fr", "en"])("keeps the top pages view Unknown without any import, in %
   buttonByText(viewBox, lang === "fr" ? "Ouvrir la vue pages de contenu" : "Open the top pages view")!.click();
   await vi.waitFor(() => expect(box.textContent).toContain("toppages-v1"));
   expect(box.textContent).toContain(lang === "fr" ? "Pages de contenu : Inconnu" : "Top pages : Unknown");
-  expect(box.textContent).toContain("jamais zéro, jamais devinés"); // no observation: Unknown, never zero
+  expect(box.textContent).toContain("jamais zéro, jamais devinées"); // no observation: Unknown, never zero (the exact CR-15 reason)
   expect(box.textContent).toContain((lang === "fr" ? "Confiance" : "Confidence") + " : low");
 });
