@@ -35,6 +35,7 @@ import {
   TRAFFIC_IMPORT_MAX,
   TRAFFIC_MARKET_METRIC_VERSION,
   AI_METRIC_VERSION,
+  ASSISTANT_METRIC_VERSION,
   DISPLAY_METRIC_VERSION,
   createBacklinkProspect,
   importAdObservations,
@@ -60,6 +61,13 @@ import {
   listAiMentions,
   reviewAiMention,
   listConfirmedFacts,
+  createAssistantCorrection,
+  getAssistantAnswer,
+  listAssistantAnswers,
+  listAssistantCorrections,
+  retainAssistantAnswer,
+  setAssistantAnswerHelpful,
+  ASSISTANT_QUESTION_KINDS,
   listCreatives,
   listCreativeClaims,
   listPlaCopies,
@@ -81,6 +89,7 @@ import {
   listPanelCohorts,
   listPanelObservations,
   normalizeDomain,
+  normalizeKeyword,
   removeCompetitorFromPanel,
   retainGapComputation,
   validateCohort,
@@ -105,6 +114,9 @@ import {
   type AiPromptDraft,
   type AiPromptSource,
   type AiPromptStatus,
+  type AssistantAnswerRow,
+  type AssistantQuestionKind,
+  type GapComputationRecord,
   type ConfirmedFactRow,
   type CreativeClaimRow,
   type CreativeInput,
@@ -2028,6 +2040,359 @@ const cohortFromBody = (body: Record<string, unknown>, fallback?: CompetitorPane
     windowEnd: str(body.windowEnd) ?? "",
   });
 
+/* ---------------- assistant-answer-v1 engine (CR-28, spec §6) ---------------- */
+
+/** The evidence-grounded copilot is behind an explicit, fail-closed flag:
+ * off unless the operator sets COMPETITOR_ASSISTANT_V1=true. A missing or
+ * mistyped value never enables it. The copilot is deterministic and local:
+ * no model call exists here — an answer is computed from the retained
+ * evidence of the panel, every claim carries its evidence identifier, and an
+ * absent observation keeps its reason in the Unknowns, never a zero. */
+export function assistantFlagEnabled(): boolean {
+  return String(process.env.COMPETITOR_ASSISTANT_V1 ?? "").trim().toLowerCase() === "true";
+}
+
+const ASSISTANT_NOTE = "Assistant déterministe et local : aucune réponse n’est produite par un modèle, chaque affirmation porte son identifiant de preuve, une absence garde son motif en Unknown (jamais un zéro, jamais une preuve d’absence), chaque action est une proposition jamais exécutée depuis GTM Growth, et la question libre est conservée verbatim sans jamais être interprétée. Les corrections d’un opérateur sont conservées avec leur motif et voyagent avec les réponses suivantes du panneau : les preuves ne sont jamais réécrites en silence. Le module est derrière le drapeau COMPETITOR_ASSISTANT_V1 (désactivé par défaut).";
+
+/** One deterministic copilot answer (without the retention timestamp): same
+ * structured question, same retained evidence, same identifiers. */
+export type AssistantAnswerDraft = Omit<AssistantAnswerRow, "computedAt">;
+
+/** The observation metadata behind the evidence bullets: the retained date and
+ * method of every identifier cited by the answer. */
+export type AssistantEvidenceMeta = Map<string, { date: string | null; method: string | null }>;
+
+const assistantEvidence = (ids: readonly string[], meta: AssistantEvidenceMeta) =>
+  [...new Set(ids)].sort().map((evidenceId) => ({ evidenceId, date: meta.get(evidenceId)?.date ?? null, method: meta.get(evidenceId)?.method ?? null }));
+
+const assistantAnswer = (base: {
+  kind: AssistantQuestionKind;
+  panel: CompetitorPanelRow;
+  target: string;
+  questionVerbatim: string | null;
+  answerKey: string;
+  summary: string;
+  evidence: AssistantAnswerDraft["evidence"];
+  hypotheses: AssistantAnswerDraft["hypotheses"];
+  actions: AssistantAnswerDraft["actions"];
+  unknowns: AssistantAnswerDraft["unknowns"];
+  confidence: AssistantAnswerDraft["confidence"];
+}): AssistantAnswerDraft => ({
+  answerId: hash(base.answerKey).slice(0, 32),
+  panelId: base.panel.id,
+  panelVersion: base.panel.version,
+  questionKind: base.kind,
+  target: base.target,
+  questionVerbatim: base.questionVerbatim,
+  summary: base.summary,
+  evidence: base.evidence,
+  hypotheses: base.hypotheses,
+  actions: base.actions,
+  unknowns: base.unknowns,
+  confidence: base.confidence,
+  helpful: null,
+  metricVersion: ASSISTANT_METRIC_VERSION,
+});
+
+/** The honest refusal answer: a question without its retained evidence is
+ * answered Unknown with its reason, never invented, never silent. */
+const assistantUnknownAnswer = (input: {
+  kind: AssistantQuestionKind; panel: CompetitorPanelRow; target: string; questionVerbatim: string | null; reason: string;
+}): AssistantAnswerDraft => assistantAnswer({
+  kind: input.kind, panel: input.panel, target: input.target, questionVerbatim: input.questionVerbatim,
+  answerKey: `${input.kind}|${input.panel.id}|${input.panel.version}|${input.target}|unknown`,
+  summary: `Aucune réponse calculée : ${input.reason}`,
+  evidence: [], hypotheses: [], actions: [],
+  unknowns: [{ reason: input.reason }],
+  confidence: "low",
+});
+
+/** The retained keyword-gap computation payload (the engine's own rows and
+ * summary, retained verbatim by the store). */
+const gapPayload = (record: GapComputationRecord): { rows: GapRow[]; summary: GapComputation["summary"] } =>
+  record.payload as { rows: GapRow[]; summary: GapComputation["summary"] };
+
+const gapSampleSentence = (summary: GapComputation["summary"]) =>
+  `L’échantillon est ${summary.samples.map((sample) => `${sample.domain} : ${sample.observed}`).join(", ")} (minimum ${summary.sampleMinimum}) : confiance ${summary.confidence}${summary.insufficientSample ? ", jamais gonflée" : ""}.`;
+
+/** "Explain this Keyword Gap table" (spec §6.2): a deterministic reading of
+ * one retained keyword-gap computation — counts, top opportunities, sample
+ * and confidence, every claim with its evidence. */
+function explainGapAnswer(input: {
+  panel: CompetitorPanelRow; record: GapComputationRecord | null; meta: AssistantEvidenceMeta; questionVerbatim: string | null;
+}): AssistantAnswerDraft {
+  const kind = "explain-gap" as const;
+  const target = input.record ? `gap:${input.record.computationId}` : "gap:none";
+  if (!input.record || !input.record.cohort) return assistantUnknownAnswer({
+    kind, panel: input.panel, target, questionVerbatim: input.questionVerbatim,
+    reason: "Aucun calcul d’écart de mots-clés conservé pour ce panneau : lancez d’abord l’écart sur une cohorte appariée, l’assistant n’invente rien.",
+  });
+  const cohort = input.record.cohort;
+  const payload = gapPayload(input.record);
+  const rows = payload.rows;
+  const summary = payload.summary;
+  const counts = summary.countsByGapType;
+  const top = rows.slice()
+    .sort((a, b) => (b.opportunity.score ?? -1) - (a.opportunity.score ?? -1) || a.norm.localeCompare(b.norm))
+    .slice(0, 3);
+  const text = [
+    `L’écart ${input.record.metricVersion} de la cohorte ${cohort.engine}/${cohort.market}/${cohort.locale}/${cohort.device} top ${cohort.depth} (${cohort.windowStart} → ${cohort.windowEnd}) porte sur ${rows.length} mots-clés : ${counts.missing} manquants, ${counts.weak} faibles, ${counts.shared} partagés, ${counts.untapped} inexploités, ${counts.strong} forts.`,
+    `Les premières opportunités (hypothèse pondérée, jamais une mesure) sont ${top.map((row) => `« ${row.keyword} » (${row.gapType}, ${row.opportunity.score ?? "Unknown"}/100)`).join(", ")}.`,
+    gapSampleSentence(summary),
+  ].join(" ");
+  const actions = top.filter((row) => row.opportunity.score !== null).map((row) => ({
+    text: `Couvrir le mot-clé « ${row.keyword} » (écart ${row.gapType}, opportunité ${row.opportunity.score}/100) : relire la page observée et les positions concurrentes avant toute action.`,
+    evidenceIds: row.evidenceIds,
+    owner: "member",
+    priority: (row.opportunity.score ?? 0) >= 80 ? "high" as const : (row.opportunity.score ?? 0) >= 50 ? "medium" as const : "low" as const,
+    status: "proposed" as const,
+  }));
+  const unknowns: AssistantAnswerDraft["unknowns"] = [];
+  if (summary.insufficientSample) {
+    const under = summary.samples.filter((sample) => sample.observed < summary.sampleMinimum);
+    unknowns.push({ reason: `Échantillon sous le minimum déclaré (${under.map((sample) => `${sample.domain} : ${sample.observed}/${summary.sampleMinimum}`)}) : confiance faible, jamais gonflée.` });
+  }
+  const unscored = rows.filter((row) => row.opportunity.score === null);
+  if (unscored.length) unknowns.push({ reason: `${unscored.length} mot(s)-clé gardent un score Unknown (intention inconnue) : jamais devinés, jamais classés.` });
+  return assistantAnswer({
+    kind, panel: input.panel, target, questionVerbatim: input.questionVerbatim,
+    answerKey: `${kind}|${input.panel.id}|${input.panel.version}|${input.record.computationId}`,
+    summary: text,
+    evidence: assistantEvidence(rows.flatMap((row) => row.evidenceIds), input.meta),
+    hypotheses: [{ label: "Hypothèse", text: "Les écarts manquants ou inexploités peuvent refléter une demande non couverte comme les bornes de l’import : hypothèse à vérifier, jamais une mesure." }],
+    actions, unknowns, confidence: summary.confidence,
+  });
+}
+
+/** "Top N quick wins" (spec §6.2): the highest scored opportunities of one
+ * retained computation, filtered by the declared intent — an unknown score
+ * keeps the row unranked with its reason, never guessed. */
+function prioritiseAnswer(input: {
+  panel: CompetitorPanelRow; record: GapComputationRecord | null; meta: AssistantEvidenceMeta;
+  intent: IntentKind | null; limit: number; questionVerbatim: string | null;
+}): AssistantAnswerDraft {
+  const kind = "prioritise" as const;
+  const target = input.record ? `gap:${input.record.computationId}` : "gap:none";
+  if (!input.record || !input.record.cohort) return assistantUnknownAnswer({
+    kind, panel: input.panel, target, questionVerbatim: input.questionVerbatim,
+    reason: "Aucun calcul d’écart de mots-clés conservé pour ce panneau : lancez d’abord l’écart sur une cohorte appariée, l’assistant n’invente rien.",
+  });
+  const cohort = input.record.cohort;
+  const payload = gapPayload(input.record);
+  const rows = payload.rows;
+  const summary = payload.summary;
+  const eligible = rows.filter((row) => (!input.intent || row.intent === input.intent) && row.opportunity.score !== null);
+  const ranked = eligible.slice()
+    .sort((a, b) => (b.opportunity.score ?? -1) - (a.opportunity.score ?? -1) || a.norm.localeCompare(b.norm))
+    .slice(0, input.limit);
+  const excludedUnscored = rows.filter((row) => (!input.intent || row.intent === input.intent) && row.opportunity.score === null);
+  if (!ranked.length) {
+    return assistantAnswer({
+      kind, panel: input.panel, target, questionVerbatim: input.questionVerbatim,
+      answerKey: `${kind}|${input.panel.id}|${input.panel.version}|${input.record.computationId}|${input.intent ?? "all"}|${input.limit}`,
+      summary: `Aucune opportunité appariée${input.intent ? ` à l’intention ${input.intent}` : ""} dans l’écart ${input.record.metricVersion} de la cohorte ${cohort.windowStart} → ${cohort.windowEnd}. ${gapSampleSentence(summary)}`,
+      evidence: assistantEvidence(rows.flatMap((row) => row.evidenceIds), input.meta),
+      hypotheses: [],
+      actions: [],
+      unknowns: [{ reason: `Aucun mot-clé avec un score connu${input.intent ? ` pour l’intention déclarée ${input.intent}` : ""} : jamais inventé, jamais classé.` }],
+      confidence: summary.confidence,
+    });
+  }
+  const text = [
+    `Les ${ranked.length} première(s) opportunité(s)${input.intent ? ` à intention ${input.intent}` : ""} de la cohorte ${cohort.engine}/${cohort.market}/${cohort.locale} (${cohort.windowStart} → ${cohort.windowEnd}) sont : ${ranked.map((row) => `« ${row.keyword} » (${row.gapType}, ${row.opportunity.score}/100)`).join(", ")}.`,
+    "Chaque opportunité est une hypothèse pondérée transparente (écart × intention × faisabilité), jamais une mesure.",
+    gapSampleSentence(summary),
+  ].join(" ");
+  const actions = ranked.map((row) => ({
+    text: `Prioriser le mot-clé « ${row.keyword} » (écart ${row.gapType}, opportunité ${row.opportunity.score}/100) : relire la page observée et les positions concurrentes avant toute action.`,
+    evidenceIds: row.evidenceIds,
+    owner: "member",
+    priority: (row.opportunity.score ?? 0) >= 80 ? "high" as const : (row.opportunity.score ?? 0) >= 50 ? "medium" as const : "low" as const,
+    status: "proposed" as const,
+  }));
+  const unknowns: AssistantAnswerDraft["unknowns"] = [];
+  if (excludedUnscored.length) unknowns.push({ reason: `${excludedUnscored.length} mot(s)-clé apparié(s) gardent un score Unknown (intention inconnue) : jamais devinés, jamais classés.` });
+  if (summary.insufficientSample) unknowns.push({ reason: "Échantillon sous le minimum déclaré : confiance faible, jamais gonflée." });
+  return assistantAnswer({
+    kind, panel: input.panel, target, questionVerbatim: input.questionVerbatim,
+    answerKey: `${kind}|${input.panel.id}|${input.panel.version}|${input.record.computationId}|${input.intent ?? "all"}|${input.limit}`,
+    summary: text,
+    evidence: assistantEvidence(ranked.flatMap((row) => row.evidenceIds), input.meta),
+    hypotheses: [{ label: "Hypothèse", text: "Un score d’opportunité élevé reste une hypothèse pondérée : la faisabilité et l’intention sont déclarées, jamais mesurées." }],
+    actions, unknowns, confidence: summary.confidence,
+  });
+}
+
+/** "Compare my AI SoV vs Competitor A" (spec §6.2): per engine, over
+ * human-validated mentions only, engines never pooled — and while the AI
+ * module is off, no AI data is read at all, never a proof of absence. */
+function compareAiSovAnswer(input: {
+  panel: CompetitorPanelRow; computation: AiVisibilityComputation | null; aiDisabledReason: string | null;
+  competitorDomain: string | null; questionVerbatim: string | null;
+}): AssistantAnswerDraft {
+  const kind = "compare-ai-sov" as const;
+  const target = `ai-sov:${input.competitorDomain ?? "none"}`;
+  if (input.aiDisabledReason || !input.computation) {
+    const reason = input.aiDisabledReason
+      ?? "Aucune donnée IA disponible : sans mentions validées, aucune comparaison, jamais une preuve d’absence.";
+    return assistantUnknownAnswer({ kind, panel: input.panel, target, questionVerbatim: input.questionVerbatim, reason });
+  }
+  const own = input.panel.ownDomain;
+  const engines = input.computation.sovByEngine;
+  const perEngine = engines.map((engine) => ({
+    engine: engine.engine,
+    validated: engine.validated,
+    own: engine.brands.find((brand) => brand.brand === own)?.sov ?? null,
+    rival: input.competitorDomain ? engine.brands.find((brand) => brand.brand === input.competitorDomain)?.sov ?? null : null,
+  }));
+  const rational = (sov: { value: number | null; numerator: number; denominator: number } | null) => sov ? `${sov.numerator}/${sov.denominator}` : "Unknown";
+  const text = [
+    `Sur ${engines.length} moteur(s) IA observé(s) (${engines.map((engine) => engine.engine).join(", ")})${input.competitorDomain ? `, le SoV propre (${own}) face à ${input.competitorDomain}, par moteur et jamais fusionné` : `, le SoV propre par moteur, jamais fusionné`} : ${perEngine.map((row) => `${row.engine} : ${own} ${rational(row.own)} / ${input.competitorDomain ?? "concurrent"} ${rational(row.rival)}`).join(" ; ")}.`,
+    "Le SoV ne compte que des mentions validées par un humain (SoV = mentions validées de la marque / mentions validées de la fenêtre), formule toujours affichée.",
+    "Une différence mesurée n’est jamais une affirmation de causalité : conflitants possibles (choix des prompts importés, fenêtres de collecte, couverture des moteurs IA).",
+  ].join(" ");
+  const validatedMentions = input.computation.mentions.filter((mention) => mention.humanReview === "confirmed" && (mention.brand === own || (input.competitorDomain ? mention.brand === input.competitorDomain : false)));
+  const meta: AssistantEvidenceMeta = new Map(input.computation.mentions.map((mention) => [mention.evidenceId, { date: mention.observedAt || null, method: mention.engine }]));
+  const losing = perEngine.filter((row) => row.own && row.rival && row.rival.value !== null && row.own.value !== null && row.rival.value > row.own.value);
+  const actions = losing.length ? [{
+    text: `Renforcer la présence sur les prompts du ou des moteurs (${losing.map((row) => row.engine).join(", ")}) où le concurrent est plus cité : relire les mentions validées et l’angle des réponses (jamais exécuté depuis GTM Growth).`,
+    evidenceIds: validatedMentions.filter((mention) => losing.some((row) => row.engine === mention.engine)).map((mention) => mention.evidenceId),
+    owner: "member",
+    priority: "medium" as const,
+    status: "proposed" as const,
+  }] : [];
+  const unknowns = perEngine.filter((row) => row.validated === 0).map((row) => ({ reason: `Moteur ${row.engine} : aucune mention validée, jamais une preuve d’absence.` }));
+  return assistantAnswer({
+    kind, panel: input.panel, target, questionVerbatim: input.questionVerbatim,
+    answerKey: `${kind}|${input.panel.id}|${input.panel.version}|${input.competitorDomain ?? "none"}`,
+    summary: text,
+    evidence: assistantEvidence(validatedMentions.map((mention) => mention.evidenceId), meta),
+    hypotheses: [{ label: "Hypothèse", text: "Une variation de SoV peut refléter la composition des prompts importés comme un changement réel de mention : à recouper avec les mentions validées." }],
+    actions, unknowns,
+    confidence: engines.length && engines.every((engine) => engine.validated >= CONFIDENCE_MIN_MEDIUM) ? "medium" : "low",
+  });
+}
+
+/** "Draft a brief from confirmed facts only" (spec §6.2): every section of
+ * the draft names its confirmed facts verbatim with their sources; a topic
+ * without a supporting fact stays Unsupported with a null answer, never
+ * invented, and nothing is ever published from here. */
+function draftBriefAnswer(input: {
+  panel: CompetitorPanelRow; topic: string; facts: ConfirmedFactRow[]; record: GapComputationRecord | null; questionVerbatim: string | null;
+}): AssistantAnswerDraft {
+  const kind = "draft-brief" as const;
+  const topicNorm = normalizeKeyword(input.topic);
+  const target = `brief:${topicNorm}`;
+  const tokens = topicNorm.split(" ").filter((token) => token.length >= 3);
+  const matching = input.facts.filter((fact) => tokens.some((token) => fact.norm.includes(token)));
+  if (!matching.length) {
+    return assistantUnknownAnswer({
+      kind, panel: input.panel, target, questionVerbatim: input.questionVerbatim,
+      reason: `Aucun fait confirmé du panneau ne recoupe le sujet « ${input.topic} » : le brief reste Unsupported, jamais inventé.`,
+    });
+  }
+  const gapRows = input.record && input.record.cohort
+    ? gapPayload(input.record).rows.filter((row) => tokens.some((token) => row.norm.includes(token)))
+    : [];
+  const text = [
+    `Le brouillon de brief « ${input.topic} » s’appuie sur ${matching.length} fait(s) confirmé(s) conservé(s) verbatim avec leur source.`,
+    "Chaque section sans fait confirmé reste Unsupported avec réponse null, jamais inventée.",
+    "Le brief est une proposition à relire : rien n’est publié depuis GTM Growth.",
+  ].join(" ");
+  return assistantAnswer({
+    kind, panel: input.panel, target, questionVerbatim: input.questionVerbatim,
+    answerKey: `${kind}|${input.panel.id}|${input.panel.version}|${topicNorm}`,
+    summary: text,
+    evidence: matching.map((fact) => ({ evidenceId: fact.evidenceId, date: fact.importedAt, method: "confirmed-fact" })),
+    hypotheses: gapRows.map((row) => ({ label: "Hypothèse", text: `Le mot-clé « ${row.keyword} » présente un écart ${row.gapType} (opportunité ${row.opportunity.score ?? "Unknown"}/100) : section candidate à couvrir, hypothèse jamais une mesure.` })),
+    actions: [{
+      text: `Rédiger le brief « ${input.topic} » à partir des ${matching.length} fait(s) confirmé(s) ci-dessus (verbatim, sources affichées) puis le faire relire : jamais publié depuis GTM Growth.`,
+      evidenceIds: matching.map((fact) => fact.evidenceId),
+      owner: "member",
+      priority: "medium" as const,
+      status: "proposed" as const,
+    }],
+    unknowns: [],
+    confidence: "medium",
+  });
+}
+
+/** "Check this alert for confounders and sample size" (spec §6.2): a
+ * deterministic audit of the recomputed tracking — every alert with its
+ * before/after evidence, the confounders checklist, the sample sizes against
+ * the declared minimum, and never a causal claim. */
+function auditTrackingAnswer(input: {
+  panel: CompetitorPanelRow; tracking: ReturnType<typeof computePositionTracking> | null; meta: AssistantEvidenceMeta; questionVerbatim: string | null;
+}): AssistantAnswerDraft {
+  const kind = "audit-tracking" as const;
+  const target = input.tracking ? `tracking:${input.tracking.computationId}` : "tracking:none";
+  if (!input.tracking) return assistantUnknownAnswer({
+    kind, panel: input.panel, target, questionVerbatim: input.questionVerbatim,
+    reason: "Aucun suivi de positions calculé pour cette cible : lancez d’abord la comparaison de deux fenêtres strictement comparables.",
+  });
+  const tracking = input.tracking;
+  const alerts = tracking.alerts;
+  const sampleText = tracking.summary.samples.map((sample) => `${sample.domain} : ${sample.observed}`).join(", ");
+  const matchedText = tracking.summary.matchedPairs.map((pair) => `${pair.domain} : ${pair.matched}`).join(", ");
+  const text = [
+    `L’audit porte sur ${alerts.length} alerte(s) du suivi ${tracking.metricVersion} (paires strictement comparables : ${matchedText}).`,
+    "Conflitants possibles pour chaque différence mesurée : méthode et profondeur de l’import, concurrence, saisonnalité, sorties de produit — jamais une affirmation de causalité.",
+    `L’échantillon est ${sampleText} (minimum ${tracking.summary.sampleMinimum}) : confiance ${tracking.summary.confidence}${tracking.summary.insufficientSample ? ", jamais gonflée" : ""}.`,
+  ].join(" ");
+  const alertText = (alert: (typeof alerts)[number]) => `L’alerte ${alert.kind}${alert.keyword ? ` sur « ${alert.keyword} »` : ""}${alert.fromPosition !== null && alert.fromPosition !== undefined && alert.toPosition !== null && alert.toPosition !== undefined ? ` (${alert.fromPosition} → ${alert.toPosition})` : ""}`;
+  const unknownReasons = [...new Set(tracking.rows.flatMap((row) => row.pairNotes.map((note) => note.reason)))].map((reason) => ({ reason }));
+  if (tracking.summary.insufficientSample) unknownReasons.push({ reason: "Échantillon sous le minimum déclaré : confiance faible, jamais gonflée." });
+  return assistantAnswer({
+    kind, panel: input.panel, target, questionVerbatim: input.questionVerbatim,
+    answerKey: `${kind}|${input.panel.id}|${input.panel.version}|${tracking.computationId}`,
+    summary: text,
+    evidence: assistantEvidence(alerts.flatMap((alert) => alert.evidenceIds), input.meta),
+    hypotheses: alerts.map((alert) => ({ label: "Hypothèse", text: `${alertText(alert)} peut avoir plusieurs causes concurrentes : à vérifier avant toute action.` })),
+    actions: alerts.map((alert) => ({
+      text: `Relire ${alertText(alert).toLowerCase()} avec ses preuves avant/après et valider la cause : action proposée, jamais exécutée depuis GTM Growth.`,
+      evidenceIds: alert.evidenceIds,
+      owner: "member",
+      priority: alert.kind === "critical" ? "high" as const : "medium" as const,
+      status: "proposed" as const,
+    })),
+    unknowns: unknownReasons,
+    confidence: tracking.summary.confidence,
+  });
+}
+
+/** The deterministic copilot entry point (spec §6.2): the structured kind
+ * selects the computation; the free-text question is kept verbatim for the
+ * audit trail and never parsed. Every answer is computed locally from the
+ * retained evidence — no model call, nothing invented. */
+export function computeAssistantAnswer(input: {
+  panel: CompetitorPanelRow;
+  kind: AssistantQuestionKind;
+  questionVerbatim: string | null;
+  gapComputation?: GapComputationRecord | null;
+  evidenceMeta?: AssistantEvidenceMeta;
+  intent?: IntentKind | null;
+  limit?: number;
+  aiComputation?: AiVisibilityComputation | null;
+  aiDisabledReason?: string | null;
+  competitorDomain?: string | null;
+  topic?: string | null;
+  facts?: ConfirmedFactRow[];
+  tracking?: ReturnType<typeof computePositionTracking> | null;
+}): AssistantAnswerDraft {
+  switch (input.kind) {
+    case "explain-gap":
+      return explainGapAnswer({ panel: input.panel, record: input.gapComputation ?? null, meta: input.evidenceMeta ?? new Map(), questionVerbatim: input.questionVerbatim });
+    case "prioritise":
+      return prioritiseAnswer({ panel: input.panel, record: input.gapComputation ?? null, meta: input.evidenceMeta ?? new Map(), intent: input.intent ?? null, limit: input.limit ?? 5, questionVerbatim: input.questionVerbatim });
+    case "compare-ai-sov":
+      return compareAiSovAnswer({ panel: input.panel, computation: input.aiComputation ?? null, aiDisabledReason: input.aiDisabledReason ?? null, competitorDomain: input.competitorDomain ?? null, questionVerbatim: input.questionVerbatim });
+    case "draft-brief":
+      return draftBriefAnswer({ panel: input.panel, topic: input.topic ?? "", facts: input.facts ?? [], record: input.gapComputation ?? null, questionVerbatim: input.questionVerbatim });
+    case "audit-tracking":
+      return auditTrackingAnswer({ panel: input.panel, tracking: input.tracking ?? null, meta: input.evidenceMeta ?? new Map(), questionVerbatim: input.questionVerbatim });
+  }
+}
+
 export function competitorResearchRoutes(): ConsoleRoute[] {
   return [
     { path: "/competitor-research/panel/list", needsUrl: false, handler: async (ctx) => ({
@@ -2070,6 +2435,9 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
         // The AI visibility screens are only drawn when the Phase 3 flag is on:
         // fail-closed, budget default 0, never a half-enabled interface.
         aiEnabled: aiFlagEnabled(),
+        // The assistant screens are only drawn when the copilot flag is on:
+        // fail-closed, deterministic and local, never a half-enabled interface.
+        assistantEnabled: assistantFlagEnabled(),
         note: panel.status === "archived"
           ? "Panneau archivé (suppression douce) : les preuves et calculs conservés restent consultables, aucune nouvelle comparaison."
           : PANEL_NOTE,
@@ -3238,5 +3606,216 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
         note: AI_NOTE,
       };
     } },
+
+    /** Evidence-grounded assistant ask (spec §6, `assistant-answer-v1`,
+     * fail-closed flag COMPETITOR_ASSISTANT_V1): the structured question kind
+     * selects one deterministic, local computation from the retained evidence
+     * — no model call exists. The free-text question is kept verbatim and
+     * never parsed; every claim carries its evidence identifier; an absent
+     * observation keeps its reason in the Unknowns, never a zero. The
+     * operator corrections of the panel travel with the answer. */
+    { path: "/competitor-research/assistant/ask", needsUrl: false, handler: async (ctx) => {
+      if (!assistantFlagEnabled()) throw new Error("Assistant non activé : définissez COMPETITOR_ASSISTANT_V1=true pour activer le copilote déterministe du studio (désactivé par défaut, aucun appel de modèle).");
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      const questionKind = str(ctx.body.questionKind);
+      if (!panelId) throw new Error("panelId requis.");
+      if (!questionKind || !ASSISTANT_QUESTION_KINDS.includes(questionKind as AssistantQuestionKind)) {
+        throw new Error(`Type de question inconnu (${questionKind ?? "absent"}) : les questions structurées sont ${ASSISTANT_QUESTION_KINDS.join(", ")}, la question libre est conservée verbatim et jamais interprétée.`);
+      }
+      const kind = questionKind as AssistantQuestionKind;
+      const panel = getCompetitorPanel(tenant.id, panelId);
+      if (panel.status !== "active") throw new Error("Panneau archivé : les preuves et calculs conservés restent consultables, aucune nouvelle comparaison.");
+      // The free-text question is an audit trail, never an input: only the
+      // structured kind selects the computation.
+      const questionVerbatim = str(ctx.body.questionVerbatim) ?? null;
+      // Keyword-gap evidence: the retained computation the question is about
+      // (explicit, or the latest retained one). A backlink computation or a
+      // computation of another panel is a refusal, never a merge.
+      let gapComputation: GapComputationRecord | null = null;
+      if (kind === "explain-gap" || kind === "prioritise" || kind === "draft-brief") {
+        const computationId = str(ctx.body.computationId);
+        const latest = listGapComputations(tenant.id, panelId)[0] ?? null;
+        const targetId = computationId ?? latest?.computationId ?? null;
+        if (targetId) {
+          const record = getGapComputation(tenant.id, targetId);
+          if (record.panelId !== panelId) throw new Error("Calcul conservé d’un autre panneau : jamais fusionné.");
+          if (record.kind && record.kind !== "keyword") throw new Error("Calcul conservé d’une autre nature (backlink) : l’assistant ne lit que les écarts de mots-clés, jamais une fusion.");
+          gapComputation = record;
+        }
+      }
+      // Observation metadata behind the evidence bullets: the retained date
+      // and method of every identifier the answer cites.
+      const evidenceMeta: AssistantEvidenceMeta = gapComputation?.cohort
+        ? new Map(listPanelObservations(tenant.id, panelId, gapComputation.cohort)
+          .map((observation) => [observation.observationId, { date: observation.observedAt, method: observation.method }]))
+        : new Map();
+      let intent: IntentKind | null = null;
+      if (kind === "prioritise") {
+        const rawIntent = str(ctx.body.intent);
+        if (rawIntent) {
+          if (!INTENTS.includes(rawIntent as IntentKind)) throw new Error(`Intention inconnue (${rawIntent}) : les intentions déclarées sont ${INTENTS.join(", ")}, jamais devinées.`);
+          intent = rawIntent as IntentKind;
+        }
+      }
+      let competitorDomain: string | null = null;
+      let aiComputation: AiVisibilityComputation | null = null;
+      let aiDisabledReason: string | null = null;
+      if (kind === "compare-ai-sov") {
+        const rawDomain = str(ctx.body.competitorDomain);
+        if (!rawDomain) throw new Error("Domaine concurrent requis pour la comparaison SoV IA : le concurrent est déclaré, jamais deviné.");
+        const normalized = normalizeDomain(rawDomain);
+        if (!panel.competitors.some((competitor) => competitor.domain === normalized)) throw new Error("Domaine non déclaré comme concurrent du panneau : un concurrent n’est jamais deviné.");
+        competitorDomain = normalized;
+        if (aiFlagEnabled()) {
+          aiComputation = computeAiVisibility({
+            panel,
+            cohorts: listAiCohorts(tenant.id, panelId),
+            answers: listAiAnswers(tenant.id, panelId),
+            mentions: listAiMentions(tenant.id, panelId),
+          });
+        } else {
+          // Fail-closed: while the AI flag is off, no AI data is read at all —
+          // the assistant answers Unknown with the reason, never a proof of
+          // absence.
+          aiDisabledReason = "Module IA derrière le drapeau COMPETITOR_AI_V1 (désactivé par défaut) : aucune donnée IA n’est lue, jamais une preuve d’absence.";
+        }
+      }
+      let topic: string | null = null;
+      let facts: ConfirmedFactRow[] = [];
+      if (kind === "draft-brief") {
+        topic = str(ctx.body.topic) ?? null;
+        if (!topic) throw new Error("Sujet requis pour le brouillon de brief : le brief ne couvre que les faits confirmés qui recoupent le sujet, jamais une invention.");
+        facts = listConfirmedFacts(tenant.id, panelId);
+      }
+      let tracking: ReturnType<typeof computePositionTracking> | null = null;
+      if (kind === "audit-tracking") {
+        const keywordSetId = str(ctx.body.keywordSetId);
+        if (!keywordSetId) throw new Error("Un ensemble de mots-clés déclaré est requis (keywordSetId) : l’audit porte sur le suivi d’une demande déclarée, jamais une base inventée.");
+        const set = getKeywordSet(tenant.id, keywordSetId);
+        if (!set.items.length) throw new Error("L’ensemble de mots-clés déclaré est vide.");
+        const sampleMinimum = num(ctx.body.sampleMinimum, GAP_SAMPLE_MINIMUM_DEFAULT, 5, 500);
+        const cohorts = listPanelCohorts(tenant.id, panelId);
+        const requested = str(ctx.body.windowStart) && str(ctx.body.windowEnd)
+          ? cohortFromBody(ctx.body, panel)
+          : cohorts.length ? cohorts[cohorts.length - 1].cohort : cohortFromBody(ctx.body, panel);
+        const observations = listPanelObservations(tenant.id, panelId, requested);
+        if (observations.length) {
+          const previousWindowStart = str(ctx.body.previousWindowStart);
+          const previousWindowEnd = str(ctx.body.previousWindowEnd);
+          let previousCohort: CohortDescriptor | null = null;
+          let previousObservations: RankObservationRow[] = [];
+          if (previousWindowStart && previousWindowEnd) {
+            previousCohort = validateCohort({
+              engine: requested.engine, market: requested.market, locale: requested.locale, device: requested.device, depth: requested.depth,
+              windowStart: previousWindowStart, windowEnd: previousWindowEnd,
+            });
+            const incompatibilities = trackingIncompatibilities(requested, previousCohort);
+            if (incompatibilities.length) throw new Error(`Fenêtres non comparables : ${incompatibilities.join(", ")}. Le suivi est refusé, jamais fusionné.`);
+            previousObservations = listPanelObservations(tenant.id, panelId, previousCohort);
+            if (!previousObservations.length) throw new Error(`Aucune observation conservée pour la fenêtre précédente ${previousCohort.windowStart} → ${previousCohort.windowEnd} : la comparaison est refusée, jamais fusionnée.`);
+          } else {
+            // Deterministic default: the latest strictly comparable window
+            // before the current one (same engine, market, locale, device,
+            // depth, same window length). Without one, every change stays
+            // Unknown with its reason.
+            const candidates = cohorts
+              .map((c) => c.cohort)
+              .filter((c) => c.engine === requested.engine && c.market === requested.market && c.locale === requested.locale
+                && c.device === requested.device && c.depth === requested.depth
+                && cohortWindowDays(c) === cohortWindowDays(requested) && c.windowEnd < requested.windowStart);
+            if (candidates.length) {
+              previousCohort = candidates[candidates.length - 1];
+              previousObservations = listPanelObservations(tenant.id, panelId, previousCohort);
+            }
+          }
+          tracking = computePositionTracking({
+            panel,
+            cohort: requested,
+            previousCohort,
+            keywords: set.items.map((item) => ({ keyword: item.keyword, norm: item.norm })),
+            observations,
+            previousObservations,
+            sampleMinimum,
+          });
+          const meta = new Map([
+            ...observations.map((observation) => [observation.observationId, { date: observation.observedAt, method: observation.method }] as const),
+            ...previousObservations.map((observation) => [observation.observationId, { date: observation.observedAt, method: observation.method }] as const),
+          ]);
+          for (const [id, value] of meta) if (!evidenceMeta.has(id)) evidenceMeta.set(id, value);
+        }
+      }
+      const draft = computeAssistantAnswer({
+        panel,
+        kind,
+        questionVerbatim,
+        gapComputation,
+        evidenceMeta,
+        intent,
+        limit: kind === "prioritise" ? num(ctx.body.limit, 5, 1, 20) : undefined,
+        aiComputation,
+        aiDisabledReason,
+        competitorDomain,
+        topic,
+        facts,
+        tracking,
+      });
+      const answer: AssistantAnswerRow = { ...draft, computedAt: new Date().toISOString() };
+      retainAssistantAnswer(tenant.id, answer);
+      return {
+        answer,
+        corrections: listAssistantCorrections(tenant.id, panelId),
+        metricVersion: ASSISTANT_METRIC_VERSION,
+        note: ASSISTANT_NOTE,
+      };
+    } },
+
+    /** "Was this answer helpful?" (spec §6.6): confirmed here; a correction
+     * always goes through the correction flow, never a silent edit. */
+    { path: "/competitor-research/assistant/feedback", needsUrl: false, handler: async (ctx) => {
+      if (!assistantFlagEnabled()) throw new Error("Assistant non activé : définissez COMPETITOR_ASSISTANT_V1=true pour activer le copilote déterministe du studio (désactivé par défaut, aucun appel de modèle).");
+      const tenant = tenantOf(ctx);
+      const answerId = str(ctx.body.answerId);
+      if (!answerId) throw new Error("answerId requis.");
+      if (str(ctx.body.helpful) !== "confirmed") throw new Error("Seule la confirmation passe ici (helpful=confirmed) : toute correction passe par /competitor-research/assistant/correct avec son motif, jamais une réécriture en silence.");
+      const answer = setAssistantAnswerHelpful(tenant.id, answerId, "confirmed");
+      return { answer, corrections: listAssistantCorrections(tenant.id, answer.panelId), metricVersion: ASSISTANT_METRIC_VERSION, note: ASSISTANT_NOTE };
+    } },
+
+    /** Operator correction of one answer (spec §6.6): the correction names its
+     * claim, its replacement and its mandatory reason; the original answer is
+     * retained for the audit and the correction travels with the panel's next
+     * answers — the retained evidence is never silently rewritten. */
+    { path: "/competitor-research/assistant/correct", needsUrl: false, handler: async (ctx) => {
+      if (!assistantFlagEnabled()) throw new Error("Assistant non activé : définissez COMPETITOR_ASSISTANT_V1=true pour activer le copilote déterministe du studio (désactivé par défaut, aucun appel de modèle).");
+      const tenant = tenantOf(ctx);
+      const answerId = str(ctx.body.answerId);
+      if (!answerId) throw new Error("answerId requis.");
+      const answer = getAssistantAnswer(tenant.id, answerId);
+      const correction = createAssistantCorrection(tenant.id, answer.panelId, answerId, {
+        claim: str(ctx.body.claim) ?? "",
+        correction: str(ctx.body.correction) ?? "",
+        reason: str(ctx.body.reason) ?? "",
+        correctedBy: ctx.user?.sub ?? null,
+      });
+      const corrected = setAssistantAnswerHelpful(tenant.id, answerId, "corrected");
+      return { correction, answer: corrected, corrections: listAssistantCorrections(tenant.id, answer.panelId), metricVersion: ASSISTANT_METRIC_VERSION, note: ASSISTANT_NOTE };
+    } },
+
+    /** Review queue of the copilot (spec §6.6): retained answers and
+     * corrections of one panel (or the tenant), most recent first. */
+    { path: "/competitor-research/assistant/queue", needsUrl: false, handler: async (ctx) => {
+      if (!assistantFlagEnabled()) throw new Error("Assistant non activé : définissez COMPETITOR_ASSISTANT_V1=true pour activer le copilote déterministe du studio (désactivé par défaut, aucun appel de modèle).");
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId) ?? undefined;
+      return {
+        answers: listAssistantAnswers(tenant.id, panelId),
+        corrections: listAssistantCorrections(tenant.id, panelId),
+        metricVersion: ASSISTANT_METRIC_VERSION,
+        note: ASSISTANT_NOTE,
+      };
+    } },
   ];
 }
+
+

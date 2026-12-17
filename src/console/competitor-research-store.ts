@@ -233,7 +233,11 @@ function ensureSchema(): void {
                    CREATE TABLE IF NOT EXISTS competitor_ai_answers (tenant_id TEXT NOT NULL, answer_id TEXT NOT NULL, panel_id TEXT NOT NULL, cohort_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, answer_id));
                    CREATE INDEX IF NOT EXISTS competitor_ai_answers_panel ON competitor_ai_answers (tenant_id, panel_id);
                    CREATE TABLE IF NOT EXISTS competitor_ai_mentions (tenant_id TEXT NOT NULL, mention_id TEXT NOT NULL, panel_id TEXT NOT NULL, answer_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, mention_id));
-                   CREATE INDEX IF NOT EXISTS competitor_ai_mentions_panel ON competitor_ai_mentions (tenant_id, panel_id);`);
+                   CREATE INDEX IF NOT EXISTS competitor_ai_mentions_panel ON competitor_ai_mentions (tenant_id, panel_id);
+                   CREATE TABLE IF NOT EXISTS competitor_assistant_answers (tenant_id TEXT NOT NULL, answer_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, answer_id));
+                   CREATE INDEX IF NOT EXISTS competitor_assistant_answers_panel ON competitor_assistant_answers (tenant_id, panel_id);
+                   CREATE TABLE IF NOT EXISTS competitor_assistant_corrections (tenant_id TEXT NOT NULL, correction_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, correction_id));
+                   CREATE INDEX IF NOT EXISTS competitor_assistant_corrections_panel ON competitor_assistant_corrections (tenant_id, panel_id);`);
 }
 
 /* ---------------- validation (French errors, fail-closed) ---------------- */
@@ -2138,3 +2142,145 @@ export function reviewAiMention(
   database().prepare("UPDATE competitor_ai_mentions SET payload = ? WHERE tenant_id = ? AND mention_id = ?").run(JSON.stringify(mention), tenantId, mentionId);
   return mention;
 }
+
+
+/* ---------------- evidence-grounded assistant (CR-28, spec §6) ---------------- */
+
+/** The deterministic, local copilot of the studio (spec §6): no model call
+ * exists in this module — an answer is computed from the retained evidence of
+ * the panel, every claim carries its evidence identifier, and an absent
+ * observation keeps its reason in the Unknowns, never a zero, never silence.
+ * The copilot is behind the fail-closed COMPETITOR_ASSISTANT_V1 flag
+ * (default off). */
+export const ASSISTANT_METRIC_VERSION = "assistant-answer-v1";
+export const ASSISTANT_ANSWERS_MAX = 200;
+export const ASSISTANT_CORRECTIONS_MAX = 500;
+export const ASSISTANT_QUESTION_KINDS: readonly AssistantQuestionKind[] = ["explain-gap", "prioritise", "compare-ai-sov", "draft-brief", "audit-tracking"];
+
+/** The five structured questions of the copilot. The free-text question is
+ * kept verbatim for the audit trail and never parsed: only the structured
+ * kind selects the deterministic computation. */
+export type AssistantQuestionKind = "explain-gap" | "prioritise" | "compare-ai-sov" | "draft-brief" | "audit-tracking";
+
+/** One retained copilot answer. Same structured question, same retained
+ * evidence: same identifiers. The answer is its own audit trail — summary,
+ * evidence, labelled hypotheses, proposed actions (never executed), unknowns
+ * with their reasons, and the helpful/corrected review state. */
+export interface AssistantAnswerRow {
+  answerId: string;
+  panelId: string;
+  panelVersion: number;
+  questionKind: AssistantQuestionKind;
+  target: string;
+  questionVerbatim: string | null;
+  summary: string;
+  evidence: Array<{ evidenceId: string; date: string | null; method: string | null }>;
+  hypotheses: Array<{ label: string; text: string }>;
+  actions: Array<{ text: string; evidenceIds: string[]; owner: string; priority: "high" | "medium" | "low"; status: "proposed" }>;
+  unknowns: Array<{ reason: string }>;
+  confidence: "high" | "medium" | "low";
+  helpful: null | "confirmed" | "corrected";
+  metricVersion: string;
+  computedAt: string;
+}
+
+/** One operator correction of a copilot answer (spec §6.6): the correction is
+ * stored with its mandatory reason, the original answer is retained for the
+ * audit, and the correction is surfaced with the panel's next answers — the
+ * retained evidence is never silently rewritten. */
+export interface AssistantCorrectionRow {
+  correctionId: string;
+  panelId: string;
+  answerId: string;
+  claim: string;
+  correction: string;
+  reason: string;
+  correctedBy: string | null;
+  correctedAt: string;
+}
+
+/** Retain one copilot answer. Asking the same structured question again
+ * replaces the retained answer of that question (the latest retained evidence
+ * wins); retention is bounded to the most recent answers. */
+export function retainAssistantAnswer(tenantId: string, answer: AssistantAnswerRow): void {
+  validateTenant(tenantId);
+  ensureSchema();
+  const db = database();
+  db.prepare("INSERT INTO competitor_assistant_answers (tenant_id, answer_id, panel_id, created_at, payload) VALUES (?, ?, ?, ?, ?) ON CONFLICT (tenant_id, answer_id) DO UPDATE SET payload = excluded.payload")
+    .run(tenantId, answer.answerId, answer.panelId, answer.computedAt, JSON.stringify(answer));
+  // Retention is bounded: only the most recent answers are kept.
+  const kept = (db.prepare("SELECT answer_id FROM competitor_assistant_answers WHERE tenant_id = ? ORDER BY created_at DESC, answer_id").all(tenantId) as Array<{ answer_id: string }>)
+    .slice(0, ASSISTANT_ANSWERS_MAX).map((r) => r.answer_id);
+  if (kept.length === ASSISTANT_ANSWERS_MAX) {
+    db.prepare(`DELETE FROM competitor_assistant_answers WHERE tenant_id = ? AND answer_id NOT IN (${kept.map(() => "?").join(",")})`).run(tenantId, ...kept);
+  }
+}
+
+/** Retained copilot answers of one panel (or tenant), most recent first. */
+export function listAssistantAnswers(tenantId: string, panelId?: string): AssistantAnswerRow[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  return (panelId
+    ? database().prepare("SELECT payload FROM competitor_assistant_answers WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, answer_id").all(tenantId, panelId) as PayloadRow[]
+    : database().prepare("SELECT payload FROM competitor_assistant_answers WHERE tenant_id = ? ORDER BY created_at DESC, answer_id").all(tenantId) as PayloadRow[])
+    .map((row) => JSON.parse(row.payload) as AssistantAnswerRow);
+}
+
+export function getAssistantAnswer(tenantId: string, answerId: string): AssistantAnswerRow {
+  validateTenant(tenantId);
+  ensureSchema();
+  const row = database().prepare("SELECT payload FROM competitor_assistant_answers WHERE tenant_id = ? AND answer_id = ?").get(tenantId, answerId) as PayloadRow | undefined;
+  if (!row) throw new Error("Réponse de l’assistant introuvable.");
+  return JSON.parse(row.payload) as AssistantAnswerRow;
+}
+
+/** Review state of one answer (spec §6.6): "was this helpful?" — confirmed, or
+ * corrected through the correction flow. */
+export function setAssistantAnswerHelpful(tenantId: string, answerId: string, helpful: "confirmed" | "corrected"): AssistantAnswerRow {
+  const answer = getAssistantAnswer(tenantId, answerId);
+  answer.helpful = helpful;
+  database().prepare("UPDATE competitor_assistant_answers SET payload = ? WHERE tenant_id = ? AND answer_id = ?").run(JSON.stringify(answer), tenantId, answerId);
+  return answer;
+}
+
+/** Record one operator correction with its mandatory reason; retention is
+ * bounded. The corrected answer must exist in the tenant scope. */
+export function createAssistantCorrection(
+  tenantId: string, panelId: string, answerId: string,
+  input: { claim: string; correction: string; reason: string; correctedBy: string | null },
+): AssistantCorrectionRow {
+  validateTenant(tenantId);
+  const claim = input.claim.trim().slice(0, 500);
+  const correction = input.correction.trim().slice(0, 500);
+  const reason = input.reason.trim().slice(0, 500);
+  if (!claim || !correction) throw new Error("Affirmation et correction requises : une correction nomme ce qu’elle corrige, jamais une réécriture en silence.");
+  if (!reason) throw new Error("Motif requis : toute correction garde son motif, la réponse d’origine reste conservée pour l’audit.");
+  getAssistantAnswer(tenantId, answerId); // fail-closed: the corrected answer must exist in the tenant scope
+  const correctionRow: AssistantCorrectionRow = {
+    correctionId: crypto.randomUUID(), panelId, answerId, claim, correction, reason,
+    correctedBy: input.correctedBy, correctedAt: now(),
+  };
+  ensureSchema();
+  const db = database();
+  db.prepare("INSERT INTO competitor_assistant_corrections (tenant_id, correction_id, panel_id, created_at, payload) VALUES (?, ?, ?, ?, ?)")
+    .run(tenantId, correctionRow.correctionId, panelId, correctionRow.correctedAt, JSON.stringify(correctionRow));
+  // Retention is bounded: only the most recent corrections are kept.
+  const kept = (db.prepare("SELECT correction_id FROM competitor_assistant_corrections WHERE tenant_id = ? ORDER BY created_at DESC, correction_id").all(tenantId) as Array<{ correction_id: string }>)
+    .slice(0, ASSISTANT_CORRECTIONS_MAX).map((r) => r.correction_id);
+  if (kept.length === ASSISTANT_CORRECTIONS_MAX) {
+    db.prepare(`DELETE FROM competitor_assistant_corrections WHERE tenant_id = ? AND correction_id NOT IN (${kept.map(() => "?").join(",")})`).run(tenantId, ...kept);
+  }
+  return correctionRow;
+}
+
+/** Recorded corrections of one panel, most recent first: they travel with the
+ * next answers of the panel, the retained evidence is never rewritten. */
+export function listAssistantCorrections(tenantId: string, panelId?: string): AssistantCorrectionRow[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  return (panelId
+    ? database().prepare("SELECT payload FROM competitor_assistant_corrections WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, correction_id").all(tenantId, panelId) as PayloadRow[]
+    : database().prepare("SELECT payload FROM competitor_assistant_corrections WHERE tenant_id = ? ORDER BY created_at DESC, correction_id").all(tenantId) as PayloadRow[])
+    .map((row) => JSON.parse(row.payload) as AssistantCorrectionRow);
+}
+

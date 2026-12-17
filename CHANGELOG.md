@@ -2,6 +2,34 @@
 
 ## [Unreleased]
 
+### Added
+
+- Competitor Research Studio: evidence-grounded assistant backend (CR-28):
+  the deterministic, local copilot of the studio (spec §6) lands behind the
+  fail-closed `COMPETITOR_ASSISTANT_V1` flag (default off): no model call
+  exists in this module, an answer is always computed from the retained
+  evidence of the panel. Five structured questions (`explain-gap`,
+  `prioritise`, `compare-ai-sov`, `draft-brief`, `audit-tracking`) are
+  versioned `assistant-answer-v1`: every claim carries its evidence
+  identifier with its retained date and method, hypotheses are labelled and
+  never measurements, proposed actions are never executed from GTM Growth,
+  and an absent observation keeps its reason in the Unknowns, never a zero,
+  never silence. The free-text question is kept verbatim for the audit trail
+  and never parsed: only the structured kind selects the computation. While
+  `COMPETITOR_AI_V1` is off the AI SoV comparison reads no AI data at all
+  and answers Unknown with the reason, never a proof of absence; behind the
+  flag the comparison stays per engine over human-validated mentions only,
+  never pooled, with explicit numerators and denominators. A brief is
+  drafted from confirmed facts only: a topic without a supporting fact stays
+  Unsupported, never invented, and nothing is ever published from here. The
+  tracking audit names the confounders checklist and the sample sizes
+  against the declared minimum, never a causal claim. Operator corrections
+  (`/assistant/correct`) are retained with their mandatory reason, the
+  original answer is kept for the audit and the corrections travel with the
+  panel's next answers; confirmation (`/assistant/feedback`) and the review
+  queue (`/assistant/queue`) complete the loop. Two tenant-scoped tables
+  retain the bounded answer and correction history.
+
 ## [0.25.0] - 2026-12-17
 
 ### Added
@@ -2657,6 +2685,7 @@ Tests cover the pure classifier plus requestor, URL
 
 - Writes stay disabled unless the matching env flag is `true` and the tool receives `confirm=true`
 - Indexing API is officially intended for job postings and livestream structured data
+
 
 
 
