@@ -844,6 +844,118 @@ export function renderCompetitorResearch({ api, me }) {
       plaBox.append(plaImportBox, plaViewBox);
     }
 
+    /* ---- display & creative intelligence (display-v1): operator-only imports, verbatim claims labelled, comparison to declared facts ---- */
+    const displayBox = el("details");
+    displayBox.open = true;
+    displayBox.append(el("summary", "", L("Créatifs display & social (display-v1)", "Display & social creatives (display-v1)")));
+    if (!data.adsEnabled) {
+      // The same Phase 2 flag gates the creatives display: no creative screens
+      // at all while off, only the operator instruction, never a
+      // half-enabled interface.
+      displayBox.append(el("p", "c-note", L(
+        "Module publicitaire non activé : définissez COMPETITOR_ADS_V1=true sur le serveur pour activer les imports et vues créatifs (Phase 2 : annonces + PLA + créatifs). Rien n’est récupéré, aucune donnée créative n’existe avant cela.",
+        "Advertising module not enabled: set COMPETITOR_ADS_V1=true on the server to enable the creative imports and views (Phase 2: ads + PLA + creatives). Nothing is fetched, no creative data exists before that.",
+      )));
+    } else {
+      displayBox.append(el("p", "c-note", L(
+        "Créatifs display, vidéo et social importés manuellement (fichier, URL explicite ou API via l’opérateur) : aucun téléchargement automatique depuis un réseau publicitaire, la vignette n’est jamais récupérée par GTM Growth. Le texte importé est verbatim, jamais réécrit ; les affirmations sont toujours « une affirmation dans un créatif, pas un fait vérifié », et une affirmation sans fait confirmé qui la couvre est signalée pour relecture, jamais accusée automatiquement. Aucune dépense, aucun volume d’impressions, aucune portée n’est estimé. Sans import, tout reste Unknown, jamais zéro.",
+        "Display, video and social creatives imported manually (file, explicit URL or operator API): no automatic download from an ad network, the thumbnail is never fetched by GTM Growth. The imported text is verbatim, never rewritten; claims are always “a claim in a creative, not a verified fact”, and a claim without a covering confirmed fact is flagged for review, never auto-accused. No spend, no impressions, no reach is ever estimated. Without an import everything stays Unknown, never zero.",
+      )));
+
+      /* creative import: operator-triggered, manual file, explicit URL or operator API only */
+      const displayImportBox = el("details");
+      displayImportBox.append(el("summary", "", L("Importer un créatif", "Import a creative")), el("p", "c-note", L(
+        "Import autorisé, borné et déclenché par vous (fichier manuel, URL importée explicitement ou API via l’opérateur) : aucun scraping, aucune collecte autonome. Le texte est conservé verbatim, jamais réécrit ; une observation datée gagne un sighting ; la même ligne deux fois est un doublon signalé avec le créatif conservé, jamais fusionné. Les affirmations sont importées verbatim, une par ligne : jamais vérifiées ici.",
+        "Authorized, bounded import triggered by you (manual file, explicitly imported URL or operator API): no scraping, no autonomous collection. The text is kept verbatim, never rewritten; a dated sighting extends the history; the exact same row twice is a duplicate reported with the kept creative, never merged. Claims are imported verbatim, one per line: never verified here.",
+      )));
+      const displayDomain = select([[panel.ownDomain, `${panel.ownDomain} (${L("domaine propre", "own domain")})`], ...panel.competitors.map((competitor) => [competitor.domain, `${competitor.domain} (${L("concurrent", "competitor")})`])], panel.ownDomain, () => {});
+      const displayHeadline = el("input"); displayHeadline.size = 30; displayHeadline.placeholder = L("Titre verbatim (obligatoire)", "Verbatim headline (required)");
+      const displayBody = el("input"); displayBody.size = 30; displayBody.placeholder = L("Corps verbatim (optionnel)", "Verbatim body (optional)");
+      const displayCta = el("input"); displayCta.size = 20; displayCta.placeholder = L("CTA verbatim (optionnel)", "Verbatim CTA (optional)");
+      const displayFormat = select([["display", L("Display", "Display")], ["video", L("Vidéo", "Video")], ["social", L("Social", "Social")]], "display", () => {});
+      const displayPlatform = el("input"); displayPlatform.size = 14; displayPlatform.placeholder = L("Plateforme (optionnelle)", "Platform (optional)");
+      const displayThumbnail = el("input"); displayThumbnail.size = 30; displayThumbnail.placeholder = L("Vignette (URL https importée explicitement, optionnelle)", "Thumbnail (explicitly imported https URL, optional)");
+      const displayLanding = el("input"); displayLanding.size = 28; displayLanding.placeholder = L("Page de destination (optionnelle)", "Landing page (optional)");
+      const displayFirstSeen = el("input"); displayFirstSeen.setAttribute("type", "date");
+      const displayLastSeen = el("input"); displayLastSeen.setAttribute("type", "date");
+      const displaySeenBox = el("div"); displaySeenBox.style.display = "flex"; displaySeenBox.style.gap = "8px"; displaySeenBox.append(displayFirstSeen, displayLastSeen);
+      const displayMethod = select([["manual-file", L("Fichier manuel", "Manual file")], ["manual-url", L("URL importée explicitement", "Explicitly imported URL")], ["operator-api", L("API via l’opérateur", "Operator API")]], "manual-url", () => {});
+      const displaySource = el("input"); displaySource.size = 24; displaySource.placeholder = L("Source (obligatoire)", "Source (required)");
+      const displayClaims = el("textarea"); displayClaims.rows = 3; displayClaims.placeholder = L("Affirmations verbatim, une par ligne (optionnelles)", "Verbatim claims, one per line (optional)");
+      const displayImportResult = el("div");
+      displayImportBox.append(
+        field(L("Domaine", "Domain"), displayDomain),
+        field(L("Titre", "Headline"), displayHeadline),
+        field(L("Corps", "Body"), displayBody),
+        field(L("CTA", "CTA"), displayCta),
+        field(L("Format", "Format"), displayFormat),
+        field(L("Plateforme", "Platform"), displayPlatform),
+        field(L("Vignette (jamais récupérée par GTM Growth)", "Thumbnail (never fetched by GTM Growth)"), displayThumbnail),
+        field(L("Page de destination", "Landing page"), displayLanding),
+        field(L("Vue → vu jusqu’au", "First → last seen"), displaySeenBox),
+        field(L("Méthode", "Method"), displayMethod),
+        field(L("Source", "Source"), displaySource),
+        field(L("Affirmations (une par ligne)", "Claims (one per line)"), displayClaims),
+        button(L("Importer le créatif", "Import the creative"), () => {
+          const row = {
+            domain: displayDomain.value,
+            headline: displayHeadline.value,
+            format: displayFormat.value,
+            method: displayMethod.value,
+            source: displaySource.value,
+            firstSeen: displayFirstSeen.value,
+            claims: displayClaims.value.split("\n").map((line) => line.trim()).filter(Boolean),
+          };
+          if (displayBody.value) row.body = displayBody.value;
+          if (displayCta.value) row.cta = displayCta.value;
+          if (displayPlatform.value) row.platform = displayPlatform.value;
+          if (displayThumbnail.value) row.thumbnailUrl = displayThumbnail.value;
+          if (displayLanding.value) row.landingPage = displayLanding.value;
+          if (displayLastSeen.value) row.lastSeen = displayLastSeen.value;
+          run(() => api("/competitor-research/display/creatives/import", { panelId: panel.id, rows: [row] }),
+            (result) => { displayImportResult.replaceChildren(drawDisplayImportResult(result)); runDisplay(); });
+        }),
+        displayImportResult,
+      );
+
+      /* confirmed facts: the operator-declared comparison reference, verbatim with its source */
+      const factsImportBox = el("details");
+      factsImportBox.append(el("summary", "", L("Déclarer un fait confirmé", "Declare a confirmed fact")), el("p", "c-note", L(
+        "Faits confirmés du domaine propre déclarés par vous, verbatim avec leur source : jamais devinés, jamais extraits automatiquement. Ils servent uniquement de référence de comparaison aux affirmations des créatifs ; les doublons sont signalés avec le fait conservé, jamais fusionnés.",
+        "Confirmed facts of your own domain declared by you, verbatim with their source: never guessed, never extracted automatically. They only ever serve as the comparison reference of the creative claims; duplicates are reported with the kept fact, never merged.",
+      )));
+      const factText = el("input"); factText.size = 34; factText.placeholder = L("Fait confirmé verbatim (obligatoire)", "Verbatim confirmed fact (required)");
+      const factSource = el("input"); factSource.size = 22; factSource.placeholder = L("Source (obligatoire)", "Source (required)");
+      const factsImportResult = el("div");
+      factsImportBox.append(
+        field(L("Fait confirmé", "Confirmed fact"), factText),
+        field(L("Source", "Source"), factSource),
+        button(L("Déclarer le fait", "Declare the fact"), () => {
+          run(() => api("/competitor-research/display/facts/import", { panelId: panel.id, rows: [{ factText: factText.value, source: factSource.value }] }),
+            (result) => { factsImportResult.replaceChildren(drawFactsImportResult(result)); runDisplay(); });
+        }),
+        factsImportResult,
+      );
+
+      /* the deterministic creatives view itself: no cohort window, the whole
+       * retained import history, opened by the operator */
+      const displayOutput = el("div");
+      const displayViewBox = el("details");
+      displayViewBox.append(el("summary", "", L("Vue créatifs", "Creatives view")));
+      displayViewBox.append(
+        button(L("Ouvrir la vue créatifs", "Open the creatives view"), () => runDisplay()),
+        displayOutput,
+      );
+
+      function runDisplay() {
+        run(() => api("/competitor-research/display", { panelId: panel.id }), (result) => {
+          displayOutput.replaceChildren(drawDisplayOutput(result));
+        });
+      }
+
+      displayBox.append(displayImportBox, factsImportBox, displayViewBox);
+    }
+
     /* ---- top pages / content gap (toppages-v1): observed pages, gaps only on observed topics, candidates never verdicts ---- */
     const topPagesBox = el("details");
     topPagesBox.open = true;
@@ -871,7 +983,7 @@ export function renderCompetitorResearch({ api, me }) {
 
     topPagesBox.append(topPagesViewBox);
 
-    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, trafficBox, adsBox, plaBox, topPagesBox, computationsBox);
+    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, trafficBox, adsBox, plaBox, displayBox, topPagesBox, computationsBox);
 
     function runGap() {
       if (!setSelect.value) { gapOutput.replaceChildren(note(L("Un ensemble de mots-clés déclaré est requis.", "A declared keyword set is required."))); return; }
@@ -1894,6 +2006,102 @@ export function renderCompetitorResearch({ api, me }) {
       output.append(competitorsCard);
     }
     output.append(note(`${L("Confiance", "Confidence")} : ${unknownCell(data.confidence)} — ${L("moyenne uniquement si chaque domaine déclaré a une observation PLA, sinon faible.", "medium only when every declared domain has a PLA observation, otherwise low.")}`));
+    if (data.note) output.append(note(data.note));
+    return output;
+  };
+
+  const drawDisplayImportResult = (result) => {
+    const wrap = el("div");
+    wrap.append(el("p", "c-note", L(
+      `${result.added} créatif(s) ajouté(s), ${result.claimsAdded ?? 0} affirmation(s) ajoutée(s), ${result.total} créatif(s) conservé(s).`,
+      `${result.added} creative(s) added, ${result.claimsAdded ?? 0} claim(s) added, ${result.total} creative(s) retained.`,
+    )));
+    if (result.sightings?.length) {
+      wrap.append(el("p", "c-note", L("Créatifs revus : une observation datée de plus, le texte verbatim ne change jamais :", "Creatives seen again: one more dated sighting, the verbatim text never changes:")));
+      const list = el("ul", "c-list");
+      for (const sighting of result.sightings) list.append(el("li", "", `${sighting.domain} — ${sighting.headline} — ${sighting.firstSeenAt} → ${sighting.lastSeenAt} (${sighting.sightings} ×)`));
+      wrap.append(list);
+    }
+    if (result.duplicates?.length) {
+      wrap.append(el("p", "c-note", L("Doublons signalés avec le créatif conservé, jamais fusionnés :", "Duplicates reported with the kept creative, never merged:")));
+      const list = el("ul", "c-list");
+      for (const duplicate of result.duplicates) list.append(el("li", "", `${duplicate.headline} — ${duplicate.domain} (${L("créatif conservé", "kept creative")} : ${duplicate.keptCreativeId})`));
+      wrap.append(list);
+    }
+    wrap.append(note(result.note));
+    return wrap;
+  };
+
+  const drawFactsImportResult = (result) => {
+    const wrap = el("div");
+    wrap.append(el("p", "c-note", L(
+      `${result.added} fait(s) confirmé(s) ajouté(s), ${result.total} fait(s) conservé(s).`,
+      `${result.added} confirmed fact(s) added, ${result.total} fact(s) retained.`,
+    )));
+    if (result.duplicates?.length) {
+      wrap.append(el("p", "c-note", L("Doublons signalés avec le fait conservé, jamais fusionnés :", "Duplicates reported with the kept fact, never merged:")));
+      const list = el("ul", "c-list");
+      for (const duplicate of result.duplicates) list.append(el("li", "", `${duplicate.factText} (${L("fait conservé", "kept fact")} : ${duplicate.keptFactId})`));
+      wrap.append(list);
+    }
+    wrap.append(note(result.note));
+    return wrap;
+  };
+
+  /* ---- display output: Unknown card, or the verbatim creative cards with their claims compared to the declared facts ---- */
+  const drawDisplayOutput = (data) => {
+    const output = el("div");
+    output.append(el("h4", "", `${data.metricVersion} · ${L("panneau v", "panel v")}${data.panel?.version ?? "—"}`));
+    if (data.unknownReason) {
+      const unknown = el("section");
+      unknown.append(el("h5", "", L("Créatifs display, vidéo et social", "Display, video and social creatives")));
+      unknown.append(el("p", "", `${L("Créatifs", "Creatives")} : ${L("Inconnu", "Unknown")}`));
+      unknown.append(note(data.unknownReason));
+      output.append(unknown);
+    } else {
+      // Creative cards: verbatim text, dated sighting history, explicit
+      // operator-provided thumbnail, always the source. No spend, no
+      // impressions, no reach is ever estimated here.
+      for (const creative of data.creatives ?? []) {
+        const card = el("section");
+        const unknownCell = (value) => (value === null || value === undefined ? "—" : String(value));
+        card.append(el("h5", "", `${creative.domain}${creative.isOwn ? L(" (nous)", " (us)") : ""} — « ${creative.headline} »`));
+        const list = el("ul", "c-list");
+        if (creative.body) list.append(el("li", "", `${L("corps", "body")} : ${creative.body}`)); // verbatim, never rewritten
+        if (creative.cta) list.append(el("li", "", `CTA : ${creative.cta}`));
+        list.append(el("li", "", `${L("format", "format")} : ${creative.format} · ${L("plateforme", "platform")} : ${unknownCell(creative.platform)}`));
+        list.append(el("li", "", `${L("vignette", "thumbnail")} : ${creative.thumbnailUrl ? creative.thumbnailUrl : L("aucune (jamais récupérée par GTM Growth)", "none (never fetched by GTM Growth)")}`));
+        list.append(el("li", "", `${L("page de destination", "landing page")} : ${unknownCell(creative.landingPage)}`));
+        list.append(el("li", "", `${L("vue", "seen")} : ${creative.firstSeenAt} → ${creative.lastSeenAt} · ${creative.sightings} × ${L("observation", "sighting")} · ${L("méthode", "method")} : ${creative.method} · ${L("source", "source")} : ${creative.source}`));
+        card.append(list);
+        if ((creative.claims ?? []).length) {
+          const claims = el("ul", "c-list");
+          for (const claim of creative.claims) {
+            // A claim is always labelled "claim in a creative, not a verified
+            // fact"; without a covering fact it is flagged for review, never
+            // auto-accused.
+            claims.append(el("li", "", `« ${claim.claimText} » — ${L("affirmation dans un créatif, pas un fait vérifié", "claim in a creative, not a verified fact")} — ${claim.review === "covered" && claim.coveringFact
+              ? `${L("couverte par un fait confirmé", "covered by a confirmed fact")} : « ${claim.coveringFact.factText} » (${claim.coveringFact.source})`
+              : L("aucun fait confirmé ne la couvre : signalée pour relecture, jamais accusée automatiquement", "no confirmed fact covers it: flagged for review, never auto-accused")}`));
+          }
+          card.append(el("p", "c-note", L("Affirmations :", "Claims:")), claims);
+        }
+        output.append(card);
+      }
+      // The operator-declared confirmed facts: the only comparison reference.
+      const factsCard = el("section");
+      factsCard.append(el("h5", "", L("Faits confirmés déclarés (verbatim, avec source)", "Declared confirmed facts (verbatim, with source)")));
+      if ((data.confirmedFacts ?? []).length) {
+        const facts = el("ul", "c-list");
+        for (const fact of data.confirmedFacts) facts.append(el("li", "", `« ${fact.factText} » (${fact.source})`));
+        factsCard.append(facts);
+      } else {
+        factsCard.append(note(L("Aucun fait confirmé déclaré pour l’instant : chaque affirmation reste signalée pour relecture.", "No confirmed fact declared yet: every claim stays flagged for review.")));
+      }
+      output.append(factsCard);
+      output.append(note(`${L("Affirmations", "Claims")} : ${data.claimsCovered ?? 0} ${L("couverte(s)", "covered")} · ${data.claimsForReview ?? 0} ${L("signalée(s) pour relecture", "flagged for review")} — ${L("aucune accusation automatique n’existe dans ce module", "no automatic accusation exists in this module")}.`));
+    }
+    output.append(note(`${L("Confiance", "Confidence")} : ${data.confidence === null || data.confidence === undefined ? L("Inconnu", "Unknown") : data.confidence} — ${L("moyenne uniquement si chaque domaine déclaré a un créatif importé, sinon faible.", "medium only when every declared domain has an imported creative, otherwise low.")}`));
     if (data.note) output.append(note(data.note));
     return output;
   };
