@@ -754,7 +754,97 @@ export function renderCompetitorResearch({ api, me }) {
       adsBox.append(adsImportBox, adsSpendBox, adsViewBox);
     }
 
-    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, trafficBox, adsBox, computationsBox);
+    /* ---- PLA / shopping research (pla-v1): observed product positions, dated prices, verbatim copies, explicit offer mapping ---- */
+    const plaBox = el("details");
+    plaBox.open = true;
+    plaBox.append(el("summary", "", L("PLA / Shopping (pla-v1)", "PLA / Shopping (pla-v1)")));
+    if (!data.adsEnabled) {
+      // The same Phase 2 flag gates the PLA display: no PLA screens at all
+      // while off, only the operator instruction, never a half-enabled
+      // interface.
+      plaBox.append(el("p", "c-note", L(
+        "Module publicitaire non activé : définissez COMPETITOR_ADS_V1=true sur le serveur pour activer les imports et vues PLA (Phase 2 : annonces + PLA). Rien n’est récupéré, aucune donnée PLA n’existe avant cela.",
+        "Advertising module not enabled: set COMPETITOR_ADS_V1=true on the server to enable the PLA imports and views (Phase 2: ads + PLA). Nothing is fetched, no PLA data exists before that.",
+      )));
+    } else {
+      plaBox.append(el("p", "c-note", L(
+        "Positions produits PLA observées avec des prix toujours « observés le [date] via [source] », jamais des prix actuels, jamais rafraîchis en silence. Pour un service sans produit physique, le module cartographie les offres (mode offre) : le mapping est explicite, jamais deviné. Les copies PLA sont conservées verbatim, jamais réécrites ; le recoupement produit est observé avec son dénominateur, jamais une audience. Sans observation, tout reste Unknown, jamais zéro.",
+        "Observed PLA product positions with prices always “observed on [date] via [source]”, never current prices, never silently refreshed. For a service without a physical product the module maps offers (offer mode): the mapping is explicit, never guessed. PLA copies are kept verbatim, never rewritten; the product overlap is observed with its denominator, never an audience. Without an observation everything stays Unknown, never zero.",
+      )));
+
+      /* PLA observation import: operator-triggered, one honest dated row per run */
+      const plaImportBox = el("details");
+      plaImportBox.append(el("summary", "", L("Importer une observation PLA", "Import a PLA observation")), el("p", "c-note", L(
+        "Import autorisé, borné et déclenché par vous (observation Shopping SERP datée, export PLA ou relevé manuel de flux produits) : aucun scraping, aucune collecte autonome. Un prix est toujours « observé le [date] via [source] » : la source est obligatoire. Les copies sont conservées verbatim, jamais réécrites ; les doublons (produit, domaine, date, prix) sont signalés avec l’observation conservée, jamais fusionnés.",
+        "Authorized, bounded import triggered by you (a dated SERP shopping sighting, a PLA export or a manual product feed reading): no scraping, no autonomous collection. A price is always “observed on [date] via [source]”: the source is required. Copies are kept verbatim, never rewritten; duplicates (product, domain, date, price) are reported with the kept observation, never merged.",
+      )));
+      const plaDomain = select([[panel.ownDomain, `${panel.ownDomain} (${L("domaine propre", "own domain")})`], ...panel.competitors.map((competitor) => [competitor.domain, `${competitor.domain} (${L("concurrent", "competitor")})`])], panel.ownDomain, () => {});
+      const plaProduct = el("input"); plaProduct.size = 28; plaProduct.placeholder = L("Produit ou offre (ex. Pack audit DPE)", "Product or offer (e.g. DPE audit pack)");
+      const plaMode = select([["product", L("Produit (Shopping PLA)", "Product (Shopping PLA)")], ["offer", L("Offre (service sans produit physique)", "Offer (service without a physical product)")]], "product", () => {});
+      const plaPriceLow = el("input"); plaPriceLow.setAttribute("type", "number"); plaPriceLow.min = "0"; plaPriceLow.style.width = "90px";
+      const plaPriceHigh = el("input"); plaPriceHigh.setAttribute("type", "number"); plaPriceHigh.min = "0"; plaPriceHigh.style.width = "90px";
+      const plaPriceBox = el("div"); plaPriceBox.style.display = "flex"; plaPriceBox.style.gap = "8px"; plaPriceBox.append(plaPriceLow, plaPriceHigh);
+      const plaCurrency = el("input"); plaCurrency.size = 6; plaCurrency.value = "EUR";
+      const plaObservedAt = el("input"); plaObservedAt.setAttribute("type", "date");
+      const plaSource = el("input"); plaSource.size = 24; plaSource.placeholder = L("Source (obligatoire)", "Source (required)");
+      const plaLanding = el("input"); plaLanding.size = 28; plaLanding.placeholder = L("Page de destination (optionnelle)", "Landing page (optional)");
+      const plaCategory = el("input"); plaCategory.size = 18; plaCategory.placeholder = L("Catégorie (optionnelle)", "Category (optional)");
+      const plaMethod = select([["serp-shopping-import", L("Observation Shopping SERP", "SERP shopping sighting")], ["pla-import", L("Export PLA", "PLA export")], ["product-feed-import", L("Relevé manuel de flux produits", "Manual product feed reading")], ["manual", L("Relevé manuel", "Manual entry")]], "serp-shopping-import", () => {});
+      const plaCopyText = el("input"); plaCopyText.size = 30; plaCopyText.placeholder = L("Copie PLA (optionnelle, verbatim)", "PLA copy (optional, verbatim)");
+      const plaImportResult = el("div");
+      plaImportBox.append(
+        field(L("Produit ou offre", "Product or offer"), plaProduct),
+        field(L("Domaine", "Domain"), plaDomain),
+        field(L("Mode", "Mode"), plaMode),
+        field(L("Prix observé (bas ; haut)", "Observed price (low; high)"), plaPriceBox),
+        field(L("Devise", "Currency"), plaCurrency),
+        field(L("Observé le", "Observed on"), plaObservedAt),
+        field(L("Source", "Source"), plaSource),
+        field(L("Page de destination", "Landing page"), plaLanding),
+        field(L("Catégorie", "Category"), plaCategory),
+        field(L("Méthode", "Method"), plaMethod),
+        field(L("Copie PLA", "PLA copy"), plaCopyText),
+        button(L("Importer l’observation PLA", "Import the PLA observation"), () => {
+          const row = {
+            product: plaProduct.value,
+            domain: plaDomain.value,
+            mode: plaMode.value,
+            priceLow: plaPriceLow.value === "" ? null : Number(plaPriceLow.value),
+            priceHigh: plaPriceHigh.value === "" ? null : Number(plaPriceHigh.value),
+            currency: plaCurrency.value || undefined,
+            observedAt: plaObservedAt.value,
+            method: plaMethod.value,
+            source: plaSource.value,
+          };
+          if (plaLanding.value) row.landingPage = plaLanding.value;
+          if (plaCategory.value) row.category = plaCategory.value;
+          if (plaCopyText.value) row.copyText = plaCopyText.value;
+          run(() => api("/competitor-research/pla/import", { panelId: panel.id, rows: [row] }),
+            (result) => { plaImportResult.replaceChildren(drawPlaImportResult(result)); runPla(); });
+        }),
+        plaImportResult,
+      );
+
+      /* the deterministic PLA / shopping view itself: no cohort window, the
+       * whole retained observation history, opened by the operator */
+      const plaOutput = el("div");
+      const plaViewBox = el("details");
+      plaViewBox.append(el("summary", "", L("Vue PLA", "PLA view")));
+      plaViewBox.append(
+        button(L("Ouvrir la vue PLA", "Open the PLA view"), () => runPla()),
+        plaOutput,
+      );
+
+      function runPla() {
+        run(() => api("/competitor-research/pla", { panelId: panel.id }), (result) => {
+          plaOutput.replaceChildren(drawPlaOutput(result));
+        });
+      }
+
+      plaBox.append(plaImportBox, plaViewBox);
+    }
+
+    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, trafficBox, adsBox, plaBox, computationsBox);
 
     function runGap() {
       if (!setSelect.value) { gapOutput.replaceChildren(note(L("Un ensemble de mots-clés déclaré est requis.", "A declared keyword set is required."))); return; }
@@ -1689,6 +1779,94 @@ export function renderCompetitorResearch({ api, me }) {
       output.append(landingCard);
     }
     output.append(note(`${L("Confiance", "Confidence")} : ${unknownCell(data.summary?.confidence)} — ${L("moyenne uniquement si chaque domaine déclaré a une observation publicitaire dans la fenêtre, sinon faible.", "medium only when every declared domain has a paid observation in the window, otherwise low.")}`));
+    if (data.note) output.append(note(data.note));
+    return output;
+  };
+
+  const drawPlaImportResult = (result) => {
+    const wrap = el("div");
+    wrap.append(el("p", "c-note", L(
+      `${result.added} observation(s) PLA ajoutée(s), ${result.copiesAdded ?? 0} copie(s) ajoutée(s), ${result.total} observation(s) conservée(s).`,
+      `${result.added} PLA observation(s) added, ${result.copiesAdded ?? 0} copy/copies added, ${result.total} observation(s) retained.`,
+    )));
+    if (result.copySightings?.length) {
+      wrap.append(el("p", "c-note", L("Copies revues : une observation datée de plus, le texte verbatim ne change jamais :", "Copies seen again: one more dated sighting, the verbatim text never changes:")));
+      const list = el("ul", "c-list");
+      for (const copy of result.copySightings) list.append(el("li", "", `${copy.domain} — ${copy.copyText} — ${copy.firstSeenAt} → ${copy.lastSeenAt} (${copy.sightings} ×)`));
+      wrap.append(list);
+    }
+    if (result.duplicates?.length) {
+      wrap.append(el("p", "c-note", L("Doublons signalés avec l’observation conservée, jamais fusionnés :", "Duplicates reported with the kept observation, never merged:")));
+      const list = el("ul", "c-list");
+      for (const duplicate of result.duplicates) list.append(el("li", "", `${duplicate.product} — ${duplicate.domain} — ${duplicate.observedAt} (${L("observation conservée", "kept observation")} : ${duplicate.keptObservationId})`));
+      wrap.append(list);
+    }
+    wrap.append(note(result.note));
+    return wrap;
+  };
+
+  /* ---- pla output: Unknown card, or the deterministic observed PLA view ---- */
+  const drawPlaOutput = (data) => {
+    const output = el("div");
+    const unknownCell = (value) => (value === null || value === undefined ? L("Inconnu", "Unknown") : String(value));
+    output.append(el("h4", "", `${data.metricVersion} · ${L("panneau v", "panel v")}${data.panel?.version ?? "—"}`));
+    if (data.unknownReason) {
+      const unknown = el("section");
+      unknown.append(el("h5", "", L("Produits et prix PLA", "PLA products and prices")));
+      unknown.append(el("p", "", `${L("Observations PLA", "PLA observations")} : ${L("Inconnu", "Unknown")}`));
+      unknown.append(note(data.unknownReason));
+      output.append(unknown);
+    } else {
+      // PLA positions: one row per observed (domain, product) pair. The price
+      // is always an observation with its date and source, never a current
+      // price; the offer mode is displayed explicitly, never guessed.
+      const table = el("table", "c-table app-table");
+      const headRow = el("tr");
+      for (const label of [L("Produit / offre", "Product / offer"), L("Domaine", "Domain"), L("Mode", "Mode"), L("Prix observé", "Observed price"), L("Observation", "Observation"), L("Catégorie", "Category"), L("Première → dernière vue", "First → last seen"), L("Page de destination", "Landing page"), L("Copie (preuve)", "Copy (evidence)")]) {
+        const th = el("th", "", label); th.setAttribute("scope", "col"); headRow.append(th);
+      }
+      table.append(headRow);
+      for (const row of data.positions ?? []) {
+        const tr = el("tr");
+        const cell = (value, aria) => { const td = el("td", "", value === null || value === undefined ? "—" : String(value)); if (aria) td.setAttribute("aria-label", aria); return td; };
+        tr.append(cell(row.product), cell(row.domain), cell(row.mode === "offer" ? L("Offre", "Offer") : L("Produit", "Product")));
+        tr.append(cell(`${row.priceLow} → ${row.priceHigh} ${row.currency}`));
+        tr.append(cell(L(`observé le ${row.observedAt} via ${row.source}`, `observed on ${row.observedAt} via ${row.source}`)));
+        tr.append(cell(row.category), cell(`${row.firstSeenAt} → ${row.lastSeenAt}`), cell(row.landingPage), cell(row.copyId));
+        table.append(tr);
+      }
+      output.append(table);
+      output.append(note(L(
+        "« — » = absence d’observation ou de valeur importée, jamais un zéro, jamais une preuve d’absence. Un prix est toujours « observé le [date] via [source] », jamais un prix actuel, jamais rafraîchi en silence.",
+        "“—” = no observation or imported value, never a zero, never a proof of absence. A price is always “observed on [date] via [source]”, never a current price, never silently refreshed.",
+      )));
+      // Verbatim PLA copies: the gallery never rewrites a word.
+      const copiesCard = el("section");
+      copiesCard.append(el("h5", "", L("Copies PLA (verbatim, jamais réécrites)", "PLA copies (verbatim, never rewritten)")));
+      if ((data.copies ?? []).length) {
+        const list = el("ul", "c-list");
+        for (const copy of data.copies) list.append(el("li", "", `${copy.domain} — « ${copy.copyText} » → ${copy.landingPage ?? ""} · ${copy.firstSeenAt} → ${copy.lastSeenAt} · ${copy.sightings} × ${L("observée", "sighted")} · ${L("méthode", "method")} : ${copy.method ?? "—"}`));
+        copiesCard.append(list);
+        copiesCard.append(note(L("Le texte est conservé verbatim avec sa méthode et ses dates : une copie revue gagne une observation datée, il n’est jamais réécrit.", "The text is kept verbatim with its method and dates: a copy seen again gains a dated sighting, it is never rewritten.")));
+      } else {
+        copiesCard.append(note(L("Aucune copie PLA importée pour l’instant.", "No PLA copy imported yet.")));
+      }
+      output.append(copiesCard);
+      // Competitors tab: an observed product overlap, never an audience.
+      const competitorsCard = el("section");
+      competitorsCard.append(el("h5", "", L("Concurrents (recoupement produit observé)", "Competitors (observed product overlap)")));
+      const compList = el("ul", "c-list");
+      for (const row of data.competitors ?? []) {
+        compList.append(el("li", "", `${row.domain}${row.isOwn ? L(" (nous)", " (us)") : ""} — ${L("produits PLA", "PLA products")} : ${unknownCell(row.products)} · ${L("prix observé", "observed price")} : ${row.priceLow === null || row.priceLow === undefined ? L("Inconnu — jamais inventé", "Unknown — never invented") : `${row.priceLow} → ${row.priceHigh} ${row.currency}`} · ${L("partagés avec le domaine propre", "shared with the own domain")} : ${row.sharedWithOwn === null || row.sharedWithOwn === undefined ? L("Inconnu (aucune observation PLA du domaine propre)", "Unknown (no PLA observation of the own domain)") : row.sharedWithOwn} · ${L("uniques", "unique")} : ${unknownCell(row.uniqueProducts)}`));
+      }
+      competitorsCard.append(compList);
+      competitorsCard.append(note(L(
+        "Le recoupement est un recoupement produit observé avec son dénominateur, jamais une part d’audience. Une fourchette de prix sans observation reste Unknown, jamais inventée.",
+        "The overlap is an observed product overlap with its denominator, never an audience share. A price range without an observation stays Unknown, never invented.",
+      )));
+      output.append(competitorsCard);
+    }
+    output.append(note(`${L("Confiance", "Confidence")} : ${unknownCell(data.confidence)} — ${L("moyenne uniquement si chaque domaine déclaré a une observation PLA, sinon faible.", "medium only when every declared domain has a PLA observation, otherwise low.")}`));
     if (data.note) output.append(note(data.note));
     return output;
   };

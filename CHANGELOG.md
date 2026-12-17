@@ -301,6 +301,28 @@
   is exposed to the tenant-scoped competition MCP (`competitor_pla_get`) and
   to member-level console routes; nothing is fetched before an
   operator-triggered import.
+- Competitor Research Studio: PLA / shopping research screens (CR-14): the
+  member-level console UI of the `pla-v1` module behind the same Phase 2
+  `COMPETITOR_ADS_V1` flag — the flag gates the display too, so no PLA screen
+  exists while it is off, only the operator instruction, never a half-enabled
+  interface. The bounded operator-triggered PLA import screen (one honest
+  dated row per run: product or offer, panel domain, explicit product/offer
+  mode — the offer mapping for a service business is declared by the operator,
+  never guessed — observed price range with its currency, observation date and
+  mandatory source, optional landing page, category and verbatim PLA copy)
+  reports the added observations, the verbatim copies with their dated
+  sightings (the text never changes), and the duplicates with the kept
+  observation, never merged. The PLA view screen shows the observed positions
+  where every price is always « observé le [date] via [source] », never a
+  current price, never silently refreshed; the explicit Produit/Offre mode
+  column, the verbatim PLA copy gallery with its sighting history and method,
+  the competitors tab with the observed product overlap and its denominator
+  (Unknown, never a zero overlap, when the own domain has no PLA observation,
+  and no invented price range without an observation), the confidence label
+  (medium only when every declared domain has a PLA observation) and Unknown
+  with its reason when nothing was imported. FR/EN parity, CSP-safe styling,
+  member-level screens over member-level routes; nothing is auto-fetched,
+  every view and every import is triggered by the operator.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —
