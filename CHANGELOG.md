@@ -2,6 +2,33 @@
 
 ## [Unreleased]
 
+### Added
+
+- Competitor Research Studio: position tracking alerts completion (CR-24):
+  the two alert kinds of the position tracking module missing from
+  `position-tracking-v1` are implemented, and the definition is honestly
+  re-versioned `position-tracking-v2` (same rows, new alert outputs; tracking
+  computations are computed on demand, none retained, none rewritten). A
+  **competitor content change** alert fires when a competitor's declared page
+  for a tracked keyword changed between the two strictly comparable windows
+  (same keyword, domain, cohort, method, equal-length windows): the alert
+  names the two operator-imported pages (before → after URL) with the pair's
+  before/after observation evidence — a change under the same URL is
+  unobservable from imports and never guessed, a null declared page never
+  invents one, and the own domain never raises this alert. An **AI SoV drop**
+  alert fires only behind the fail-closed `COMPETITOR_AI_V1` flag (default
+  off): the own Share of Voice over human-validated mentions only
+  (panel-level formula, SoV = own validated mentions / all validated mentions
+  of the window) is computed for each compared window from answers observed
+  inside it; a measured decrease carries explicit before/after numerators and
+  denominators and the validated mention evidence — a rejected mention counts
+  nowhere immediately. No validated mention in a window means no alert, never
+  a claim that the Share of Voice did not drop: the response discloses its
+  `aiSov` coverage (enabled, reason, before/after rationals) so the console
+  can say so, and while the flag is off no AI data is read at all. Alert
+  counts carry the two new kinds and the tracking note states the honest
+  limits of both alerts.
+
 ## [0.24.0] - 2026-12-17
 
 ### Added
