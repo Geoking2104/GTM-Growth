@@ -625,7 +625,136 @@ export function renderCompetitorResearch({ api, me }) {
 
     trafficBox.append(trafficImportBox, marketSizeBox, trafficViewBox);
 
-    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, trafficBox, computationsBox);
+    /* ---- advertising research (ads-v1): paid keywords observed, verbatim copies, spend only imported ---- */
+    const adsBox = el("details");
+    adsBox.open = true;
+    adsBox.append(el("summary", "", L("Publicité (ads-v1)", "Advertising (ads-v1)")));
+    if (!data.adsEnabled) {
+      // The flag gates the display too: no ads screens at all while off, only
+      // the operator instruction, never a half-enabled interface.
+      adsBox.append(el("p", "c-note", L(
+        "Module publicitaire non activé : définissez COMPETITOR_ADS_V1=true sur le serveur pour activer les imports et vues publicitaires. Rien n’est récupéré, aucune donnée publicitaire n’existe avant cela.",
+        "Advertising module not enabled: set COMPETITOR_ADS_V1=true on the server to enable the advertising imports and views. Nothing is fetched, no advertising data exists before that.",
+      )));
+    } else {
+      adsBox.append(el("p", "c-note", L(
+        "Mots-clés payants observés, copies publicitaires conservées verbatim et jamais réécrites (une copie revue gagne une observation datée), dépense uniquement importée avec sa source et sa fourchette, jamais estimée. Un changement de position n’est comparé que sur des fenêtres appariées de même longueur ; sans observation, tout reste Unknown, jamais zéro.",
+        "Observed paid keywords, ad copies kept verbatim and never rewritten (a copy seen again only gains a dated sighting), spend only imported with its source and range, never estimated. A position change is only compared on matched equal windows; without an observation everything stays Unknown, never zero.",
+      )));
+
+      /* paid observation import: operator-triggered, one honest row per run */
+      const adsImportBox = el("details");
+      adsImportBox.append(el("summary", "", L("Importer une observation publicitaire", "Import a paid observation")), el("p", "c-note", L(
+        "Import autorisé, borné et déclenché par vous (observation d’annonce SERP datée, export Google Ads en lecture seule ou relevé manuel de bibliothèque d’annonces) : aucun scraping, aucune collecte autonome. Les copies sont conservées verbatim, jamais réécrites ; les doublons (mot-clé, domaine, date) sont signalés avec l’observation conservée, jamais fusionnés.",
+        "Authorized, bounded import triggered by you (a dated SERP ad sighting, a Google Ads read-only export or a manual ad library reading): no scraping, no autonomous collection. Copies are kept verbatim, never rewritten; duplicates (keyword, domain, date) are reported with the kept observation, never merged.",
+      )));
+      const adsCohort = cohortControls(panel);
+      const adsKeyword = el("input"); adsKeyword.size = 24; adsKeyword.placeholder = L("Mot-clé (ex. essai crm)", "Keyword (e.g. crm trial)");
+      const adsDomain = select([[panel.ownDomain, `${panel.ownDomain} (${L("domaine propre", "own domain")})`], ...panel.competitors.map((competitor) => [competitor.domain, `${competitor.domain} (${L("concurrent", "competitor")})`])], panel.ownDomain, () => {});
+      const adsPosition = el("input"); adsPosition.setAttribute("type", "number"); adsPosition.min = "1"; adsPosition.max = "10"; adsPosition.style.width = "70px";
+      const adsObservedAt = el("input"); adsObservedAt.setAttribute("type", "date");
+      const adsLanding = el("input"); adsLanding.size = 28; adsLanding.placeholder = L("Page de destination (optionnelle)", "Landing page (optional)");
+      const adsMethod = select([["serp-ad-import", L("Observation d’annonce SERP", "SERP ad sighting")], ["google-ads-import", L("Export Google Ads (lecture seule)", "Google Ads export (read-only)")], ["manual", L("Relevé manuel de bibliothèque d’annonces", "Manual ad library reading")]], "serp-ad-import", () => {});
+      const adsHeadline = el("input"); adsHeadline.size = 30; adsHeadline.placeholder = L("Titre de l’annonce (optionnel, verbatim)", "Ad headline (optional, verbatim)");
+      const adsDescription = el("input"); adsDescription.size = 30; adsDescription.placeholder = L("Description de l’annonce (optionnelle, verbatim)", "Ad description (optional, verbatim)");
+      const adsDisplayUrl = el("input"); adsDisplayUrl.size = 20; adsDisplayUrl.placeholder = L("URL affichée (optionnelle)", "Display URL (optional)");
+      const adsImportResult = el("div");
+      adsImportBox.append(
+        adsCohort.box,
+        field(L("Mot-clé", "Keyword"), adsKeyword),
+        field(L("Domaine", "Domain"), adsDomain),
+        field(L("Position payante (1-10)", "Paid position (1-10)"), adsPosition),
+        field(L("Observée le", "Observed on"), adsObservedAt),
+        field(L("Page de destination", "Landing page"), adsLanding),
+        field(L("Méthode", "Method"), adsMethod),
+        field(L("Titre de l’annonce", "Ad headline"), adsHeadline),
+        field(L("Description de l’annonce", "Ad description"), adsDescription),
+        field(L("URL affichée", "Display URL"), adsDisplayUrl),
+        button(L("Importer l’observation publicitaire", "Import the paid observation"), () => {
+          const row = {
+            keyword: adsKeyword.value,
+            domain: adsDomain.value,
+            position: adsPosition.value === "" ? null : Number(adsPosition.value),
+            observedAt: adsObservedAt.value,
+            method: adsMethod.value,
+          };
+          if (adsLanding.value) row.landingPage = adsLanding.value;
+          if (adsHeadline.value) row.headline = adsHeadline.value;
+          if (adsDescription.value) row.description = adsDescription.value;
+          if (adsDisplayUrl.value) row.displayUrl = adsDisplayUrl.value;
+          run(() => api("/competitor-research/ads/import", { panelId: panel.id, ...adsCohort.values(), rows: [row] }),
+            (result) => { adsImportResult.replaceChildren(drawAdsImportResult(result)); runAds(); });
+        }),
+        adsImportResult,
+      );
+
+      /* spend import: only ever imported, never estimated */
+      const adsSpendBox = el("details");
+      adsSpendBox.append(el("summary", "", L("Importer une dépense publicitaire", "Import an ad spend")), el("p", "c-note", L(
+        "La dépense n’est jamais estimée par GTM Growth : elle n’existe qu’importée, en fourchette, avec sa source, sa période et sa devise. Sans import, elle reste Unknown, aucun montant n’est inventé.",
+        "Spend is never estimated by GTM Growth: it only exists imported, as a range, with its source, period and currency. Without an import it stays Unknown, no amount is invented.",
+      )));
+      const adsSpendDomain = select([[panel.ownDomain, `${panel.ownDomain} (${L("domaine propre", "own domain")})`], ...panel.competitors.map((competitor) => [competitor.domain, `${competitor.domain} (${L("concurrent", "competitor")})`])], panel.ownDomain, () => {});
+      const adsSpendLow = el("input"); adsSpendLow.setAttribute("type", "number"); adsSpendLow.min = "0"; adsSpendLow.style.width = "90px";
+      const adsSpendHigh = el("input"); adsSpendHigh.setAttribute("type", "number"); adsSpendHigh.min = "0"; adsSpendHigh.style.width = "90px";
+      const spendRangeBox = el("div"); spendRangeBox.style.display = "flex"; spendRangeBox.style.gap = "8px"; spendRangeBox.append(adsSpendLow, adsSpendHigh);
+      const adsCurrency = el("input"); adsCurrency.size = 6; adsCurrency.value = "EUR";
+      const adsSpendStart = el("input"); adsSpendStart.setAttribute("type", "date");
+      const adsSpendEnd = el("input"); adsSpendEnd.setAttribute("type", "date");
+      const spendPeriodBox = el("div"); spendPeriodBox.style.display = "flex"; spendPeriodBox.style.gap = "8px"; spendPeriodBox.append(adsSpendStart, adsSpendEnd);
+      const adsSpendSource = el("input"); adsSpendSource.size = 24; adsSpendSource.placeholder = L("Source (obligatoire)", "Source (required)");
+      const adsSpendConfidence = select([["low", L("faible", "low")], ["medium", L("moyenne", "medium")], ["high", L("haute", "high")]], "low", () => {});
+      const adsSpendResult = el("div");
+      adsSpendBox.append(
+        field(L("Domaine", "Domain"), adsSpendDomain),
+        field(L("Fourchette de dépense (bas ; haut)", "Spend range (low; high)"), spendRangeBox),
+        field(L("Devise", "Currency"), adsCurrency),
+        field(L("Période (du → au)", "Period (from → to)"), spendPeriodBox),
+        field(L("Source", "Source"), adsSpendSource),
+        field(L("Confiance", "Confidence"), adsSpendConfidence),
+        button(L("Importer la dépense", "Import the spend"), () => {
+          run(() => api("/competitor-research/ads/spend/import", {
+            panelId: panel.id,
+            domain: adsSpendDomain.value,
+            spendLow: adsSpendLow.value === "" ? null : Number(adsSpendLow.value),
+            spendHigh: adsSpendHigh.value === "" ? null : Number(adsSpendHigh.value),
+            currency: adsCurrency.value || undefined,
+            periodStart: adsSpendStart.value,
+            periodEnd: adsSpendEnd.value,
+            source: adsSpendSource.value,
+            confidence: adsSpendConfidence.value,
+          }), (result) => { adsSpendResult.replaceChildren(drawAdSpendImportResult(result)); runAds(); });
+        }),
+        adsSpendResult,
+      );
+
+      /* the deterministic advertising view itself */
+      const adsViewCohort = cohortControls(panel);
+      const adsPreviousStart = el("input"); adsPreviousStart.setAttribute("type", "date");
+      const adsPreviousEnd = el("input"); adsPreviousEnd.setAttribute("type", "date");
+      const adsPreviousBox = el("div"); adsPreviousBox.style.display = "flex"; adsPreviousBox.style.gap = "8px"; adsPreviousBox.append(adsPreviousStart, adsPreviousEnd);
+      const adsOutput = el("div");
+      const adsViewBox = el("details");
+      adsViewBox.append(el("summary", "", L("Vue publicitaire", "Advertising view")));
+      adsViewBox.append(
+        adsViewCohort.box,
+        field(L("Fenêtre précédente (optionnelle, même longueur)", "Previous window (optional, same length)"), adsPreviousBox),
+        button(L("Ouvrir la vue publicitaire", "Open the advertising view"), () => runAds()),
+        adsOutput,
+      );
+
+      function runAds() {
+        const body = { panelId: panel.id, ...adsViewCohort.values() };
+        if (adsPreviousStart.value && adsPreviousEnd.value) { body.previousWindowStart = adsPreviousStart.value; body.previousWindowEnd = adsPreviousEnd.value; }
+        run(() => api("/competitor-research/ads", body), (result) => {
+          adsOutput.replaceChildren(drawAdsOutput(result, { fillCohort: (c) => adsViewCohort.fill(c), rerun: runAds }));
+        });
+      }
+
+      adsBox.append(adsImportBox, adsSpendBox, adsViewBox);
+    }
+
+    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, trafficBox, adsBox, computationsBox);
 
     function runGap() {
       if (!setSelect.value) { gapOutput.replaceChildren(note(L("Un ensemble de mots-clés déclaré est requis.", "A declared keyword set is required."))); return; }
@@ -1437,6 +1566,129 @@ export function renderCompetitorResearch({ api, me }) {
     marketCard.append(note(L("Le recoupement est un recoupement observé de mots-clés et de domaines référents, jamais une audience réelle.", "The overlap is an observed overlap of keywords and referring domains, never a real audience.")));
     output.append(marketCard);
     output.append(note(`${L("Confiance", "Confidence")} : ${unknownCell(data.summary?.confidence)} — ${L("moyenne uniquement si chaque côté déclaré a un relevé dans une seule fenêtre identique, sinon faible.", "medium only when every declared side has a record in one identical window, otherwise low.")}`));
+    if (data.note) output.append(note(data.note));
+    return output;
+  };
+
+  /* ---- ads import result: verbatim copies, dated sightings, duplicates reported ---- */
+  const drawAdsImportResult = (result) => {
+    const wrap = el("div");
+    wrap.append(el("p", "c-note", L(
+      `${result.added} observation(s) publicitaire(s) ajoutée(s), ${result.copiesAdded ?? 0} copie(s) ajoutée(s), ${result.total} observation(s) conservée(s).`,
+      `${result.added} paid observation(s) added, ${result.copiesAdded ?? 0} copy/copies added, ${result.total} observation(s) retained.`,
+    )));
+    if (result.copySightings?.length) {
+      wrap.append(el("p", "c-note", L("Copies revues : une observation datée de plus, le texte verbatim ne change jamais :", "Copies seen again: one more dated sighting, the verbatim text never changes:")));
+      const list = el("ul", "c-list");
+      for (const copy of result.copySightings) list.append(el("li", "", `${copy.domain} — ${copy.headline} — ${copy.firstSeenAt} → ${copy.lastSeenAt} (${copy.sightings} ×)`));
+      wrap.append(list);
+    }
+    if (result.duplicates?.length) {
+      wrap.append(el("p", "c-note", L("Doublons signalés avec l’observation conservée, jamais fusionnés :", "Duplicates reported with the kept observation, never merged:")));
+      const list = el("ul", "c-list");
+      for (const duplicate of result.duplicates) list.append(el("li", "", `${duplicate.keyword} — ${duplicate.domain} — ${duplicate.observedAt} (${L("observation conservée", "kept observation")} : ${duplicate.keptObservationId})`));
+      wrap.append(list);
+    }
+    wrap.append(note(result.note));
+    return wrap;
+  };
+
+  const drawAdSpendImportResult = (result) => {
+    const wrap = el("div");
+    const spend = result.spend;
+    wrap.append(el("p", "c-note", L(
+      `Dépense importée : ${spend.domain} — ${spend.spendLow} → ${spend.spendHigh} ${spend.currency} · ${spend.periodStart} → ${spend.periodEnd} · ${L("source", "source")} : ${spend.source}.`,
+      `Spend imported: ${spend.domain} — ${spend.spendLow} → ${spend.spendHigh} ${spend.currency} · ${spend.periodStart} → ${spend.periodEnd} · source: ${spend.source}.`,
+    )));
+    wrap.append(note(result.note));
+    return wrap;
+  };
+
+  /* ---- ads output: refusal card, Unknown card, or the deterministic advertising view ---- */
+  const drawAdsOutput = (data, helpers) => {
+    const output = el("div");
+    if (data.refused) {
+      const refusal = el("section");
+      refusal.append(el("h4", "", L("Vue refusée : fenêtres non appariées", "View refused: unmatched windows")));
+      const list = el("ul", "c-list");
+      for (const reason of data.incompatibilities ?? []) list.append(el("li", "", reason));
+      refusal.append(list);
+      if (data.observedCohort && helpers.fillCohort) refusal.append(button(L("Utiliser la cohorte observée", "Use the observed cohort"), () => { helpers.fillCohort(data.observedCohort); if (helpers.rerun) helpers.rerun(); }));
+      refusal.append(note(L("La vue publicitaire est refusée avec les incompatibilités listées, jamais fusionnée ; une fenêtre précédente sans import est un refus, jamais des zéros.", "The advertising view is refused with the incompatibilities listed, never merged; a previous window without an import is a refusal, never zeros.")));
+      if (data.note) refusal.append(note(data.note));
+      output.append(refusal);
+      return output;
+    }
+    const unknownCell = (value) => (value === null || value === undefined ? L("Inconnu", "Unknown") : String(value));
+    const cohort = data.cohort;
+    const previous = data.previousCohort;
+    output.append(el("h4", "", `${data.metricVersion} · ${cohort ? `${cohort.engine} · ${cohort.market} · ${cohort.locale} · ${cohort.device} · top ${cohort.depth} · ${cohort.windowStart} → ${cohort.windowEnd}` : L("aucune fenêtre d’observations publicitaires retenue", "no retained ad observation window")} · ${L("fenêtre précédente", "previous window")} : ${previous ? `${previous.windowStart} → ${previous.windowEnd}` : L("aucune", "none")} · ${L("panneau v", "panel v")}${data.panel?.version ?? "—"}`));
+    if (data.unknownReason) {
+      const unknown = el("section");
+      unknown.append(el("h5", "", L("Mots-clés payants", "Paid keywords")));
+      unknown.append(el("p", "", `${L("Observations publicitaires", "Paid observations")} : ${L("Inconnu", "Unknown")}`));
+      unknown.append(note(data.unknownReason));
+      output.append(unknown);
+    } else {
+      // Paid keywords: one row per observed (domain, keyword) pair; a change
+      // only exists on a matched equal window, never across a gap.
+      const table = el("table", "c-table app-table");
+      const headRow = el("tr");
+      for (const label of [L("Mot-clé", "Keyword"), L("Domaine", "Domain"), L("Position payante", "Paid position"), L("Précédente", "Previous"), L("Variation", "Change"), L("Première → dernière vue", "First → last seen"), L("Page de destination", "Landing page"), L("Copie (preuve)", "Copy (evidence)")]) {
+        const th = el("th", "", label); th.setAttribute("scope", "col"); headRow.append(th);
+      }
+      table.append(headRow);
+      for (const row of data.paidKeywords ?? []) {
+        const tr = el("tr");
+        const cell = (value, aria) => { const td = el("td", "", value === null || value === undefined ? "—" : String(value)); if (aria) td.setAttribute("aria-label", aria); return td; };
+        tr.append(cell(row.keyword), cell(row.domain), cell(row.position), cell(row.previousPosition));
+        tr.append(row.positionChange === null || row.positionChange === undefined
+          ? cell(null, L("paire non appariée : jamais un zéro, jamais une preuve", "unmatched pair: never a zero, never a proof"))
+          : cell(row.positionChange > 0 ? `+${row.positionChange}` : String(row.positionChange)));
+        tr.append(cell(row.firstSeenAt && row.lastSeenAt ? `${row.firstSeenAt} → ${row.lastSeenAt}` : null));
+        tr.append(cell(row.landingPage), cell(row.adCopyId));
+        table.append(tr);
+      }
+      output.append(table);
+      output.append(note(L(
+        "« — » = absence de paire appariée ou d’observation, jamais un zéro, jamais une preuve d’absence. Une variation positive est un gain de positions payantes observé sur des fenêtres égales appariées, jamais une affirmation de causalité.",
+        "“—” = no matched pair or observation, never a zero, never a proof of absence. A positive change is an observed paid-position gain on matched equal windows, never a causal claim.",
+      )));
+      // Verbatim ad copies: the gallery never rewrites a word.
+      const copiesCard = el("section");
+      copiesCard.append(el("h5", "", L("Copies publicitaires (verbatim, jamais réécrites)", "Ad copies (verbatim, never rewritten)")));
+      if ((data.adCopies ?? []).length) {
+        const list = el("ul", "c-list");
+        for (const copy of data.adCopies) list.append(el("li", "", `${copy.domain} — « ${copy.headline} » — ${copy.description ?? ""} — ${copy.displayUrl ?? ""} → ${copy.landingPage ?? ""} · ${copy.firstSeenAt} → ${copy.lastSeenAt} · ${copy.sightings} × ${L("observée", "sighted")} · ${L("méthode", "method")} : ${copy.method ?? "—"}`));
+        copiesCard.append(list);
+        copiesCard.append(note(L("Le texte est conservé verbatim avec sa méthode et ses dates : une copie revue gagne une observation datée, il n’est jamais réécrit.", "The text is kept verbatim with its method and dates: a copy seen again gains a dated sighting, it is never rewritten.")));
+      } else {
+        copiesCard.append(note(L("Aucune copie publicitaire importée pour l’instant.", "No ad copy imported yet.")));
+      }
+      output.append(copiesCard);
+      // Competitors tab: an observed paid keyword overlap, never an audience.
+      const competitorsCard = el("section");
+      competitorsCard.append(el("h5", "", L("Concurrents (recoupement de mots-clés payants observé)", "Competitors (observed paid keyword overlap)")));
+      const compList = el("ul", "c-list");
+      for (const row of data.competitors ?? []) {
+        compList.append(el("li", "", `${row.domain}${row.isOwn ? L(" (nous)", " (us)") : ""} — ${L("mots-clés payants", "paid keywords")} : ${unknownCell(row.paidKeywords)} · ${L("partagés avec le domaine propre", "shared with the own domain")} : ${row.sharedWithOwn === null || row.sharedWithOwn === undefined ? L("Inconnu (aucune observation payante du domaine propre)", "Unknown (no paid observation of the own domain)") : row.sharedWithOwn} · ${L("uniques", "unique")} : ${unknownCell(row.uniqueKeywords)} · ${L("dépense", "spend")} : ${row.spend ? `${row.spend.spendLow} → ${row.spend.spendHigh} ${row.spend.currency} (${row.spend.source}, ${row.spend.periodStart} → ${row.spend.periodEnd})` : L("Inconnue — jamais estimée", "Unknown — never estimated")}`));
+      }
+      competitorsCard.append(compList);
+      competitorsCard.append(note(L("Le recoupement est un recoupement observé de mots-clés payants avec son dénominateur, jamais une part d’audience. La dépense n’est jamais estimée : elle n’existe qu’importée avec sa source et sa fourchette.", "The overlap is an observed paid keyword overlap with its denominator, never an audience share. Spend is never estimated: it only exists imported with its source and range.")));
+      output.append(competitorsCard);
+      // Landing pages: observed keyword and copy counts, never an invented page.
+      const landingCard = el("section");
+      landingCard.append(el("h5", "", L("Pages de destination observées", "Observed landing pages")));
+      if ((data.landingPages ?? []).length) {
+        const list = el("ul", "c-list");
+        for (const page of data.landingPages) list.append(el("li", "", `${page.landingPage} — ${page.domains.join(", ")} — ${page.paidKeywords} ${L("mot(s)-clé(s) payant(s)", "paid keyword(s)")} — ${page.adCopies} ${L("copie(s)", "copie(s)")} — ${L("dernière vue", "last seen")} ${page.lastSeenAt}`));
+        landingCard.append(list);
+      } else {
+        landingCard.append(note(L("Aucune page de destination observée pour l’instant.", "No landing page observed yet.")));
+      }
+      output.append(landingCard);
+    }
+    output.append(note(`${L("Confiance", "Confidence")} : ${unknownCell(data.summary?.confidence)} — ${L("moyenne uniquement si chaque domaine déclaré a une observation publicitaire dans la fenêtre, sinon faible.", "medium only when every declared domain has a paid observation in the window, otherwise low.")}`));
     if (data.note) output.append(note(data.note));
     return output;
   };

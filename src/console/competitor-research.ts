@@ -1207,6 +1207,9 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
         panel,
         cohorts: listPanelCohorts(tenant.id, id),
         computations: listGapComputations(tenant.id, id),
+        // The advertising screens are only drawn when the module flag is on:
+        // the flag gates the display too, never a half-enabled interface.
+        adsEnabled: adsFlagEnabled(),
         note: panel.status === "archived"
           ? "Panneau archivé (suppression douce) : les preuves et calculs conservés restent consultables, aucune nouvelle comparaison."
           : PANEL_NOTE,
