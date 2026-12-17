@@ -27,6 +27,8 @@ import {
   OBSERVATION_IMPORT_MAX,
   ADS_IMPORT_MAX,
   ADS_METRIC_VERSION,
+  PLA_IMPORT_MAX,
+  PLA_METRIC_VERSION,
   POSITION_TRACKING_METRIC_VERSION,
   TRAFFIC_IMPORT_MAX,
   TRAFFIC_MARKET_METRIC_VERSION,
@@ -35,12 +37,15 @@ import {
   importAdSpend,
   importBacklinkEdges,
   importMarketSize,
+  importPlaObservations,
   importTrafficRecords,
   listBacklinkProspects,
   listAdCohorts,
   listAdCopies,
   listAdObservations,
   listAdSpends,
+  listPlaCopies,
+  listPlaObservations,
   listMarketSizes,
   listPanelBacklinks,
   listPanelMethodCohorts,
@@ -72,6 +77,10 @@ import {
   type AdObservationRow,
   type AdSpendRow,
   type AdsMethod,
+  type PlaCopyRow,
+  type PlaObservationInput,
+  type PlaObservationRow,
+  type PlaMethod,
   type FeasibilityKind,
   type GapType,
   type IntentKind,
@@ -1135,6 +1144,142 @@ export function computeAds(input: {
   };
 }
 
+/* ---------------- pla-v1 engine (CR-13) ---------------- */
+
+/** One PLA position: the latest retained observation of one (domain, product)
+ * pair. The price is the observed range with its observation date and source:
+ * always "Observed on [date] via [source]", never a current price. */
+export interface PlaPositionRow {
+  domain: string;
+  product: string;
+  norm: string;
+  mode: "product" | "offer";
+  priceLow: number;
+  priceHigh: number;
+  currency: string;
+  observedAt: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  method: PlaMethod;
+  source: string;
+  landingPage: string | null;
+  category: string | null;
+  copyId: string | null;
+}
+
+/** PLA competitors tab: observed product counts and observed price ranges.
+ * sharedWithOwn is null when the own domain has no PLA observation: an absent
+ * own side is never a zero overlap. */
+export interface PlaCompetitorRow {
+  domain: string;
+  isOwn: boolean;
+  products: number;
+  /** Observed price range across the domain's observed products, or null without observation. */
+  priceLow: number | null;
+  priceHigh: number | null;
+  currency: string | null;
+  sharedWithOwn: number | null;
+  uniqueProducts: number | null;
+}
+
+export interface PlaComputation {
+  computationId: string;
+  panelId: string;
+  panelVersion: number;
+  metricVersion: string;
+  positions: PlaPositionRow[];
+  competitors: PlaCompetitorRow[];
+  copies: PlaCopyRow[];
+  unknownReason: string | null;
+  confidence: "low" | "medium";
+  summary: { observations: number; copies: number };
+}
+
+/** Deterministic PLA / shopping research (`pla-v1`): observed product
+ * positions with their observed prices (a price is always an observation
+ * with its date and source, never a current price), the observed product
+ * overlap between panel domains and the verbatim PLA copy gallery. For a
+ * service business the same engine maps offers (mode "offer"): the mapping is
+ * explicit, never guessed. An unobserved side stays Unknown, never zero. */
+export function computePla(input: {
+  panel: CompetitorPanelRow;
+  observations: PlaObservationRow[];
+  copies: PlaCopyRow[];
+}): PlaComputation {
+  const panel = input.panel;
+  const domains = [panel.ownDomain, ...panel.competitors.map((c) => c.domain)];
+  // Latest retained observation per (domain, product) pair.
+  const latest = new Map<string, PlaObservationRow>();
+  for (const obs of [...input.observations].sort((a, b) => a.observedAt.localeCompare(b.observedAt) || a.observationId.localeCompare(b.observationId))) {
+    latest.set(`${obs.domain}|${obs.norm}`, obs);
+  }
+  const positions: PlaPositionRow[] = [...latest.entries()].map(([, obs]) => {
+    const seen = input.observations.filter((o) => o.domain === obs.domain && o.norm === obs.norm);
+    const firstSeenAt = seen.reduce((min, o) => (o.observedAt < min ? o.observedAt : min), seen[0].observedAt);
+    const lastSeenAt = seen.reduce((max, o) => (o.observedAt > max ? o.observedAt : max), seen[0].observedAt);
+    return {
+      domain: obs.domain,
+      product: obs.product,
+      norm: obs.norm,
+      mode: obs.mode,
+      priceLow: obs.priceLow,
+      priceHigh: obs.priceHigh,
+      currency: obs.currency,
+      observedAt: obs.observedAt,
+      firstSeenAt,
+      lastSeenAt,
+      method: obs.method,
+      source: obs.source, // every displayed price carries its observation source
+      landingPage: obs.landingPage,
+      category: obs.category,
+      copyId: obs.copyId,
+    };
+  }).sort((a, b) => a.domain.localeCompare(b.domain) || a.product.localeCompare(b.product));
+  // Observed product sets per domain: the denominator of the overlap.
+  const normsByDomain = new Map<string, Set<string>>(domains.map((d): [string, Set<string>] => [d, new Set()]));
+  const latestByDomain = new Map<string, PlaObservationRow>();
+  for (const obs of input.observations) {
+    normsByDomain.get(obs.domain)!.add(obs.norm);
+    const current = latestByDomain.get(obs.domain);
+    if (!current || obs.observedAt > current.observedAt) latestByDomain.set(obs.domain, obs);
+  }
+  const ownNorms = normsByDomain.get(panel.ownDomain)!;
+  const ownHasPla = ownNorms.size > 0;
+  const competitors: PlaCompetitorRow[] = domains.map((domain) => {
+    const norms = normsByDomain.get(domain)!;
+    const rows = input.observations.filter((o) => o.domain === domain);
+    const observed = rows.length > 0;
+    const shared = ownHasPla ? [...norms].filter((norm) => ownNorms.has(norm)).length : null;
+    return {
+      domain,
+      isOwn: domain === panel.ownDomain,
+      products: norms.size,
+      // An observed price range, or null without observation: never invented.
+      priceLow: observed ? Math.min(...rows.map((o) => o.priceLow)) : null,
+      priceHigh: observed ? Math.max(...rows.map((o) => o.priceHigh)) : null,
+      currency: observed ? (latestByDomain.get(domain)?.currency ?? null) : null,
+      sharedWithOwn: shared,
+      uniqueProducts: shared !== null ? norms.size - shared : null,
+    };
+  });
+  const anyObservations = input.observations.length > 0;
+  const everyDomainObserved = domains.every((domain) => normsByDomain.get(domain)!.size > 0);
+  return {
+    computationId: hash(`${panel.id}|${panel.version}|pla|${input.observations.length}|${input.copies.length}`).slice(0, 32),
+    panelId: panel.id,
+    panelVersion: panel.version,
+    metricVersion: PLA_METRIC_VERSION,
+    positions,
+    competitors,
+    // Verbatim gallery: every retained copy with its sighting history, latest
+    // sighting first. The text never changes after import.
+    copies: [...input.copies].sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt) || a.copyId.localeCompare(b.copyId)),
+    unknownReason: anyObservations ? null : "aucune observation PLA importée : les produits et les prix restent Unknown, jamais zéro, jamais devinés",
+    confidence: anyObservations && everyDomainObserved ? "medium" : "low",
+    summary: { observations: input.observations.length, copies: input.copies.length },
+  };
+}
+
 /* ---------------- console routes ---------------- */
 
 const tenantOf = (ctx: HandlerContext) => {
@@ -1157,6 +1302,8 @@ const TRAFFIC_MARKET_NOTE = "Trafic et marché calculés en local à partir des 
 const ADS_IMPORT_NOTE = "Import publicitaire autorisé, borné et déclenché par vous (observation d’annonce SERP datée, export Google Ads en lecture seule ou relevé manuel de bibliothèque d’annonces) : aucun scraping, aucune collecte autonome. Les copies publicitaires sont conservées verbatim avec leur méthode et leurs dates, jamais réécrites ; une copie revue gagne une observation datée, son texte ne change jamais. Les doublons (mot-clé, domaine, date) sont signalés avec l’observation conservée, jamais fusionnés. La dépense n’est jamais estimée par GTM Growth : elle n’existe qu’importée, avec sa source et sa fourchette.";
 const ADS_SPEND_NOTE = "Dépense publicitaire importée en fourchette avec sa source, sa période et sa devise : jamais estimée par GTM Growth, jamais présentée comme mesurée. Sans import, la dépense reste Unknown, aucun montant n’est inventé.";
 const ADS_NOTE = "Vue publicitaire calculée en local à partir des observations importées : mots-clés payants observés, copies verbatim jamais réécrites sans approbation, pages de destination observées. Le changement de position n’est comparé que sur des fenêtres appariées de même longueur (même domaine, même mot-clé) : une paire non appariée reste Unknown, jamais zéro. Le recoupement de mots-clés payants est un recoupement observé avec son dénominateur, jamais une part d’audience. La dépense n’est jamais estimée : elle n’apparaît qu’importée avec sa source et sa fourchette. Le module publicitaire est derrière le drapeau COMPETITOR_ADS_V1, désactivé par défaut.";
+const PLA_IMPORT_NOTE = "Import PLA autorisé, borné et déclenché par vous (observation Shopping SERP datée, export PLA ou relevé manuel de flux produits) : aucun scraping, aucune collecte autonome. Un prix est toujours « observé le [date] via [source] », jamais un prix actuel, jamais rafraîchi en silence. Pour un service sans produit physique, le module cartographie les offres (mode offre) : le mapping est explicite, jamais deviné. Les copies PLA sont conservées verbatim, jamais réécrites ; les doublons (produit, domaine, date, prix) sont signalés avec l’observation conservée, jamais fusionnés.";
+const PLA_NOTE = "Vue PLA calculée en local à partir des observations importées : positions produits avec prix observés (toujours « observé le [date] via [source] », jamais un prix actuel), recoupement produit observé avec son dénominateur (jamais une audience), copies verbatim jamais réécrites. Sans observation, tout reste Unknown, jamais zéro. Le module PLA vit derrière le drapeau COMPETITOR_ADS_V1 (Phase 2 : annonces + PLA), désactivé par défaut.";
 
 /** Cohort from the request body, falling back to the panel's declared
  * engine/market/locale/device/depth when the request is less specific. */
@@ -1980,6 +2127,71 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
         observedCohorts: adCohorts.map((c) => c.cohort),
         ...computation, // carries metricVersion: ADS_METRIC_VERSION
         note: ADS_NOTE,
+      };
+    } },
+
+    /** Bounded PLA import (flag-gated): SERP shopping sightings, PLA exports
+     * or manual product feed readings. Every row carries its observation date
+     * and its source: a price is always "Observed on [date] via [source]",
+     * never a current price. Copies are stored verbatim; duplicates are
+     * reported with the retained observation, never merged. */
+    { path: "/competitor-research/pla/import", needsUrl: false, handler: async (ctx) => {
+      if (!adsFlagEnabled()) throw new Error("Module publicitaire non activé : définissez COMPETITOR_ADS_V1=true pour activer les imports et vues PLA (désactivé par défaut).");
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const rawRows = Array.isArray(ctx.body.rows) ? (ctx.body.rows as unknown[]) : [];
+      if (!rawRows.length) throw new Error("Au moins une observation PLA est requise.");
+      if (rawRows.length > PLA_IMPORT_MAX) throw new Error(`${PLA_IMPORT_MAX} observations PLA maximum par import.`);
+      const rows: PlaObservationInput[] = rawRows.map((raw) => {
+        const row = (typeof raw === "string" ? { product: raw } : raw) as Record<string, unknown>;
+        const product = typeof row.product === "string" ? row.product : "";
+        if (!product.trim()) throw new Error("Produit ou offre requis pour chaque observation PLA.");
+        const method = typeof row.method === "string" ? row.method : "serp-shopping-import";
+        if (!["serp-shopping-import", "pla-import", "product-feed-import", "manual"].includes(method)) throw new Error("Méthode PLA non autorisée (serp-shopping-import, pla-import, product-feed-import ou manual).");
+        return {
+          product,
+          domain: typeof row.domain === "string" ? row.domain : "",
+          priceLow: row.priceLow,
+          priceHigh: row.priceHigh,
+          currency: typeof row.currency === "string" ? row.currency : undefined,
+          observedAt: typeof row.observedAt === "string" ? row.observedAt : "",
+          method: method as PlaMethod,
+          source: typeof row.source === "string" ? row.source : "",
+          landingPage: typeof row.landingPage === "string" ? row.landingPage : undefined,
+          copyText: typeof row.copyText === "string" ? row.copyText : undefined,
+          category: typeof row.category === "string" ? row.category : undefined,
+          mode: typeof row.mode === "string" ? row.mode : undefined,
+        };
+      });
+      const result = importPlaObservations(tenant.id, panelId, rows, ctx.user?.sub ?? null);
+      return {
+        ...result,
+        note: PLA_IMPORT_NOTE,
+      };
+    } },
+
+    /** Deterministic PLA / shopping research view (`pla-v1`, flag-gated):
+     * observed product positions with observed prices, the observed product
+     * overlap between panel domains and the verbatim PLA copy gallery. A
+     * price is always an observation with its date and source, never a
+     * current price; without an import the view answers Unknown, never zero. */
+    { path: "/competitor-research/pla", needsUrl: false, handler: async (ctx) => {
+      if (!adsFlagEnabled()) throw new Error("Module publicitaire non activé : définissez COMPETITOR_ADS_V1=true pour activer les imports et vues PLA (désactivé par défaut).");
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const panel = getCompetitorPanel(tenant.id, panelId);
+      if (panel.status !== "active") throw new Error("Panneau archivé : les preuves et calculs conservés restent consultables, aucune nouvelle comparaison.");
+      const computation = computePla({
+        panel,
+        observations: listPlaObservations(tenant.id, panelId),
+        copies: listPlaCopies(tenant.id, panelId),
+      });
+      return {
+        panel: { id: panel.id, version: panel.version, ownDomain: panel.ownDomain, competitors: panel.competitors.map((c) => c.domain) },
+        ...computation, // carries metricVersion: PLA_METRIC_VERSION
+        note: PLA_NOTE,
       };
     } },
   ];

@@ -276,6 +276,31 @@
   observed cohort; nothing is auto-fetched, every view and every import is
   triggered by the operator. FR/EN parity, CSP-safe styling, member-level
   screens over member-level routes.
+- Competitor Research Studio: PLA / shopping research backend (CR-13): a
+  versioned (`pla-v1`) deterministic PLA module behind the same Phase 2
+  `COMPETITOR_ADS_V1` flag (ads + PLA ship together): a bounded
+  operator-triggered PLA import (SERP shopping sighting, PLA export or manual
+  product feed reading — no scraping, no autonomous collection) of observed
+  products or offers per panel domain, where every row requires its
+  observation date and its source: a price is always « observed le [date] via
+  [source] », never a current price, never silently refreshed. The price is
+  stored as the observed range (a point is a range with equal bounds) with
+  its currency; for a service business without physical products the same
+  engine maps offers (`mode: offer`), the mapping is explicit, never guessed.
+  PLA copies are stored verbatim with their method and sighting dates and are
+  never rewritten — a copy seen again only gains a dated sighting — and
+  duplicates (product, domain, date, price) are reported with the kept
+  observation, never merged. The `pla-v1` view: PLA positions (product, domain,
+  observed price range, currency, category, landing page, copy, first/last
+  seen and the latest sighting with its date and source), the PLA competitors
+  tab (observed product count, observed price range across observed products,
+  observed product overlap shared and unique with its denominator, null when
+  the own side has no PLA observation — never a zero overlap, never an
+  audience), the verbatim PLA copy gallery with its sighting history, and
+  Unknown with its reason when nothing was imported (never zero). Everything
+  is exposed to the tenant-scoped competition MCP (`competitor_pla_get`) and
+  to member-level console routes; nothing is fetched before an
+  operator-triggered import.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —

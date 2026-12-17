@@ -27,6 +27,8 @@ export type TrafficKind = "measured" | "estimated";
 export type TrafficConfidence = "high" | "medium" | "low" | "unknown";
 export type TrafficSource = "ga4" | "gsc" | "import" | "manual";
 export type AdsMethod = "serp-ad-import" | "google-ads-import" | "manual";
+export type PlaMethod = "serp-shopping-import" | "pla-import" | "product-feed-import" | "manual";
+export type PlaMode = "product" | "offer";
 
 export const COMPETITOR_PANELS_MAX = 20;
 export const COMPETITORS_MAX = 4;
@@ -58,6 +60,12 @@ export const AD_COPIES_MAX = 5000;
 export const AD_SPENDS_MAX = 100;
 export const ADS_METRIC_VERSION = "ads-v1";
 export const ADS_METHODS: readonly AdsMethod[] = ["serp-ad-import", "google-ads-import", "manual"];
+export const PLA_IMPORT_MAX = 200;
+export const PLA_OBSERVATIONS_MAX = 5000;
+export const PLA_COPIES_MAX = 5000;
+export const PLA_METRIC_VERSION = "pla-v1";
+export const PLA_METHODS: readonly PlaMethod[] = ["serp-shopping-import", "pla-import", "product-feed-import", "manual"];
+export const PLA_MODES: readonly PlaMode[] = ["product", "offer"];
 
 export interface CohortDescriptor {
   engine: Engine;
@@ -185,7 +193,11 @@ function ensureSchema(): void {
                    CREATE INDEX IF NOT EXISTS competitor_ad_observations_panel ON competitor_ad_observations (tenant_id, panel_id);
                    CREATE TABLE IF NOT EXISTS competitor_ad_copies (tenant_id TEXT NOT NULL, copy_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, copy_id));
                    CREATE INDEX IF NOT EXISTS competitor_ad_copies_panel ON competitor_ad_copies (tenant_id, panel_id);
-                   CREATE TABLE IF NOT EXISTS competitor_ad_spends (tenant_id TEXT NOT NULL, spend_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, spend_id));`);
+                   CREATE TABLE IF NOT EXISTS competitor_ad_spends (tenant_id TEXT NOT NULL, spend_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, spend_id));
+                   CREATE TABLE IF NOT EXISTS competitor_pla_observations (tenant_id TEXT NOT NULL, observation_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, observation_id));
+                   CREATE INDEX IF NOT EXISTS competitor_pla_observations_panel ON competitor_pla_observations (tenant_id, panel_id);
+                   CREATE TABLE IF NOT EXISTS competitor_pla_copies (tenant_id TEXT NOT NULL, copy_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, copy_id));
+                   CREATE INDEX IF NOT EXISTS competitor_pla_copies_panel ON competitor_pla_copies (tenant_id, panel_id);`);
 }
 
 /* ---------------- validation (French errors, fail-closed) ---------------- */
@@ -1204,4 +1216,198 @@ export function listAdCohorts(tenantId: string, panelId: string): Array<{ cohort
     else counts.set(key, { cohort: stored.cohort, observations: 1 });
   }
   return [...counts.values()].sort((a, b) => b.cohort.windowEnd.localeCompare(a.cohort.windowEnd) || b.cohort.windowStart.localeCompare(a.cohort.windowStart) || a.cohort.windowStart.localeCompare(""));
+}
+
+/* ---------------- PLA / shopping research (CR-13) ---------------- */
+
+/** One retained PLA / shopping observation: a product (or an offer, for a
+ * service business) sighted at an observed price, for one panel domain. The
+ * price is always "Observed on [date] via [source]", never a current price:
+ * the observation is its own evidence, nothing is refreshed silently. */
+export interface PlaObservationRow {
+  observationId: string;
+  panelId: string;
+  domain: string;
+  /** Product or offer name, as observed: never rewritten, never normalised in display. */
+  product: string;
+  norm: string;
+  priceLow: number;
+  priceHigh: number;
+  currency: string;
+  /** The observation date: every displayed price carries it with its source. */
+  observedAt: string;
+  method: PlaMethod;
+  source: string;
+  landingPage: string | null;
+  category: string | null;
+  /** "product" = Shopping PLA, "offer" = Offer Card mapping for a service business: the mapping is explicit, never guessed. */
+  mode: PlaMode;
+  copyId: string | null;
+  evidenceId: string;
+  importedBy: string | null;
+  importedAt: string;
+}
+
+/** One retained PLA copy, stored verbatim from the import with its method and
+ * dates: never rewritten, never paraphrased. Sightings are dated evidence, the
+ * text never changes. */
+export interface PlaCopyRow {
+  copyId: string;
+  panelId: string;
+  domain: string;
+  copyText: string;
+  landingPage: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  sightings: number;
+  method: PlaMethod;
+  evidenceId: string;
+  importedBy: string | null;
+  importedAt: string;
+}
+
+export interface PlaObservationInput {
+  domain: string;
+  product: string;
+  priceLow: unknown;
+  priceHigh: unknown;
+  currency?: string;
+  observedAt: string;
+  method: PlaMethod;
+  source: string;
+  landingPage?: string;
+  copyText?: string;
+  category?: string;
+  mode?: string;
+}
+
+export interface PlaImportResult {
+  added: number;
+  duplicates: Array<{ product: string; domain: string; observedAt: string; keptObservationId: string }>;
+  copiesAdded: number;
+  copySightings: Array<{ domain: string; copyText: string; firstSeenAt: string; lastSeenAt: string; sightings: number }>;
+  total: number;
+}
+
+/** Bounded operator-triggered PLA import: SERP shopping observations, PLA
+ * exports or manual product feed readings. Every row requires its observation
+ * date and its source (the price is always "Observed on [date] via [source]"),
+ * the price is a range as observed (a point is a range with equal bounds),
+ * copies are kept verbatim and only ever gain dated sightings, duplicates
+ * (product, domain, date, price) are reported with the kept observation,
+ * never merged. */
+export function importPlaObservations(
+  tenantId: string, panelId: string, rows: PlaObservationInput[], importedBy: string | null = null,
+): PlaImportResult {
+  validateTenant(tenantId);
+  if (!rows.length) throw new Error("Au moins une observation PLA est requise.");
+  if (rows.length > PLA_IMPORT_MAX) throw new Error(`${PLA_IMPORT_MAX} observations PLA maximum par import.`);
+  const panel = readPanel(tenantId, panelId);
+  if (panel.status !== "active") throw new Error("Panneau archivé : aucun nouvel import autorisé.");
+  const allowed = new Set([panel.ownDomain, ...panel.competitors.map((c) => c.domain)]);
+  ensureSchema();
+  const db = database();
+  const existing = new Map<string, string>();
+  for (const row of db.prepare("SELECT observation_id, payload FROM competitor_pla_observations WHERE tenant_id = ? AND panel_id = ?").all(tenantId, panelId) as Array<{ observation_id: string; payload: string }>) {
+    const stored = JSON.parse(row.payload) as PlaObservationRow;
+    existing.set(`${stored.norm}|${stored.domain}|${stored.observedAt}|${stored.priceLow}|${stored.priceHigh}`, row.observation_id);
+  }
+  const existingCopies = new Map<string, PlaCopyRow>();
+  for (const row of db.prepare("SELECT payload FROM competitor_pla_copies WHERE tenant_id = ? AND panel_id = ?").all(tenantId, panelId) as PayloadRow[]) {
+    const stored = JSON.parse(row.payload) as PlaCopyRow;
+    existingCopies.set(`${stored.domain}|${stored.copyText}|${stored.landingPage ?? ""}`, stored);
+  }
+  const observedCount = (db.prepare("SELECT COUNT(*) AS n FROM competitor_pla_observations WHERE tenant_id = ?").get(tenantId) as { n: number }).n;
+  const copiesCount = (db.prepare("SELECT COUNT(*) AS n FROM competitor_pla_copies WHERE tenant_id = ?").get(tenantId) as { n: number }).n;
+  const insertObservation = db.prepare("INSERT INTO competitor_pla_observations (tenant_id, observation_id, panel_id, created_at, payload) VALUES (?, ?, ?, ?, ?)");
+  const insertCopy = db.prepare("INSERT INTO competitor_pla_copies (tenant_id, copy_id, panel_id, created_at, payload) VALUES (?, ?, ?, ?, ?)");
+  const updateCopy = db.prepare("UPDATE competitor_pla_copies SET payload = ? WHERE tenant_id = ? AND copy_id = ?");
+  const result: PlaImportResult = { added: 0, duplicates: [], copySightings: [], copiesAdded: 0, total: existing.size };
+  const seen = new Map<string, string>(); // batch-local: dupKey -> kept observationId
+  const batchCopies = new Map<string, PlaCopyRow>();
+  for (const row of rows) {
+    const product = row.product.trim().replace(/\s+/g, " ");
+    if (!product) throw new Error("Produit ou offre requis pour chaque observation PLA.");
+    if (product.length > 200) throw new Error("Nom de produit ou d’offre trop long (200 caractères maximum).");
+    const domain = normalizeDomain(row.domain);
+    if (!allowed.has(domain)) throw new Error(`Domaine hors panneau : ${domain}. Seuls le domaine propre et les concurrents déclarés sont comparés.`);
+    if (!PLA_METHODS.includes(row.method)) throw new Error("Méthode PLA non autorisée (serp-shopping-import, pla-import, product-feed-import ou manual).");
+    const mode: PlaMode = PLA_MODES.includes((row.mode ?? "") as PlaMode) ? ((row.mode ?? "") as PlaMode) : "product";
+    const priceLow = cleanTrafficNumber(row.priceLow);
+    const priceHigh = cleanTrafficNumber(row.priceHigh);
+    if (priceLow === null || priceHigh === null) throw new Error("Prix observé requis en fourchette (priceLow, priceHigh) : un point est une fourchette à bornes égales.");
+    if (priceHigh < priceLow) throw new Error("Fourchette de prix invalide : priceHigh est inférieur à priceLow.");
+    const currency = (typeof row.currency === "string" && row.currency.trim() ? row.currency.trim() : "EUR").slice(0, 10);
+    const source = typeof row.source === "string" ? row.source.trim().slice(0, 200) : "";
+    if (!source) throw new Error("Source requise : un prix PLA est toujours « observé le [date] via [source] », jamais un prix actuel.");
+    const observedAt = isoDate(row.observedAt);
+    const landingPage = typeof row.landingPage === "string" && row.landingPage.trim() ? row.landingPage.trim().slice(0, 2000) : null;
+    if (landingPage) { try { const parsed = new URL(landingPage); if (!["http:", "https:"].includes(parsed.protocol)) throw new Error(); } catch { throw new Error(`Page de destination invalide : ${landingPage}`); } }
+    const category = typeof row.category === "string" && row.category.trim() ? row.category.trim().slice(0, 100) : null;
+    const norm = normalizeKeyword(product);
+    // The copy is stored verbatim: any copy text present is kept as imported,
+    // with its method and dates. No rewriting, ever.
+    let copyId: string | null = null;
+    if (typeof row.copyText === "string" && row.copyText.trim()) {
+      const copyText = row.copyText.trim().slice(0, 500);
+      const copyKey = `${domain}|${copyText}|${landingPage ?? ""}`;
+      const stored = existingCopies.get(copyKey) ?? batchCopies.get(copyKey) ?? null;
+      if (stored) {
+        stored.firstSeenAt = observedAt < stored.firstSeenAt ? observedAt : stored.firstSeenAt;
+        stored.lastSeenAt = observedAt > stored.lastSeenAt ? observedAt : stored.lastSeenAt;
+        stored.sightings += 1; // a dated sighting: the verbatim text never moves
+        updateCopy.run(JSON.stringify(stored), tenantId, stored.copyId);
+        result.copySightings.push({ domain, copyText, firstSeenAt: stored.firstSeenAt, lastSeenAt: stored.lastSeenAt, sightings: stored.sightings });
+        copyId = stored.copyId;
+      } else {
+        if (copiesCount + result.copiesAdded >= PLA_COPIES_MAX) throw new Error(`Limite de ${PLA_COPIES_MAX} copies PLA conservées atteinte.`);
+        const copy: PlaCopyRow = {
+          copyId: crypto.randomUUID(), panelId, domain, copyText, landingPage,
+          firstSeenAt: observedAt, lastSeenAt: observedAt, sightings: 1, method: row.method,
+          evidenceId: "", importedBy, importedAt: now(),
+        };
+        copy.evidenceId = copy.copyId; // the copy is its own evidence
+        insertCopy.run(tenantId, copy.copyId, panelId, now(), JSON.stringify(copy));
+        batchCopies.set(copyKey, copy);
+        result.copiesAdded += 1;
+        copyId = copy.copyId;
+      }
+    }
+    const dupKey = `${norm}|${domain}|${observedAt}|${priceLow}|${priceHigh}`;
+    const keptId = existing.get(dupKey) ?? seen.get(dupKey);
+    if (keptId) {
+      result.duplicates.push({ product, domain, observedAt, keptObservationId: keptId });
+      continue;
+    }
+    if (observedCount + result.added >= PLA_OBSERVATIONS_MAX) throw new Error(`Limite de ${PLA_OBSERVATIONS_MAX} observations PLA conservées atteinte.`);
+    const observation: PlaObservationRow = {
+      observationId: crypto.randomUUID(), panelId,
+      product, norm, domain, priceLow, priceHigh, currency,
+      observedAt, method: row.method, source, landingPage, category, mode, copyId,
+      evidenceId: "", importedBy, importedAt: now(),
+    };
+    observation.evidenceId = observation.observationId;
+    insertObservation.run(tenantId, observation.observationId, panelId, now(), JSON.stringify(observation));
+    existing.set(dupKey, observation.observationId);
+    seen.set(dupKey, observation.observationId);
+    result.added += 1;
+  }
+  result.total = existing.size;
+  return result;
+}
+
+/** Retained PLA observations of one panel, newest sighting first. */
+export function listPlaObservations(tenantId: string, panelId: string): PlaObservationRow[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  return (database().prepare("SELECT payload FROM competitor_pla_observations WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, observation_id").all(tenantId, panelId) as PayloadRow[])
+    .map((row) => JSON.parse(row.payload) as PlaObservationRow);
+}
+
+/** Retained verbatim PLA copies of one panel, latest sighting first. */
+export function listPlaCopies(tenantId: string, panelId: string): PlaCopyRow[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  return (database().prepare("SELECT payload FROM competitor_pla_copies WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, copy_id").all(tenantId, panelId) as PayloadRow[])
+    .map((row) => JSON.parse(row.payload) as PlaCopyRow);
 }
