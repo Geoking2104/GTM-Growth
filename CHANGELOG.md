@@ -491,6 +491,21 @@
   figure, verbatim never rewritten, human review authoritative, nothing
   publishes from the module). Documentation only: no route, engine, screen or
   store change in this increment.
+- Competitor Research Studio: capability register (CR-22): the dated
+  capability register (`docs/journey/CAPABILITIES.md`) gains its
+  **17 December 2026 (Europe/Paris)** increment: the Competitor Research
+  Studio is recorded as implemented in source (CR-01..CR-21, PRs #258..#278)
+  with declared panels, bounded operator-triggered imports, deterministic
+  versioned metrics across the twelve screens, fail-closed matched-cohort
+  refusals, Unknown-never-zero, human review authoritative over
+  cannibalisation candidates, creative claim comparisons and AI mention
+  validations, the nine read-only `competitor_*` MCP reads, the fail-closed
+  `COMPETITOR_ADS_V1` and `COMPETITOR_AI_V1` flags (default off, AI budget
+  default 0, no API collection in the module) and the no-scraping /
+  no-invented-figure / no-publishing limits, linking the marketing and
+  technical guides for quotas and limits. Explicitly not a production
+  activation receipt; no version bump and no release review in this
+  increment (the Phase 4 v0.24.0 release remains a separate decision).
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —
