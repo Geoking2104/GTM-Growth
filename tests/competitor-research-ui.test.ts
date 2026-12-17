@@ -937,3 +937,147 @@ it.each(["fr", "en"])("imports a market size only as a range with its source and
   await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "Taille de marché importée : FR — 900000 → 1200000 visits" : "Market size imported: FR — 900000 → 1200000 visits"));
   expect(box.textContent).toContain("jamais calculée par GTM Growth");
 });
+
+/* ---- advertising screens (CR-12) ---- */
+
+const adsAnswer = (over: Record<string, unknown> = {}) => ({
+  panel: { id: "p1", version: 2, ownDomain: "acme.fr", competitors: ["beta.fr"] },
+  cohort, observedCohorts: [cohort], previousCohort: null,
+  computationId: "ads-1", panelId: "p1", panelVersion: 2, metricVersion: "ads-v1",
+  paidKeywords: [
+    { domain: "acme.fr", keyword: "crm pme", norm: "crm pme", position: 3, observedAt: "2026-11-20", firstSeenAt: "2026-11-05", lastSeenAt: "2026-11-20", landingPage: "https://acme.fr/crm", adCopyId: null, previousPosition: 5, positionChange: 2 },
+    { domain: "beta.fr", keyword: "essai crm", norm: "essai crm", position: 1, observedAt: "2026-11-25", firstSeenAt: "2026-11-20", lastSeenAt: "2026-11-25", landingPage: "https://beta.fr/essai", adCopyId: "c1", previousPosition: null, positionChange: null },
+  ],
+  adCopies: [
+    { copyId: "c1", panelId: "p1", domain: "beta.fr", headline: "Essai gratuit CRM", description: "Installez en 5 minutes", displayUrl: "beta.fr", landingPage: "https://beta.fr/essai", firstSeenAt: "2026-11-20", lastSeenAt: "2026-11-25", sightings: 2, method: "serp-ad-import", evidenceId: "c1", importedBy: null, importedAt: "2026-12-01T10:00:00.000Z" },
+  ],
+  competitors: [
+    { domain: "acme.fr", isOwn: true, paidKeywords: 1, sharedWithOwn: 1, uniqueKeywords: 0, spend: { spendId: "s1", panelId: "p1", domain: "acme.fr", spendLow: 1000, spendHigh: 2000, currency: "EUR", periodStart: "2026-11-01", periodEnd: "2026-11-30", source: "Google Ads export", confidence: "low", note: null, importedBy: null, importedAt: "2026-12-01T10:00:00.000Z" } },
+    { domain: "beta.fr", isOwn: false, paidKeywords: 1, sharedWithOwn: 0, uniqueKeywords: 1, spend: null },
+  ],
+  landingPages: [
+    { landingPage: "https://acme.fr/crm", domains: ["acme.fr"], paidKeywords: 1, adCopies: 0, lastSeenAt: "2026-11-20" },
+    { landingPage: "https://beta.fr/essai", domains: ["beta.fr"], paidKeywords: 1, adCopies: 1, lastSeenAt: "2026-11-25" },
+  ],
+  unknownReason: null, confidence: "medium",
+  summary: { observations: 3, copies: 1, spends: 1, matchedPairs: 1 },
+  note: "Vue publicitaire calculée en local à partir des observations importées.",
+  ...over,
+} as Record<string, any>);
+
+it.each(["fr", "en"])("hides the ads screens and shows the operator instruction while the flag is off, in %s", async lang => {
+  const { document } = dom(lang);
+  const { api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: false, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+  });
+  const box = await openPanelView(api, document, member);
+  const adsBox = bySummary(box, lang === "fr" ? "Publicité (ads-v1)" : "Advertising (ads-v1)")!;
+  // the flag gates the display too: no ads screens at all while off
+  expect(adsBox.textContent).toContain("COMPETITOR_ADS_V1=true");
+  expect(bySummary(adsBox, lang === "fr" ? "Importer une observation publicitaire" : "Import a paid observation")).toBeUndefined();
+  expect(bySummary(adsBox, lang === "fr" ? "Vue publicitaire" : "Advertising view")).toBeUndefined();
+});
+
+it.each(["fr", "en"])("imports a paid observation with a verbatim copy and a spend range, then shows the view with matched changes only, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: true, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/ads/import": { added: 1, copiesAdded: 1, copySightings: [{ domain: "beta.fr", headline: "Essai gratuit CRM", firstSeenAt: "2026-11-20", lastSeenAt: "2026-11-25", sightings: 2 }], duplicates: [], cohort, total: 2, note: "Import publicitaire autorisé, borné et déclenché par vous." },
+    "/competitor-research/ads/spend/import": { spend: { spendId: "s1", panelId: "p1", domain: "acme.fr", spendLow: 1000, spendHigh: 2000, currency: "EUR", periodStart: "2026-11-01", periodEnd: "2026-11-30", source: "Google Ads export", confidence: "low", note: null, importedBy: null, importedAt: "2026-12-01T10:00:00.000Z" }, note: "Dépense importée : jamais estimée par GTM Growth." },
+    "/competitor-research/ads": adsAnswer(),
+  });
+  const box = await openPanelView(api, document, member);
+  const adsBox = bySummary(box, lang === "fr" ? "Publicité (ads-v1)" : "Advertising (ads-v1)")!;
+  expect(adsBox.textContent).toContain(lang === "fr" ? "jamais estimée" : "never estimated");
+  const importBox = bySummary(adsBox, lang === "fr" ? "Importer une observation publicitaire" : "Import a paid observation")!;
+  const inputs = [...importBox.querySelectorAll("input")] as HTMLInputElement[];
+  inputs[2].value = "2026-11-01"; inputs[3].value = "2026-11-30"; // the matched cohort window
+  inputs[4].value = "crm pme";
+  inputs[5].value = "3"; // a paid position, an observed auction slot
+  inputs[6].value = "2026-11-20";
+  inputs[8].value = "Essai gratuit CRM"; // a verbatim copy travels with its sighting
+  buttonByText(importBox, lang === "fr" ? "Importer l’observation publicitaire" : "Import the paid observation")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "1 observation(s) publicitaire(s) ajoutée(s)" : "1 paid observation(s) added"));
+  const importCall = calls.find((c) => c.path === "/competitor-research/ads/import")!;
+  expect(importCall.body.rows[0]).toMatchObject({ keyword: "crm pme", domain: "acme.fr", position: 3, observedAt: "2026-11-20", method: "serp-ad-import", headline: "Essai gratuit CRM" });
+  expect(importCall.body).toMatchObject({ panelId: "p1", engine: "google", market: "FR", locale: "fr-FR", device: "all", depth: 10, windowStart: "2026-11-01", windowEnd: "2026-11-30" });
+  expect(box.textContent).toContain(lang === "fr" ? "le texte verbatim ne change jamais" : "the verbatim text never changes");
+  // spend: a range with its source, or nothing; never estimated
+  const spendBox = bySummary(adsBox, lang === "fr" ? "Importer une dépense publicitaire" : "Import an ad spend")!;
+  const spendSelects = [...spendBox.querySelectorAll("select")] as HTMLSelectElement[];
+  const spendInputs = [...spendBox.querySelectorAll("input")] as HTMLInputElement[];
+  spendSelects[1].value = "medium";
+  spendInputs[0].value = "1000"; spendInputs[1].value = "2000";
+  spendInputs[3].value = "2026-11-01"; spendInputs[4].value = "2026-11-30";
+  spendInputs[5].value = "Google Ads export";
+  buttonByText(spendBox, lang === "fr" ? "Importer la dépense" : "Import the spend")!.click();
+  await vi.waitFor(() => expect(calls.filter((c) => c.path === "/competitor-research/ads/spend/import")).toHaveLength(1));
+  expect(calls.find((c) => c.path === "/competitor-research/ads/spend/import")!.body).toMatchObject({ panelId: "p1", domain: "acme.fr", spendLow: 1000, spendHigh: 2000, currency: "EUR", periodStart: "2026-11-01", periodEnd: "2026-11-30", source: "Google Ads export", confidence: "medium" });
+  await vi.waitFor(() => expect(box.textContent).toContain("1000 → 2000 EUR"));
+  // the view: matched changes only, verbatim gallery, spend imported or Unknown
+  const viewBox = bySummary(adsBox, lang === "fr" ? "Vue publicitaire" : "Advertising view")!;
+  buttonByText(viewBox, lang === "fr" ? "Ouvrir la vue publicitaire" : "Open the advertising view")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("ads-v1"));
+  expect(box.textContent).toContain("+2"); // a matched equal-window gain, displayed with its sign
+  expect(box.textContent).toContain("2026-11-05 → 2026-11-20"); // first/last seen
+  expect(box.textContent).toContain("Essai gratuit CRM"); // verbatim, never rewritten
+  expect(box.textContent).toContain("2 × " + (lang === "fr" ? "observée" : "sighted"));
+  expect(box.textContent).toContain("Google Ads export"); // the imported spend with its source
+  expect(box.textContent).toContain(lang === "fr" ? "Inconnue — jamais estimée" : "Unknown — never estimated"); // a competitor without an import: never estimated
+  expect(box.textContent).toContain(lang === "fr" ? "jamais une part d’audience" : "never an audience share");
+  expect(box.textContent).toContain(lang === "fr" ? "Copies publicitaires (verbatim, jamais réécrites)" : "Ad copies (verbatim, never rewritten)");
+});
+
+it.each(["fr", "en"])("refuses an unmatched ads window, then reuses the observed cohort, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: true, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/ads": [
+      { refused: true, incompatibilities: ["fenêtre : 2026-12-01 → 2026-12-31 ≠ 2026-11-01 → 2026-11-30"], observedCohort: cohort, note: "Cohortes publicitaires non appariées." },
+      adsAnswer(),
+    ],
+  });
+  const box = await openPanelView(api, document, member);
+  const adsBox = bySummary(box, lang === "fr" ? "Publicité (ads-v1)" : "Advertising (ads-v1)")!;
+  const viewBox = bySummary(adsBox, lang === "fr" ? "Vue publicitaire" : "Advertising view")!;
+  const inputs = [...viewBox.querySelectorAll("input")] as HTMLInputElement[];
+  inputs[2].value = "2026-12-01"; inputs[3].value = "2026-12-31"; // a window with no retained import
+  buttonByText(viewBox, lang === "fr" ? "Ouvrir la vue publicitaire" : "Open the advertising view")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "Vue refusée : fenêtres non appariées" : "View refused: unmatched windows"));
+  expect(box.textContent).toContain("2026-12-01 → 2026-12-31 ≠ 2026-11-01 → 2026-11-30");
+  buttonByText(box, lang === "fr" ? "Utiliser la cohorte observée" : "Use the observed cohort")!.click();
+  await vi.waitFor(() => expect(calls.filter((c) => c.path === "/competitor-research/ads")).toHaveLength(2));
+  const reused = calls.filter((c) => c.path === "/competitor-research/ads")[1];
+  expect(reused.body).toMatchObject({ windowStart: "2026-11-01", windowEnd: "2026-11-30" }); // the observed cohort, reused in one click
+  await vi.waitFor(() => expect(box.textContent).toContain("ads-v1"));
+});
+
+it.each(["fr", "en"])("keeps the ads view Unknown without any import, in %s", async lang => {
+  const { document } = dom(lang);
+  const { api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: true, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/ads": adsAnswer({
+      paidKeywords: [], adCopies: [], competitors: [
+        { domain: "acme.fr", isOwn: true, paidKeywords: 0, sharedWithOwn: null, uniqueKeywords: null, spend: null },
+        { domain: "beta.fr", isOwn: false, paidKeywords: 0, sharedWithOwn: null, uniqueKeywords: null, spend: null },
+      ], landingPages: [],
+      unknownReason: "aucune observation publicitaire importée pour cette fenêtre : les mots-clés payants restent Unknown, jamais zéro, jamais devinés",
+      confidence: "low", summary: { observations: 0, copies: 0, spends: 0, matchedPairs: 0 },
+    }),
+  });
+  const box = await openPanelView(api, document, member);
+  const adsBox = bySummary(box, lang === "fr" ? "Publicité (ads-v1)" : "Advertising (ads-v1)")!;
+  const viewBox = bySummary(adsBox, lang === "fr" ? "Vue publicitaire" : "Advertising view")!;
+  buttonByText(viewBox, lang === "fr" ? "Ouvrir la vue publicitaire" : "Open the advertising view")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("ads-v1"));
+  expect(box.textContent).toContain(lang === "fr" ? "Inconnu" : "Unknown");
+  expect(box.textContent).toContain("jamais zéro, jamais devinés"); // no observation: Unknown, never zero
+});

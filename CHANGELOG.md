@@ -252,6 +252,30 @@
   offered. Everything is exposed to the tenant-scoped competition MCP
   (`competitor_ads_get`) and to member-level console routes; nothing is
   fetched before an operator-triggered import.
+- Competitor Research Studio: advertising console UI (CR-12): the studio
+  screens of the CR-11 backend, as a panel-view block gated by the same
+  fail-closed `COMPETITOR_ADS_V1` flag — the flag gates the display too: while
+  it is off the block shows only the operator instruction, never a
+  half-enabled interface. With the flag on: a one-row operator-triggered paid
+  observation import (matched cohort declared with the observation, paid
+  position 1-10, landing page, method — SERP ad sighting, Google Ads
+  read-only export or manual ad library reading — and optional verbatim copy
+  fields headline/description/display URL), where copies are reported as dated
+  sightings whose text never moves and duplicates (keyword, domain, date) are
+  listed with the kept observation; a spend import (range with its source,
+  period and currency, or the backend refusal verbatim — spend is never
+  estimated); and the `ads-v1` view: the paid keywords table with first/last
+  seen and the position change only on matched equal windows (signed gain,
+  "—" for an unmatched pair: never zero, never a proof), the verbatim ad copy
+  gallery with sighting counts and dates, the competitors tab with the
+  observed paid keyword overlap labelled as a recoupement observé with its
+  denominator (never an audience) and the imported spend or Unknown — jamais
+  estimée, the observed landing pages with their keyword and copy counts, and
+  Unknown with its reason when nothing was imported. A mismatched window is a
+  refusal card listing the incompatibilities with a one-click reuse of the
+  observed cohort; nothing is auto-fetched, every view and every import is
+  triggered by the operator. FR/EN parity, CSP-safe styling, member-level
+  screens over member-level routes.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —
