@@ -458,10 +458,10 @@ export function renderCompetitorResearch({ api, me }) {
       });
     }
 
-    /* ---- position tracking (position-tracking-v1): measured differences, never causal claims ---- */
+    /* ---- position tracking (position-tracking-v2): measured differences, never causal claims ---- */
     const trackingBox = el("details");
     trackingBox.open = true;
-    trackingBox.append(el("summary", "", L("Suivi de positions (position-tracking-v1)", "Position tracking (position-tracking-v1)")), el("p", "c-note", L(
+    trackingBox.append(el("summary", "", L("Suivi de positions (position-tracking-v2)", "Position tracking (position-tracking-v2)")), el("p", "c-note", L(
       "Variations mesurées uniquement sur des paires strictement comparables (même mot-clé, même domaine, même cohorte, même méthode, fenêtres de même longueur) : une paire non appariée reste inconnue avec son motif, jamais un zéro, jamais une preuve d’absence. Une baisse est une différence mesurée avec ses preuves avant/après, jamais une affirmation de causalité. Aucune planification n’est active par défaut : chaque comparaison est déclenchée par vous.",
       "Measured changes only on strictly comparable pairs (same keyword, same domain, same cohort, same method, equal-length windows): an unmatched pair stays Unknown with its reason, never a zero, never a proof of absence. A drop is a measured difference with its before/after evidence, never a causal claim. No schedule is active by default: every comparison is triggered by you.",
     )));
@@ -1620,6 +1620,14 @@ export function renderCompetitorResearch({ api, me }) {
     }
     output.append(drawTrackingTable(data, panel));
     output.append(drawTrackingAlerts(data));
+    if (data.aiSov) {
+      if (data.aiSov.enabled) {
+        output.append(note(L("SoV IA incluse : uniquement les mentions validées observées dans les deux fenêtres, derrière le drapeau COMPETITOR_AI_V1 ; une fenêtre sans mention validée ne produit aucune alerte, jamais une preuve d’absence de baisse.", "AI SoV included: only validated mentions observed in both windows, behind the COMPETITOR_AI_V1 flag; a window without validated mentions produces no alert, never a proof that the drop did not happen.")));
+        if (data.aiSov.reason) output.append(note(data.aiSov.reason));
+      } else {
+        output.append(note(`${L("SoV IA non incluse", "AI SoV not included")} : ${data.aiSov.reason ?? ""}`));
+      }
+    }
     return output;
   };
 
@@ -1741,16 +1749,20 @@ export function renderCompetitorResearch({ api, me }) {
   const drawTrackingAlerts = (data) => {
     const wrap = el("div");
     wrap.append(el("h4", "", L("Alertes (paires strictement comparables)", "Alerts (strictly comparable pairs)")));
-    if (!data.alerts?.length) { wrap.append(note(L("Aucune alerte : aucune baisse appariée de 3 positions ou plus, aucune entrée d’un concurrent dans le top 3.", "No alert: no matched drop of 3 positions or more, no competitor entering the top 3."))); return wrap; }
+    if (!data.alerts?.length) { wrap.append(note(L("Aucune alerte : aucune baisse appariée de 3 positions ou plus, aucune entrée d’un concurrent dans le top 3, aucun changement de page déclarée d’un concurrent, aucune baisse de SoV IA sur mentions validées.", "No alert: no matched drop of 3 positions or more, no competitor entering the top 3, no competitor declared page change, no AI SoV drop on validated mentions."))); return wrap; }
     const KIND_LABELS = {
       critical: [L("Critique : baisse de 10+ positions", "Critical: 10+ position drop"), "#b3261e"],
       warning: [L("Avertissement : baisse de 3+ positions", "Warning: 3+ position drop"), "#b45309"],
       "new-competitor-top-3": [L("Nouveau concurrent dans le top 3", "New competitor in the top 3"), "#7c3aed"],
+      "competitor-content-change": [L("Changement de page déclarée d’un concurrent", "Competitor declared page change"), "#0b7285"],
+      "ai-sov-drop": [L("Baisse de SoV IA (mentions validées)", "AI SoV drop (validated mentions)"), "#9d174d"],
     };
     const DRAFTS = {
       critical: L("Brouillon d’action suggéré : réviser la page observée pour ce mot-clé et comparer avec les pages gagnantes des concurrents.", "Suggested action draft: review the observed page for this keyword and compare with the competitors' winning pages."),
       warning: L("Brouillon d’action suggéré : surveiller ce mot-clé et renforcer la page observée (angle, preuves, fraîcheur).", "Suggested action draft: watch this keyword and strengthen the observed page (angle, evidence, freshness)."),
       "new-competitor-top-3": L("Brouillon d’action suggéré : analyser la page entrée dans le top 3 et couvrir l’angle manquant.", "Suggested action draft: analyze the page that entered the top 3 and cover the missing angle."),
+      "competitor-content-change": L("Brouillon d’action suggéré : relire la nouvelle page déclarée du concurrent (angle, preuves, fraîcheur) et renforcer la page observée pour ce mot-clé ; un changement sous la même URL reste inobservable depuis les imports.", "Suggested action draft: review the competitor's new declared page (angle, evidence, freshness) and strengthen the observed page for this keyword; a change under the same URL stays unobservable from imports."),
+      "ai-sov-drop": L("Brouillon d’action suggéré : relire les mentions validées des deux fenêtres, renforcer la présence sur les prompts qui la perdent et documenter l’hypothèse ; jamais exécuté depuis GTM Growth.", "Suggested action draft: review the validated mentions of both windows, strengthen presence on the prompts losing it and document the hypothesis; never executed from GTM Growth."),
     };
     const list = el("ul", "c-list");
     for (const alert of data.alerts) {
@@ -1764,12 +1776,20 @@ export function renderCompetitorResearch({ api, me }) {
       badge.style.fontSize = "12px";
       badge.style.whiteSpace = "nowrap";
       badge.textContent = label;
-      li.append(badge, " ", el("span", "", `${alert.keyword} — ${alert.domain} : ${alert.fromPosition} → ${alert.toPosition}`));
+      li.append(badge, " ", el("span", "", alert.kind === "competitor-content-change"
+        ? `${alert.keyword} — ${alert.domain} : ${alert.fromUrl} → ${alert.toUrl}`
+        : alert.kind === "ai-sov-drop"
+          ? `${L("SoV propre (mentions validées)", "Own SoV (validated mentions)")} ${alert.sov.before.numerator}/${alert.sov.before.denominator} → ${alert.sov.now.numerator}/${alert.sov.now.denominator}`
+          : `${alert.keyword} — ${alert.domain} : ${alert.fromPosition} → ${alert.toPosition}`));
       const drawer = el("details");
       drawer.append(el("summary", "", L("Avant / après et comparabilité", "Before / after and comparability")));
       const evidenceList = el("ul", "c-list");
       for (const id of alert.evidenceIds ?? []) evidenceList.append(el("li", "", id));
-      drawer.append(evidenceList, note(L("Comparabilité : même mot-clé, même domaine, même cohorte, même méthode, fenêtres de même longueur.", "Comparability: same keyword, same domain, same cohort, same method, equal-length windows.")), note(L("Conflitants possibles : méthode et profondeur de l’import, concurrence, saisonnalité, sorties de produit. Une différence mesurée n’est jamais une affirmation de causalité.", "Possible confounders: import method and depth, competition, seasonality, product launches. A measured difference is never a causal claim.")), note(`${L("Brouillon d’action suggéré (hypothèse, jamais exécuté depuis GTM Growth)", "Suggested action draft (hypothesis, never executed from GTM Growth)")} : ${DRAFTS[alert.kind] ?? ""}`));
+      drawer.append(evidenceList, note(alert.kind === "ai-sov-drop"
+        ? L("Comparabilité : uniquement les mentions validées par un humain dont la réponse a été observée dans les deux fenêtres ; numérateurs et dénominateurs explicites, jamais une preuve d’absence de baisse.", "Comparability: only human-validated mentions whose answer was observed in both windows; explicit numerators and denominators, never a proof that the drop did not happen.")
+        : L("Comparabilité : même mot-clé, même domaine, même cohorte, même méthode, fenêtres de même longueur.", "Comparability: same keyword, same domain, same cohort, same method, equal-length windows.")), note(alert.kind === "ai-sov-drop"
+        ? L("Conflitants possibles : nombre et choix des prompts importés, fenêtres de crawl des outils, couverture des moteurs IA. Une baisse mesurée n’est jamais une affirmation de causalité.", "Possible confounders: number and choice of imported prompts, tool crawl windows, AI engine coverage. A measured drop is never a causal claim.")
+        : L("Conflitants possibles : méthode et profondeur de l’import, concurrence, saisonnalité, sorties de produit. Une différence mesurée n’est jamais une affirmation de causalité.", "Possible confounders: import method and depth, competition, seasonality, product launches. A measured difference is never a causal claim.")), note(`${L("Brouillon d’action suggéré (hypothèse, jamais exécuté depuis GTM Growth)", "Suggested action draft (hypothesis, never executed from GTM Growth)")} : ${DRAFTS[alert.kind] ?? ""}`));
       li.append(" ", drawer);
       list.append(li);
     }

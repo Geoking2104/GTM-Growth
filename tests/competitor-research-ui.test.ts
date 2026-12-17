@@ -528,13 +528,13 @@ const trackingAnswer = (rows: Record<string, any>[], over: Record<string, unknow
     { cohort: { ...cohort, windowStart: "2026-10-02", windowEnd: "2026-10-31" }, perKeyword: [{ norm: "crm pour pme", keyword: "crm pour pme", positions: { "acme.fr": 4, "beta.fr": 5 } }] },
     { cohort, perKeyword: [{ norm: "crm pour pme", keyword: "crm pour pme", positions: { "acme.fr": 14, "beta.fr": 2 } }] },
   ],
-  metricVersion: "position-tracking-v1", rows,
+  metricVersion: "position-tracking-v2", rows,
   alerts: rows.some((row) => row.alert === "critical")
     ? [{ alertId: "a1", kind: "critical", keyword: "crm pour pme", norm: "crm pour pme", domain: "acme.fr", fromPosition: 4, toPosition: 14, evidenceIds: ["obs-1", "obs-2"] }]
     : [],
   summary: {
     keywords: rows.length, matchedPairs: [{ domain: "acme.fr", matched: 1 }, { domain: "beta.fr", matched: 1 }],
-    alertCounts: { warning: 0, critical: 1, "new-competitor-top-3": 0 },
+    alertCounts: { warning: 0, critical: 1, "new-competitor-top-3": 0, "competitor-content-change": 0, "ai-sov-drop": 0 },
     samples: [{ domain: "acme.fr", observed: 30 }, { domain: "beta.fr", observed: 30 }],
     sampleMinimum: 30, insufficientSample: false, confidence: "medium",
   },
@@ -562,7 +562,7 @@ it.each(["fr", "en"])("tracks positions with measured changes, Unknown unmatched
     "/competitor-research/position-tracking": answered,
   });
   const box = await openPanelView(api, document, member);
-  const trackingBox = bySummary(box, lang === "fr" ? "Suivi de positions (position-tracking-v1)" : "Position tracking (position-tracking-v1)")!;
+  const trackingBox = bySummary(box, lang === "fr" ? "Suivi de positions (position-tracking-v2)" : "Position tracking (position-tracking-v2)")!;
   buttonByText(trackingBox, lang === "fr" ? "Suivre les positions" : "Track positions")!.click();
   await vi.waitFor(() => expect(box.textContent).toContain("crm pour pme"));
   expect(calls.find((c) => c.path === "/competitor-research/position-tracking")!.body.keywordSetId).toBe("s1");
@@ -596,7 +596,7 @@ it.each(["fr", "en"])("refuses an incomparable previous window with the incompat
     "/competitor-research/position-tracking": [refusal, trackingAnswer([trackingRow()])],
   });
   const box = await openPanelView(api, document, member);
-  const trackingBox = bySummary(box, lang === "fr" ? "Suivi de positions (position-tracking-v1)" : "Position tracking (position-tracking-v1)")!;
+  const trackingBox = bySummary(box, lang === "fr" ? "Suivi de positions (position-tracking-v2)" : "Position tracking (position-tracking-v2)")!;
   buttonByText(trackingBox, lang === "fr" ? "Suivre les positions" : "Track positions")!.click();
   await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "Comparaison refusée : fenêtres non comparables" : "Comparison refused: incomparable windows"));
   expect(box.textContent).toContain("fenêtres de longueurs différentes : 30 j ≠ 31 j");
@@ -618,9 +618,78 @@ it.each(["fr", "en"])("answers Unknown without any import for the tracking windo
     "/competitor-research/position-tracking": { rows: [], data: [], unknownReason: "Aucun import pour cette cohorte sur cette fenêtre : rien n’est inventé.", note: "Suivi de positions." },
   });
   const box = await openPanelView(api, document, member);
-  const trackingBox = bySummary(box, lang === "fr" ? "Suivi de positions (position-tracking-v1)" : "Position tracking (position-tracking-v1)")!;
+  const trackingBox = bySummary(box, lang === "fr" ? "Suivi de positions (position-tracking-v2)" : "Position tracking (position-tracking-v2)")!;
   buttonByText(trackingBox, lang === "fr" ? "Suivre les positions" : "Track positions")!.click();
   await vi.waitFor(() => expect(box.textContent).toContain("Aucun import pour cette cohorte"));
+});
+
+it.each(["fr", "en"])("labels the competitor content change and AI SoV drop alerts with their evidence and drafts, and discloses the AI SoV coverage, in %s", async lang => {
+  const { document } = dom(lang);
+  const answered = trackingAnswer([trackingRow({ alert: "none" })], {
+    alerts: [
+      { alertId: "a2", kind: "competitor-content-change", keyword: "crm pour pme", norm: "crm pour pme", domain: "beta.fr", fromUrl: "https://beta.fr/crm", toUrl: "https://beta.fr/crm-v2", fromPosition: 2, toPosition: 2, evidenceIds: ["obs-1", "obs-4"] },
+      { alertId: "a3", kind: "ai-sov-drop", domain: "acme.fr", sov: { before: { value: 0.75, numerator: 3, denominator: 4 }, now: { value: 0.4, numerator: 2, denominator: 5 } }, evidenceIds: ["ev-1", "ev-2", "ev-3", "ev-4", "ev-5"] },
+    ] as Record<string, any>[],
+    summary: {
+      keywords: 1, matchedPairs: [{ domain: "acme.fr", matched: 1 }, { domain: "beta.fr", matched: 1 }],
+      alertCounts: { warning: 0, critical: 0, "new-competitor-top-3": 0, "competitor-content-change": 1, "ai-sov-drop": 1 },
+      samples: [{ domain: "acme.fr", observed: 30 }, { domain: "beta.fr", observed: 30 }],
+      sampleMinimum: 30, insufficientSample: false, confidence: "medium",
+    },
+    aiSov: {
+      enabled: true, reason: null,
+      before: { value: 0.75, numerator: 3, denominator: 4 },
+      now: { value: 0.4, numerator: 2, denominator: 5 },
+    },
+  });
+  const { api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 1 }] },
+    "/competitor-research/position-tracking": answered,
+  });
+  const box = await openPanelView(api, document, member);
+  const trackingBox = bySummary(box, lang === "fr" ? "Suivi de positions (position-tracking-v2)" : "Position tracking (position-tracking-v2)")!;
+  buttonByText(trackingBox, lang === "fr" ? "Suivre les positions" : "Track positions")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "Changement de page déclarée d’un concurrent" : "Competitor declared page change"));
+  // The content change line shows the declared URL change, never a guessed content change under the same URL.
+  expect(box.textContent).toContain("crm pour pme — beta.fr : https://beta.fr/crm → https://beta.fr/crm-v2");
+  // The AI SoV drop line shows the explicit numerators and denominators of both windows.
+  expect(box.textContent).toContain(lang === "fr" ? "Baisse de SoV IA (mentions validées)" : "AI SoV drop (validated mentions)");
+  expect(box.textContent).toContain("3/4 → 2/5");
+  // The AI SoV coverage note is disclosed honestly: validated mentions only, behind the flag.
+  expect(box.textContent).toContain(lang === "fr" ? "SoV IA incluse" : "AI SoV included");
+  expect(box.textContent).toContain("COMPETITOR_AI_V1");
+  // The AI SoV alert carries its own comparability note: validated mentions of both windows, never a proof of absence.
+  expect(box.textContent).toContain(lang === "fr" ? "uniquement les mentions validées par un humain" : "only human-validated mentions");
+  expect(box.textContent).toContain(lang === "fr" ? "Brouillon d’action suggéré" : "Suggested action draft");
+});
+
+it.each(["fr", "en"])("extends the no-alert message to the new kinds and discloses the disabled AI SoV coverage with its reason, in %s", async lang => {
+  const { document } = dom(lang);
+  const answered = trackingAnswer([trackingRow({ alert: "none" })], {
+    aiSov: {
+      enabled: false,
+      reason: "Module IA derrière le drapeau COMPETITOR_AI_V1 (désactivé par défaut) : aucune alerte de baisse de SoV IA n’est calculée, jamais une preuve d’absence de baisse.",
+      before: null, now: null,
+    },
+  });
+  const { api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 1 }] },
+    "/competitor-research/position-tracking": answered,
+  });
+  const box = await openPanelView(api, document, member);
+  const trackingBox = bySummary(box, lang === "fr" ? "Suivi de positions (position-tracking-v2)" : "Position tracking (position-tracking-v2)")!;
+  buttonByText(trackingBox, lang === "fr" ? "Suivre les positions" : "Track positions")!.click();
+  await vi.waitFor(() => expect(box.textContent).toContain(lang === "fr" ? "Aucune alerte" : "No alert"));
+  // The no-alert message covers the five alert kinds, including the two new ones.
+  expect(box.textContent).toContain(lang === "fr" ? "aucun changement de page déclarée d’un concurrent" : "no competitor declared page change");
+  expect(box.textContent).toContain(lang === "fr" ? "aucune baisse de SoV IA sur mentions validées" : "no AI SoV drop on validated mentions");
+  // Behind the disabled flag, the coverage note discloses the reason, never a proof of absence.
+  expect(box.textContent).toContain(lang === "fr" ? "SoV IA non incluse" : "AI SoV not included");
+  expect(box.textContent).toContain("COMPETITOR_AI_V1 (désactivé par défaut)");
 });
 
 /* ---- atlas screens (CR-08) ---- */
