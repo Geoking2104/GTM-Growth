@@ -89,6 +89,7 @@ import {
   listPanelCohorts,
   listPanelObservations,
   normalizeDomain,
+  normalizeKeyword,
   removeCompetitorFromPanel,
   retainGapComputation,
   validateCohort,
@@ -3627,7 +3628,7 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
       if (panel.status !== "active") throw new Error("Panneau archivé : les preuves et calculs conservés restent consultables, aucune nouvelle comparaison.");
       // The free-text question is an audit trail, never an input: only the
       // structured kind selects the computation.
-      const questionVerbatim = str(ctx.body.questionVerbatim);
+      const questionVerbatim = str(ctx.body.questionVerbatim) ?? null;
       // Keyword-gap evidence: the retained computation the question is about
       // (explicit, or the latest retained one). A backlink computation or a
       // computation of another panel is a refusal, never a merge.
@@ -3683,7 +3684,7 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
       let topic: string | null = null;
       let facts: ConfirmedFactRow[] = [];
       if (kind === "draft-brief") {
-        topic = str(ctx.body.topic);
+        topic = str(ctx.body.topic) ?? null;
         if (!topic) throw new Error("Sujet requis pour le brouillon de brief : le brief ne couvre que les faits confirmés qui recoupent le sujet, jamais une invention.");
         facts = listConfirmedFacts(tenant.id, panelId);
       }
@@ -3816,4 +3817,5 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
     } },
   ];
 }
+
 
