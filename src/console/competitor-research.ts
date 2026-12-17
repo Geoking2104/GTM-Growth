@@ -30,6 +30,7 @@ import {
   PLA_IMPORT_MAX,
   PLA_METRIC_VERSION,
   POSITION_TRACKING_METRIC_VERSION,
+  TOP_PAGES_METRIC_VERSION,
   TRAFFIC_IMPORT_MAX,
   TRAFFIC_MARKET_METRIC_VERSION,
   createBacklinkProspect,
@@ -1280,6 +1281,193 @@ export function computePla(input: {
   };
 }
 
+/* ---------------- toppages-v1 engine (CR-15) ---------------- */
+
+/** One observed page of one panel domain: a URL the operator actually imported
+ * in one matched cohort. A page is only ever observed, never judged: no word
+ * count, no readability heuristic, never a quality proof. */
+export interface TopPageRow {
+  domain: string;
+  isOwn: boolean;
+  url: string;
+  /** Distinct observed keywords of this page in the matched cohort. */
+  observedKeywords: number;
+  /** The page's best-observed keyword, verbatim. */
+  topKeyword: string | null;
+  /** Best observed position of the top keyword; null = observed outside the declared depth, never a zero. */
+  topPosition: number | null;
+  firstObservedAt: string;
+  /** Freshness: the last observation date retained for this page. */
+  lastObservedAt: string;
+  evidenceIds: string[];
+}
+
+/** One content gap topic: only ever a topic observed at a competitor where
+ * the own domain has no observation at all (`topic-missing`) or no retained
+ * page URL (`page-unconfirmed`). The intent is never guessed here and no
+ * brief is ever created from this view. */
+export interface ContentGapRow {
+  norm: string;
+  /** Representative observed keyword, verbatim. */
+  topic: string;
+  /** Declared intents live in the keyword gap; an intent is never guessed here: always null. */
+  intent: null;
+  competitorCoverage: Array<{ domain: string; url: string | null; position: number | null; lastObservedAt: string }>;
+  /** Own coverage: null = no own observation in the cohort; url null = observed without a retained URL. */
+  ownCoverage: { url: string | null; position: number | null; lastObservedAt: string } | null;
+  gapType: "topic-missing" | "page-unconfirmed";
+  /** No brief is created from this view: the status stays none, honestly. */
+  briefStatus: "none";
+  evidenceIds: string[];
+}
+
+/** A cannibalisation candidate: several own URLs observed for one topic in
+ * the matched cohort. A candidate is an observation set, never a verdict:
+ * confirming or rejecting it belongs to a reviewer, never the engine. */
+export interface CannibalisationRow {
+  norm: string;
+  topic: string;
+  urls: Array<{ url: string; position: number | null; lastObservedAt: string; evidenceIds: string[] }>;
+  status: "candidate";
+}
+
+export interface TopPagesComputation {
+  computationId: string;
+  panelId: string;
+  panelVersion: number;
+  metricVersion: string;
+  cohort: CohortDescriptor | null;
+  /** Observed pages per domain, most observed keywords first. */
+  pages: TopPageRow[];
+  contentGap: ContentGapRow[];
+  cannibalisation: CannibalisationRow[];
+  unknownReason: string | null;
+  confidence: "low" | "medium";
+  summary: { observations: number; pages: number; gapTopics: number; cannibalisation: number };
+}
+
+/** Deterministic top pages / content gap (`toppages-v1`) from the retained
+ * observations of one matched cohort. Pure and deterministic: same panel
+ * version, same cohort, same retained evidence → byte-identical rows. A page
+ * is only ever an observed URL, never judged; a content gap topic only ever
+ * exists where a competitor is observed without an own observation, never
+ * guessed; a cannibalisation candidate only ever exists on multiple own URLs
+ * observed for one topic — a candidate, never a verdict. Without an import
+ * the view answers Unknown, never zero. */
+export function computeTopPages(input: {
+  panel: CompetitorPanelRow;
+  cohort: CohortDescriptor | null;
+  observations: RankObservationRow[];
+}): TopPagesComputation {
+  const panel = input.panel;
+  const domains = [panel.ownDomain, ...panel.competitors.map((c) => c.domain)];
+  const retained = input.observations.filter((o) => domains.includes(o.domain));
+  // Best observation per key: an observed position beats an unobserved one
+  // (null = outside the declared depth), then the latest sighting wins;
+  // deterministic tie-break on observationId.
+  const bestOf = (rows: RankObservationRow[]) => rows.slice().sort((a, b) => {
+    const av = a.position ?? Infinity; const bv = b.position ?? Infinity;
+    if (av !== bv) return av - bv;
+    if (a.observedAt !== b.observedAt) return b.observedAt.localeCompare(a.observedAt);
+    return b.observationId.localeCompare(a.observationId);
+  })[0];
+  // Pages: one row per observed (domain, URL) pair of the cohort.
+  const pageGroups = new Map<string, { domain: string; url: string; rows: RankObservationRow[] }>();
+  for (const obs of retained) {
+    if (!obs.url) continue; // a URL-less observation stays an observed keyword, never an invented page
+    const key = `${obs.domain}|${obs.url}`;
+    if (!pageGroups.has(key)) pageGroups.set(key, { domain: obs.domain, url: obs.url, rows: [] });
+    pageGroups.get(key)!.rows.push(obs);
+  }
+  const pages: TopPageRow[] = [...pageGroups.values()].map(({ domain, url, rows }) => {
+    const norms = [...new Set(rows.map((r) => r.norm))].sort((a, b) => a.localeCompare(b));
+    const bestPerNorm = norms.map((norm) => bestOf(rows.filter((r) => r.norm === norm))!);
+    const top = bestOf(bestPerNorm) ?? bestPerNorm[0];
+    return {
+      domain, isOwn: domain === panel.ownDomain, url,
+      observedKeywords: norms.length,
+      topKeyword: top.keyword,
+      topPosition: top.position,
+      firstObservedAt: rows.reduce((min, r) => (r.observedAt < min ? r.observedAt : min), rows[0].observedAt),
+      lastObservedAt: rows.reduce((max, r) => (r.observedAt > max ? r.observedAt : max), rows[0].observedAt),
+      evidenceIds: [...new Set(rows.map((r) => r.observationId))].sort((a, b) => a.localeCompare(b)),
+    };
+  }).sort((a, b) => a.domain.localeCompare(b.domain) || b.observedKeywords - a.observedKeywords
+    || (a.topPosition ?? Infinity) - (b.topPosition ?? Infinity) || a.url.localeCompare(b.url));
+  // Latest observation per (norm, domain): the coverage of every topic.
+  const latest = latestObservations(retained);
+  const byNorm = new Map<string, Map<string, RankObservationRow>>();
+  for (const obs of latest.values()) {
+    if (!byNorm.has(obs.norm)) byNorm.set(obs.norm, new Map());
+    byNorm.get(obs.norm)!.set(obs.domain, obs);
+  }
+  // Content gap: only observed competitor topics without an own observation
+  // (or without a retained own page URL) — never guessed, never invented.
+  const contentGap: ContentGapRow[] = [];
+  for (const [norm, perDomain] of byNorm) {
+    const own = perDomain.get(panel.ownDomain) ?? null;
+    if (own && own.url) continue; // own observed with a retained page: no gap row
+    const coverage = [...panel.competitors].map((c) => perDomain.get(c.domain) ?? null);
+    if (!coverage.some((obs) => obs !== null)) continue; // no competitor observed: no gap either
+    const observed = coverage.filter((obs): obs is RankObservationRow => obs !== null)
+      .sort((a, b) => a.domain.localeCompare(b.domain));
+    const competitors = observed.map((obs) => ({ domain: obs.domain, url: obs.url, position: obs.position, lastObservedAt: obs.observedAt }));
+    const involved = [...observed, ...(own ? [own] : [])];
+    contentGap.push({
+      norm,
+      topic: observed[0].keyword, // verbatim representative of the observed topic
+      intent: null, // never guessed here
+      competitorCoverage: competitors,
+      ownCoverage: own ? { url: own.url, position: own.position, lastObservedAt: own.observedAt } : null,
+      gapType: own ? "page-unconfirmed" : "topic-missing",
+      briefStatus: "none", // no brief is created from this view
+      evidenceIds: involved.map((obs) => obs.observationId).sort((a, b) => a.localeCompare(b)),
+    });
+  }
+  contentGap.sort((a, b) => (a.gapType === b.gapType ? a.norm.localeCompare(b.norm) : a.gapType === "topic-missing" ? -1 : 1));
+  // Cannibalisation candidates: several own URLs observed for one topic.
+  const cannibalisation: CannibalisationRow[] = [];
+  for (const [norm, perDomain] of byNorm) {
+    const own = perDomain.get(panel.ownDomain) ?? null;
+    if (!own) continue;
+    const ownRows = retained.filter((r) => r.norm === norm && r.domain === panel.ownDomain && r.url);
+    const ownUrls = [...new Set(ownRows.map((r) => r.url!))].sort((a, b) => a.localeCompare(b));
+    if (ownUrls.length < 2) continue;
+    cannibalisation.push({
+      norm,
+      topic: own.keyword,
+      urls: ownUrls.map((url) => {
+        const rows = ownRows.filter((r) => r.url === url);
+        const best = bestOf(rows)!;
+        return { url, position: best.position, lastObservedAt: rows.reduce((max, r) => (r.observedAt > max ? r.observedAt : max), rows[0].observedAt), evidenceIds: [...new Set(rows.map((r) => r.observationId))].sort((a, b) => a.localeCompare(b)) };
+      }),
+      status: "candidate", // an observation set, never a verdict
+    });
+  }
+  cannibalisation.sort((a, b) => a.norm.localeCompare(b.norm));
+  const anyObservation = retained.length > 0;
+  const anyUrl = retained.some((o) => o.url);
+  const everyDomainWithPage = domains.every((domain) => retained.some((o) => o.domain === domain && o.url));
+  return {
+    computationId: hash(`${panel.id}|${panel.version}|toppages|${input.cohort ? cohortKey(input.cohort) : "none"}|${retained.length}`).slice(0, 32),
+    panelId: panel.id,
+    panelVersion: panel.version,
+    metricVersion: TOP_PAGES_METRIC_VERSION,
+    cohort: input.cohort,
+    pages,
+    contentGap,
+    cannibalisation,
+    unknownReason: !anyObservation
+      ? "aucune observation importée pour cette cohorte : les pages dirigeant la visibilité restent Unknown, jamais zéro, jamais devinées"
+      : !anyUrl
+        ? "aucune URL d’observation importée dans cette cohorte : les pages dirigeant la visibilité restent Unknown, jamais devinées"
+        : null,
+    // Medium only when every declared domain has a retained observed page.
+    confidence: anyUrl && everyDomainWithPage ? "medium" : "low",
+    summary: { observations: retained.length, pages: pages.length, gapTopics: contentGap.length, cannibalisation: cannibalisation.length },
+  };
+}
+
 /* ---------------- console routes ---------------- */
 
 const tenantOf = (ctx: HandlerContext) => {
@@ -1304,6 +1492,7 @@ const ADS_SPEND_NOTE = "Dépense publicitaire importée en fourchette avec sa so
 const ADS_NOTE = "Vue publicitaire calculée en local à partir des observations importées : mots-clés payants observés, copies verbatim jamais réécrites sans approbation, pages de destination observées. Le changement de position n’est comparé que sur des fenêtres appariées de même longueur (même domaine, même mot-clé) : une paire non appariée reste Unknown, jamais zéro. Le recoupement de mots-clés payants est un recoupement observé avec son dénominateur, jamais une part d’audience. La dépense n’est jamais estimée : elle n’apparaît qu’importée avec sa source et sa fourchette. Le module publicitaire est derrière le drapeau COMPETITOR_ADS_V1, désactivé par défaut.";
 const PLA_IMPORT_NOTE = "Import PLA autorisé, borné et déclenché par vous (observation Shopping SERP datée, export PLA ou relevé manuel de flux produits) : aucun scraping, aucune collecte autonome. Un prix est toujours « observé le [date] via [source] », jamais un prix actuel, jamais rafraîchi en silence. Pour un service sans produit physique, le module cartographie les offres (mode offre) : le mapping est explicite, jamais deviné. Les copies PLA sont conservées verbatim, jamais réécrites ; les doublons (produit, domaine, date, prix) sont signalés avec l’observation conservée, jamais fusionnés.";
 const PLA_NOTE = "Vue PLA calculée en local à partir des observations importées : positions produits avec prix observés (toujours « observé le [date] via [source] », jamais un prix actuel), recoupement produit observé avec son dénominateur (jamais une audience), copies verbatim jamais réécrites. Sans observation, tout reste Unknown, jamais zéro. Le module PLA vit derrière le drapeau COMPETITOR_ADS_V1 (Phase 2 : annonces + PLA), désactivé par défaut.";
+const TOP_PAGES_NOTE = "Vue pages de contenu calculée en local à partir des observations importées d’une seule cohorte appariée : une page n’est jamais jugée, seulement observée (aucune heuristique de longueur ou de lisibilité n’est calculée ici). Un écart de contenu n’existe que pour un sujet observé chez un concurrent sans observation propre, jamais deviné ; un candidat de cannibalisation n’existe que sur des URLs propres multiples observées pour un même sujet : un candidat n’est jamais un verdict, sa confirmation ou son rejet appartient à un relecteur. Sans observation, tout reste Unknown, jamais zéro. Rien n’est récupéré avant un import que vous déclenquez.";
 
 /** Cohort from the request body, falling back to the panel's declared
  * engine/market/locale/device/depth when the request is less specific. */
@@ -2192,6 +2381,53 @@ export function competitorResearchRoutes(): ConsoleRoute[] {
         panel: { id: panel.id, version: panel.version, ownDomain: panel.ownDomain, competitors: panel.competitors.map((c) => c.domain) },
         ...computation, // carries metricVersion: PLA_METRIC_VERSION
         note: PLA_NOTE,
+      };
+    } },
+
+    /** Deterministic top pages / content gap view (`toppages-v1`): the pages
+     * observed per panel domain in one matched cohort with their observed
+     * keywords, top keyword and freshness; content gap topics only where a
+     * competitor is observed without an own observation (never guessed); a
+     * cannibalisation candidate only on multiple own URLs observed for one
+     * topic — a candidate, never a verdict. A page is observed, never judged:
+     * no word count, no readability heuristic is ever computed here. */
+    { path: "/competitor-research/top-pages", needsUrl: false, handler: async (ctx) => {
+      const tenant = tenantOf(ctx);
+      const panelId = str(ctx.body.panelId);
+      if (!panelId) throw new Error("panelId requis.");
+      const panel = getCompetitorPanel(tenant.id, panelId);
+      if (panel.status !== "active") throw new Error("Panneau archivé : les preuves et calculs conservés restent consultables, aucune nouvelle comparaison.");
+      const cohorts = listPanelCohorts(tenant.id, panelId);
+      // Without an explicit window, the latest retained cohort of the panel is
+      // the only honest default: the page inventory never crosses cohorts.
+      const requested = str(ctx.body.windowStart) && str(ctx.body.windowEnd)
+        ? cohortFromBody(ctx.body, panel)
+        : cohorts.length ? cohorts[cohorts.length - 1].cohort : null;
+      let observations: RankObservationRow[] = [];
+      if (requested) {
+        observations = listPanelObservations(tenant.id, panelId, requested);
+        if (!observations.length) {
+          if (cohorts.length) {
+            const last = cohorts[cohorts.length - 1];
+            return {
+              refused: true,
+              incompatibilities: cohortIncompatibilities(requested, last.cohort),
+              observedCohort: last.cohort,
+              note: "Cohortes non appariées : la vue pages de contenu est refusée avec les incompatibilités listées, jamais fusionnée en un graphique.",
+            };
+          }
+          // A requested window without any import keeps the view Unknown:
+          // nothing is invented, no page is guessed.
+          observations = [];
+        }
+      }
+      const computation = computeTopPages({ panel, cohort: requested, observations });
+      return {
+        panel: { id: panel.id, version: panel.version, ownDomain: panel.ownDomain, competitors: panel.competitors.map((c) => c.domain) },
+        cohort: requested,
+        observedCohorts: cohorts.map((c) => c.cohort),
+        ...computation, // carries metricVersion: TOP_PAGES_METRIC_VERSION
+        note: TOP_PAGES_NOTE,
       };
     } },
   ];

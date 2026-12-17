@@ -46,6 +46,7 @@ import {
   computeTrafficMarket,
   computeAds,
   computePla,
+  computeTopPages,
   cohortWindowDays,
   latestObservations,
   opportunity,
@@ -1543,6 +1544,160 @@ describe("pla routes (CR-13)", () => {
   });
 });
 
+describe("toppages-v1 engine (CR-15)", () => {
+  const obs = (overrides: Partial<RankObservationRow> = {}): RankObservationRow => observationFixture({
+    observationId: "o", ...overrides,
+  });
+  const observations: RankObservationRow[] = [
+    // own: two URLs observed for one topic → a cannibalisation candidate
+    obs({ observationId: "o1", domain: "acme.fr", url: "https://acme.fr/crm", position: 4, observedAt: "2026-11-05" }),
+    obs({ observationId: "o2", domain: "acme.fr", url: "https://acme.fr/guide-crm", position: 8, observedAt: "2026-11-10" }),
+    // own: a second observed keyword on the same URL
+    obs({ observationId: "o3", domain: "acme.fr", keyword: "logiciel crm", norm: "logiciel crm", url: "https://acme.fr/crm", position: 3, observedAt: "2026-11-12" }),
+    // rival: a topic the own domain is not observed for at all → topic-missing gap
+    obs({ observationId: "o4", domain: "rival.fr", keyword: "audit dpe", norm: "audit dpe", url: "https://rival.fr/dpe", position: 1, observedAt: "2026-11-15" }),
+    // second competitor: same topic observed without a URL → coverage keeps null, never invented
+    obs({ observationId: "o5", domain: "autre.fr", keyword: "audit dpe", norm: "audit dpe", url: null, position: 7, observedAt: "2026-11-17" }),
+    // own observed without a URL on a topic a competitor is observed for → page-unconfirmed gap
+    obs({ observationId: "o6", domain: "acme.fr", keyword: "essai gratuit crm", norm: "essai gratuit crm", url: null, position: 9, observedAt: "2026-11-16" }),
+    obs({ observationId: "o7", domain: "rival.fr", keyword: "essai gratuit crm", norm: "essai gratuit crm", url: "https://rival.fr/essai", position: 2, observedAt: "2026-11-16" }),
+  ];
+
+  it("takes the observed pages with their keywords, top keyword and freshness", () => {
+    const top = computeTopPages({ panel: twoCompetitorPanel(), cohort: COHORT, observations });
+    expect(top.metricVersion).toBe("toppages-v1");
+    const byUrl = new Map(top.pages.map((p) => [`${p.domain}|${p.url}`, p]));
+    expect(byUrl.get("acme.fr|https://acme.fr/crm")).toMatchObject({
+      domain: "acme.fr", isOwn: true, observedKeywords: 2, topKeyword: "logiciel crm", topPosition: 3,
+      firstObservedAt: "2026-11-05", lastObservedAt: "2026-11-12", // freshness: the last observation retained
+    });
+    expect(byUrl.get("acme.fr|https://acme.fr/guide-crm")).toMatchObject({ observedKeywords: 1, topKeyword: "crm pme", topPosition: 8, lastObservedAt: "2026-11-10" });
+    expect(byUrl.get("rival.fr|https://rival.fr/dpe")).toMatchObject({ observedKeywords: 1, topKeyword: "audit dpe", topPosition: 1, lastObservedAt: "2026-11-15" });
+    // a URL-less observation is an observed keyword, never an invented page
+    expect(top.pages.every((page) => page.url)).toBe(true);
+    expect(top.summary).toMatchObject({ observations: observations.length, pages: 4 });
+  });
+
+  it("computes the content gap only on observed competitor topics, never guessed", () => {
+    const top = computeTopPages({ panel: twoCompetitorPanel(), cohort: COHORT, observations });
+    const byNorm = new Map(top.contentGap.map((gap) => [gap.norm, gap]));
+    // "audit dpe": no own observation at all → topic-missing, coverage observed only
+    const missing = byNorm.get("audit dpe")!;
+    expect(missing).toMatchObject({ gapType: "topic-missing", topic: "audit dpe", intent: null, briefStatus: "none", ownCoverage: null });
+    expect(missing.competitorCoverage).toEqual([
+      { domain: "autre.fr", url: null, position: 7, lastObservedAt: "2026-11-17" }, // null stays null, never invented
+      { domain: "rival.fr", url: "https://rival.fr/dpe", position: 1, lastObservedAt: "2026-11-15" },
+    ]);
+    // "essai gratuit crm": own observed without a retained URL → page-unconfirmed
+    const unconfirmed = byNorm.get("essai gratuit crm")!;
+    expect(unconfirmed).toMatchObject({ gapType: "page-unconfirmed" });
+    expect(unconfirmed.ownCoverage).toMatchObject({ url: null, position: 9, lastObservedAt: "2026-11-16" });
+    expect(unconfirmed.competitorCoverage).toEqual([{ domain: "rival.fr", url: "https://rival.fr/essai", position: 2, lastObservedAt: "2026-11-16" }]);
+    // topics the own domain covers with a retained URL never invent a gap
+    expect(byNorm.has("crm pme")).toBe(false);
+    expect(byNorm.has("logiciel crm")).toBe(false);
+    expect(top.contentGap.map((gap) => gap.gapType)).toEqual(["topic-missing", "page-unconfirmed"]); // missing first, deterministic
+  });
+
+  it("lists cannibalisation candidates only on multiple own URLs for one topic", () => {
+    const top = computeTopPages({ panel: twoCompetitorPanel(), cohort: COHORT, observations });
+    expect(top.cannibalisation).toHaveLength(1);
+    const candidate = top.cannibalisation[0];
+    expect(candidate).toMatchObject({ norm: "crm pme", topic: "crm pme", status: "candidate" }); // a candidate, never a verdict
+    expect(candidate.urls.map((u) => u.url)).toEqual(["https://acme.fr/crm", "https://acme.fr/guide-crm"]);
+    expect(candidate.urls[0]).toMatchObject({ position: 4, lastObservedAt: "2026-11-05", evidenceIds: ["o1"] });
+    expect(candidate.urls[1]).toMatchObject({ position: 8, lastObservedAt: "2026-11-10" });
+    // a single own URL for one topic is never a candidate
+    const single = computeTopPages({ panel: twoCompetitorPanel(), cohort: COHORT, observations: observations.filter((o) => o.observationId !== "o2") });
+    expect(single.cannibalisation).toEqual([]);
+  });
+
+  it("keeps the view Unknown without observations and is deterministic", () => {
+    const empty = computeTopPages({ panel: twoCompetitorPanel(), cohort: null, observations: [] });
+    expect(empty.unknownReason).toMatch(/Unknown/); // no observation: Unknown, never zero
+    expect(empty.pages).toEqual([]);
+    expect(empty.contentGap).toEqual([]);
+    expect(empty.cannibalisation).toEqual([]);
+    expect(empty.confidence).toBe("low");
+    // observations without URLs: the keywords exist, the pages stay Unknown
+    const noUrls = computeTopPages({ panel: twoCompetitorPanel(), cohort: COHORT, observations: [obs({ observationId: "o8", url: null, position: 5 })] });
+    expect(noUrls.unknownReason).toMatch(/Unknown/);
+    expect(noUrls.pages).toEqual([]);
+    // medium only when every declared domain has a retained observed page
+    expect(computeTopPages({ panel: twoCompetitorPanel(), cohort: COHORT, observations }).confidence).toBe("low"); // autre.fr has no page
+    const full = computeTopPages({
+      panel: twoCompetitorPanel(), cohort: COHORT,
+      observations: [...observations, obs({ observationId: "o9", domain: "autre.fr", keyword: "k", norm: "k", url: "https://autre.fr/k", position: 2, observedAt: "2026-11-18" })],
+    });
+    expect(full.confidence).toBe("medium");
+    const run = () => computeTopPages({ panel: twoCompetitorPanel(), cohort: COHORT, observations });
+    expect(run()).toEqual(run()); // same evidence, byte-identical computation
+  });
+});
+
+describe("top pages routes (CR-15)", () => {
+  const routes = competitorResearchRoutes().reduce((map, route) => map.set(route.path, route), new Map<string, ConsoleRoute>());
+  const ctx = (extra: Record<string, unknown> = {}) => ({
+    url: "",
+    body: {},
+    tenancy: { tenant: { id: "acme", domains: ["acme.fr"], gscProperties: [] } },
+    ...extra,
+  }) as unknown as HandlerContext;
+
+  it("keeps the top pages view member-level", () => {
+    expect(routes.get("/competitor-research/top-pages")?.adminOnly).toBeFalsy();
+  });
+
+  it("runs the honest flow: observed pages, gaps only on observed topics, candidates never verdicts", async () => {
+    process.env.OPS_STORE_PATH = dir();
+    const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+    const panelId = created.panel.id;
+    await routes.get("/competitor-research/panel/add-competitor")!.handler(ctx({ body: { id: panelId, domain: "rival.fr" } }));
+    const importObservations = (rows: Record<string, unknown>[]) => routes.get("/competitor-research/observations/import")!.handler(ctx({
+      body: { panelId, engine: "google", market: "FR", locale: "fr-FR", device: "all", depth: 10, windowStart: "2026-11-01", windowEnd: "2026-11-30", rows },
+    }));
+    await importObservations([
+      { keyword: "crm pme", domain: "acme.fr", position: 4, url: "https://acme.fr/crm", observedAt: "2026-11-05" },
+      { keyword: "crm pme", domain: "acme.fr", position: 8, url: "https://acme.fr/guide-crm", observedAt: "2026-11-10" },
+      { keyword: "logiciel crm", domain: "acme.fr", position: 3, url: "https://acme.fr/crm", observedAt: "2026-11-12" },
+      { keyword: "audit dpe", domain: "rival.fr", position: 1, url: "https://rival.fr/dpe", observedAt: "2026-11-15" },
+      { keyword: "essai gratuit crm", domain: "acme.fr", position: 9, observedAt: "2026-11-16" }, // own observed without a retained URL
+      { keyword: "essai gratuit crm", domain: "rival.fr", position: 2, url: "https://rival.fr/essai", observedAt: "2026-11-16" },
+    ]);
+    const top = await routes.get("/competitor-research/top-pages")!.handler(ctx({ body: { panelId } })) as {
+      metricVersion: string;
+      cohort: { windowStart: string; windowEnd: string } | null;
+      pages: Array<{ domain: string; url: string; observedKeywords: number; topKeyword: string | null; topPosition: number | null; lastObservedAt: string }>;
+      contentGap: Array<{ norm: string; gapType: string; ownCoverage: { url: string | null } | null; briefStatus: string }>;
+      cannibalisation: Array<{ norm: string; status: string; urls: Array<{ url: string }> }>;
+      unknownReason: string | null;
+      confidence: string;
+      note: string;
+    };
+    expect(top.metricVersion).toBe("toppages-v1");
+    expect(top.cohort).toMatchObject({ windowStart: "2026-11-01", windowEnd: "2026-11-30" }); // the latest retained cohort, the only honest default
+    const byUrl = new Map(top.pages.map((page) => [`${page.domain}|${page.url}`, page]));
+    expect(byUrl.get("acme.fr|https://acme.fr/crm")).toMatchObject({ observedKeywords: 2, topKeyword: "logiciel crm", topPosition: 3, lastObservedAt: "2026-11-12" });
+    const gap = new Map(top.contentGap.map((row) => [row.norm, row]));
+    expect(gap.get("audit dpe")).toMatchObject({ gapType: "topic-missing", ownCoverage: null, briefStatus: "none" }); // only an observed competitor topic, never guessed
+    expect(gap.get("essai gratuit crm")).toMatchObject({ gapType: "page-unconfirmed" }); // own observed without a retained URL
+    expect(gap.has("crm pme")).toBe(false); // own covers it with a URL: no invented gap
+    expect(top.cannibalisation).toHaveLength(1);
+    expect(top.cannibalisation[0]).toMatchObject({ norm: "crm pme", status: "candidate" }); // a candidate, never a verdict
+    expect(top.cannibalisation[0].urls.map((u) => u.url)).toEqual(["https://acme.fr/crm", "https://acme.fr/guide-crm"]);
+    expect(top.unknownReason).toBeNull();
+    expect(top.confidence).toBe("medium"); // every declared domain has a retained observed page
+    expect(top.note).toMatch(/jamais jugée/); // a page is observed, never judged
+    // a requested window without any import is a refusal with the observed cohort, never zeros
+    const refused = await routes.get("/competitor-research/top-pages")!.handler(ctx({ body: { panelId, windowStart: "2026-12-01", windowEnd: "2026-12-31" } })) as { refused: boolean; incompatibilities: string[]; observedCohort: { windowStart: string } };
+    expect(refused.refused).toBe(true);
+    expect(refused.incompatibilities).toContain("fenêtre : 2026-12-01 → 2026-12-31 ≠ 2026-11-01 → 2026-11-30");
+    expect(refused.observedCohort.windowStart).toBe("2026-11-01");
+    const blogilvista = { tenant: { id: "blogilvista", domains: ["blogilvista.fr"], gscProperties: [] } };
+    await expect(routes.get("/competitor-research/top-pages")!.handler(ctx({ tenancy: blogilvista, body: { panelId } }))).rejects.toThrow(/introuvable/); // tenant isolation
+  });
+});
+
 describe("competition MCP exposure (CR-01)", () => {
   it("exposes the panels and the gaps as read-only tools backed by non-admin routes", () => {
     const panelList = competitionMcpDefinitions.find((d) => d.name === "competitor_panel_list");
@@ -1561,8 +1716,10 @@ describe("competition MCP exposure (CR-01)", () => {
     expect(adsGet?.path).toBe("/competitor-research/ads");
     const plaGet = competitionMcpDefinitions.find((d) => d.name === "competitor_pla_get");
     expect(plaGet?.path).toBe("/competitor-research/pla");
+    const topPagesGet = competitionMcpDefinitions.find((d) => d.name === "competitor_top_pages_get");
+    expect(topPagesGet?.path).toBe("/competitor-research/top-pages");
     const paths = new Set(competitorResearchRoutes().map((route) => route.path));
-    for (const tool of [panelList, keywordGap, backlinkGap, positionTracking, atlas, trafficGet, adsGet, plaGet]) {
+    for (const tool of [panelList, keywordGap, backlinkGap, positionTracking, atlas, trafficGet, adsGet, plaGet, topPagesGet]) {
       expect(paths.has(tool!.path)).toBe(true);
       expect(competitorResearchRoutes().find((r) => r.path === tool!.path)?.adminOnly).toBeFalsy();
     }
