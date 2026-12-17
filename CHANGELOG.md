@@ -437,6 +437,38 @@
   denominators and sample confidence, Unknown without an import, never zero.
   Member-level routes behind the fail-closed COMPETITOR_AI_V1 flag (budget
   default 0), read-only `competitor_ai_visibility_get` competition MCP tool.
+- Competitor Research Studio: AI visibility competitor screens (CR-20): the
+  member-level console UI of the `aivisibility-v1` module (CR-19 backend
+  unchanged, Phase 3 flag `COMPETITOR_AI_V1`, budget default 0), inside the
+  panel detail after the top pages block. The flag gates the whole module: no
+  AI screens at all while off, only the operator instruction, never a
+  half-enabled interface (`aiEnabled` now travels with the panel read). Flag
+  on: prompt cohort creation bound to the declared offer, locale, intent and
+  measurement objective (a prompt typed in the console is the operator’s own
+  wording, never a labelled hypothesis), bounded prompt additions to an
+  existing cohort with duplicates reported and never merged, an
+  administrator-only approval that declares the per-day budget and archive,
+  and a bounded operator-triggered AI answer import (Meteoria, Peec AI,
+  Qwairy, Profound export or manual record; origin always imported, an api
+  origin refused fail-closed; the answer, its cited URLs and its verbatim
+  mention with operator-declared brand aliases travel unchanged, a missing
+  mention citation stays an absent citation). The deterministic view renders
+  the prompt pool labelled by origin (a template-bank or local-generator
+  prompt only becomes tracked when a retained answer references it), the
+  mentions table with engine label, observed date, citation or reported gap,
+  host classification, human review (each pending mention carries its own
+  confirm/reject controls with its named confirmed facts, correctable per
+  claim, a rejected mention counts nowhere) and the local judge’s labelled
+  sentiment and confidence heuristics, the Share of Voice over validated
+  mentions only with the formula and the denominator always shown, the
+  per-engine breakdown where engines and origins are never pooled, the
+  citation gap with own/competitor/third-party hosts and the validated
+  mentions without a covering citation (a reported gap, never an invented
+  citation), the competitor comparison with explicit numerators and
+  denominators, the declared budgets (never consumed: no API collection
+  exists in this module) and the Unknown card without an import, never zero.
+  FR/EN parity on every label, member-level screens, admin-only approval and
+  archive controls, CSP-safe styling.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —
