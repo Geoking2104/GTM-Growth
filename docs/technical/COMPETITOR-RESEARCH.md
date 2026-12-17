@@ -9,7 +9,7 @@ visibility) from **operator-imported evidence only**. Nothing is fetched,
 scraped or guessed: a value without an observation stays `Unknown` with its
 reason, never a zero and never a proof of absence. This guide maps the module
 to its source, configuration, routes, quotas and limits. Implemented in source
-across CR-01..CR-20; it is not a production activation receipt.
+across CR-01..CR-25; it is not a production activation receipt.
 
 ## Source map
 
@@ -49,9 +49,14 @@ labelled hypothesis; an unknown intent keeps the score Unknown, never guessed;
 no volume, CPC or difficulty is ever invented or used) ·
 `backlink-gap-v1` (sample-based, editorial quality 1.0 confirmed / 0.5
 host-graph, a host-graph edge is never a confirmed editorial link) ·
-`position-tracking-v1` (strictly comparable pairs only, equal-length windows,
+`position-tracking-v2` (strictly comparable pairs only, equal-length windows,
 a drop is a measured difference with before/after evidence, never a causal
-claim) · `atlas-v1` (per-domain overview, every KPI shows its denominator and
+claim; five alert kinds: 3+ warning, 10+ critical, new-competitor-top-3,
+competitor content change on a declared URL change only — a change under the
+same URL is unobservable and never guessed — and a panel-level AI SoV drop
+over human-validated mentions only, behind `COMPETITOR_AI_V1`, with explicit
+numerators and denominators; same rows as v1, honestly re-versioned for the
+new alert outputs) · `atlas-v1` (per-domain overview, every KPI shows its denominator and
 window; no Authority Score; competitor traffic never presented as Measured) ·
 `traffic-market-v1` (own traffic can be imported as Measured from GA4/GSC or a
 manual reading, competitor traffic only as Estimated with method and source;
@@ -76,7 +81,7 @@ verdicts).
 | `/competitor-research/observations/import` | Bounded rank observation import, one matched cohort per run |
 | `/competitor-research/keyword-gap` / `gap/history` / `gap/get` | Deterministic gap, retained computations (read-only) |
 | `/competitor-research/backlinks/import` / `backlink-gap` / `backlink-gap/prospects*` | Backlink sample import, gap, CRM prospect draft / approve / revoke / ignore |
-| `/competitor-research/position-tracking` | Comparable-pair position tracking |
+| `/competitor-research/position-tracking` | Comparable-pair position tracking (five alert kinds, honest `aiSov` coverage) |
 | `/competitor-research/atlas` | Domain overview |
 | `/competitor-research/traffic/import` / `market-size/import` / `traffic-market` | Traffic records, market size, traffic and market view |
 | `/competitor-research/ads/import` / `ads/spend/import` / `ads` | Ad observations, imported spend, ads view (flag) |
@@ -139,5 +144,5 @@ keep the audit trail.
   view, no outreach is sent from a CRM prospect, no draft is approved here.
 
 See the [capability register](../journey/CAPABILITIES.md) for the
-source/activation/release distinction, and the CHANGELOG entries CR-01..CR-20
+source/activation/release distinction, and the CHANGELOG entries CR-01..CR-25
 for the per-increment acceptance evidence.
