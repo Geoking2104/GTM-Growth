@@ -22,6 +22,9 @@ import {
   type AdCopyRow,
   type AdObservationRow,
   type AdSpendRow,
+  type AiAnswerRow,
+  type AiCohortRow,
+  type AiMentionRow,
   type ConfirmedFactRow,
   type CreativeClaimRow,
   type CreativeRow,
@@ -50,6 +53,7 @@ import {
   computeAds,
   computePla,
   computeTopPages,
+  computeAiVisibility,
   computeDisplay,
   cohortWindowDays,
   latestObservations,
@@ -1722,8 +1726,10 @@ describe("competition MCP exposure (CR-01)", () => {
     expect(plaGet?.path).toBe("/competitor-research/pla");
     const topPagesGet = competitionMcpDefinitions.find((d) => d.name === "competitor_top_pages_get");
     expect(topPagesGet?.path).toBe("/competitor-research/top-pages");
+    const aiVisibilityGet = competitionMcpDefinitions.find((d) => d.name === "competitor_ai_visibility_get");
+    expect(aiVisibilityGet?.path).toBe("/competitor-research/ai-visibility");
     const paths = new Set(competitorResearchRoutes().map((route) => route.path));
-    for (const tool of [panelList, keywordGap, backlinkGap, positionTracking, atlas, trafficGet, adsGet, plaGet, topPagesGet]) {
+    for (const tool of [panelList, keywordGap, backlinkGap, positionTracking, atlas, trafficGet, adsGet, plaGet, topPagesGet, aiVisibilityGet]) {
       expect(paths.has(tool!.path)).toBe(true);
       expect(competitorResearchRoutes().find((r) => r.path === tool!.path)?.adminOnly).toBeFalsy();
     }
@@ -1912,6 +1918,312 @@ describe("display routes (CR-17)", () => {
       await expect(routes.get("/competitor-research/display")!.handler(ctx({ tenancy: blogilvista, body: { panelId } }))).rejects.toThrow(/introuvable/); // tenant isolation
     } finally {
       delete process.env.COMPETITOR_ADS_V1;
+    }
+  });
+});
+
+
+/* ---------------- AI visibility competitor (CR-19) ---------------- */
+
+const AI_ANSWER_1 = "Acme CRM est un CRM fiable pour les PME. Rival est un choix coûteux pour les PME.";
+const AI_ANSWER_2 = "Acme CRM revient souvent dans les comparatifs. Rival propose une offre complémentaire.";
+
+function aiCohortFixture(overrides: Partial<AiCohortRow> = {}): AiCohortRow {
+  return {
+    cohortId: "ac-1", panelId: "panel-1", offer: "CRM pour PME", locale: "fr-FR",
+    intent: "comparison", measurementObjective: "Qui est cité quand les acheteurs demandent un CRM ?",
+    budgetPerDay: 0, status: "approved",
+    prompts: [
+      { promptId: "p1", text: "Quel est le meilleur CRM pour PME ?", norm: "quel est le meilleur crm pour pme ?", intent: "comparison", source: "template-bank", status: "hypothesis", addedAt: "2026-12-01T09:00:00.000Z" },
+      { promptId: "p2", text: "CRM pas cher pour une petite entreprise", norm: "crm pas cher pour une petite entreprise", intent: "transactional", source: "manual", status: "tracked", addedAt: "2026-12-01T09:00:00.000Z" },
+    ],
+    createdBy: "admin", approvedBy: "admin", approvedAt: "2026-12-01T10:00:00.000Z", archivedAt: null,
+    createdAt: "2026-12-01T09:00:00.000Z", updatedAt: "2026-12-01T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function aiAnswerFixture(overrides: Partial<AiAnswerRow> = {}): AiAnswerRow {
+  return {
+    answerId: "an-1", panelId: "panel-1", cohortId: "ac-1", promptId: "p1",
+    engine: "openai", origin: "imported",
+    answerText: AI_ANSWER_1,
+    citations: ["https://acme.fr/crm"], observedAt: "2026-12-10T09:00:00.000Z", collectionMode: "Relevé manuel",
+    evidenceId: "an-1", importedBy: "member", importedAt: "2026-12-10T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function aiMentionFixture(overrides: Partial<AiMentionRow> = {}): AiMentionRow {
+  return {
+    mentionId: "m-1", panelId: "panel-1", answerId: "an-1", brand: "acme.fr", brandAliases: ["Acme", "Acme CRM"],
+    claimVerbatim: "Acme CRM est un CRM fiable pour les PME",
+    citationUrl: "https://acme.fr/crm", humanReview: "confirmed", reviewedBy: "reviewer", reviewedAt: "2026-12-11T09:00:00.000Z", reviewFacts: [],
+    evidenceId: "m-1", importedBy: "member", importedAt: "2026-12-10T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+describe("aivisibility-v1 engine (CR-19)", () => {
+  it("counts only human-validated mentions in the Share of Voice, with the formula and the denominator always shown", () => {
+    const visibility = computeAiVisibility({
+      panel: twoCompetitorPanel(),
+      cohorts: [aiCohortFixture()],
+      answers: [
+        aiAnswerFixture({ answerId: "an-1", engine: "openai" }),
+        aiAnswerFixture({ answerId: "an-2", engine: "mistral", answerText: AI_ANSWER_2 }),
+        aiAnswerFixture({ answerId: "an-3", engine: "openai" }),
+      ],
+      mentions: [
+        aiMentionFixture({ mentionId: "m-1", answerId: "an-1", brand: "acme.fr", humanReview: "confirmed" }),
+        aiMentionFixture({ mentionId: "m-2", answerId: "an-3", brand: "acme.fr", humanReview: "confirmed" }),
+        aiMentionFixture({ mentionId: "m-3", answerId: "an-2", brand: "rival.fr", brandAliases: ["Rival"], humanReview: "confirmed" }),
+        aiMentionFixture({ mentionId: "m-4", answerId: "an-2", brand: "rival.fr", brandAliases: ["Rival"], humanReview: "pending" }), // never counted while pending
+        aiMentionFixture({ mentionId: "m-5", answerId: "an-1", brand: "acme.fr", humanReview: "rejected" }), // a rejected mention counts nowhere
+      ],
+    });
+    expect(visibility.metricVersion).toBe("aivisibility-v1");
+    expect(visibility.judgeVersion).toBe("answer-judge-v1");
+    expect(visibility.sov.formula).toBe("SoV = mentions validées de la marque / mentions validées totales du panneau");
+    expect(visibility.sov.totalValidated).toBe(3);
+    const sovByBrand = new Map(visibility.sov.brands.map((brand) => [brand.brand, brand.sov]));
+    expect(sovByBrand.get("acme.fr")).toMatchObject({ numerator: 2, denominator: 3 });
+    expect(sovByBrand.get("rival.fr")).toMatchObject({ numerator: 1, denominator: 3 });
+    expect(sovByBrand.get("autre.fr")).toMatchObject({ numerator: 0, denominator: 3 }); // an honest observed zero, never a proof of absence
+    // Per engine, never pooled: each engine keeps its own denominator.
+    const openai = visibility.sovByEngine.find((engine) => engine.engine === "openai")!;
+    const mistral = visibility.sovByEngine.find((engine) => engine.engine === "mistral")!;
+    expect(openai.validated).toBe(2);
+    expect(mistral.validated).toBe(1);
+    expect(new Map(openai.brands.map((brand) => [brand.brand, brand.sov])).get("acme.fr")).toMatchObject({ numerator: 2, denominator: 2 });
+    expect(new Map(mistral.brands.map((brand) => [brand.brand, brand.sov])).get("rival.fr")).toMatchObject({ numerator: 1, denominator: 1 });
+    expect(openai.sampleConfidence.level).toBe("low"); // a small sample stays low-confidence
+    expect(visibility.summary).toMatchObject({ validated: 3, pending: 1, rejected: 1 });
+  });
+
+  it("classifies the cited hosts, reports the citation gaps without ever inventing a citation, and judges locally", () => {
+    const visibility = computeAiVisibility({
+      panel: twoCompetitorPanel(),
+      cohorts: [aiCohortFixture()],
+      answers: [aiAnswerFixture({ answerId: "an-1", engine: "openai" })],
+      mentions: [
+        aiMentionFixture({ mentionId: "m-1", brand: "acme.fr", citationUrl: "https://www.acme.fr/crm-prix", humanReview: "confirmed" }), // own host (subdomain)
+        aiMentionFixture({ mentionId: "m-2", brand: "rival.fr", brandAliases: ["Rival"], claimVerbatim: "Rival est un choix coûteux pour les PME", citationUrl: null, humanReview: "confirmed" }), // no citation: a reported gap
+        aiMentionFixture({ mentionId: "m-3", brand: "rival.fr", brandAliases: ["Rival"], claimVerbatim: "Rival est mentionné", citationUrl: "https://rival.fr/offre", humanReview: "confirmed" }), // competitor host
+        aiMentionFixture({ mentionId: "m-4", brand: "rival.fr", brandAliases: ["Rival"], claimVerbatim: "Rival, mention en attente", citationUrl: "https://presse.example.com/avis-crm", humanReview: "pending" }), // pending: never counted anywhere
+      ],
+    });
+    // Host classification of the validated mentions only.
+    expect(visibility.citationGap.ownHosts).toEqual(["www.acme.fr"]);
+    expect(visibility.citationGap.competitorHosts).toEqual(["rival.fr"]);
+    expect(visibility.citationGap.thirdPartyHosts).toEqual([]); // the pending third-party citation never counts
+    expect(visibility.citationGap.hosts.find((host) => host.host === "rival.fr")).toMatchObject({ class: "competitor", validatedMentions: 1 });
+    // A validated mention without a covering citation is a reported gap, never an invented citation.
+    expect(visibility.citationGap.mentionsWithoutCitation).toEqual([{ mentionId: "m-2", brand: "rival.fr", claimVerbatim: "Rival est un choix coûteux pour les PME" }]);
+    const byId = new Map(visibility.mentions.map((mention) => [mention.mentionId, mention]));
+    expect(byId.get("m-2")).toMatchObject({ citationUrl: null, hostClass: null, confidence: "low" }); // validated but citation-less: low
+    expect(byId.get("m-1")).toMatchObject({ citationHost: "www.acme.fr", hostClass: "own", confidence: "medium" }); // never high: an observation, not a measurement
+    expect(byId.get("m-4")).toMatchObject({ humanReview: "pending", confidence: "low" });
+    // The deterministic local judge (answer-judge-v1) on the verbatim answer text: labelled heuristic, never a verdict.
+    expect(byId.get("m-1")?.sentiment).toBe("positive"); // "fiable"
+    expect(byId.get("m-2")?.sentiment).toBe("negative"); // "coûteux"
+    // Comparison rows with explicit numerators and denominators.
+    const acme = visibility.comparison.find((row) => row.brand === "acme.fr")!;
+    const rival = visibility.comparison.find((row) => row.brand === "rival.fr")!;
+    expect(acme).toMatchObject({ sov: { numerator: 1, denominator: 3 }, citationRate: { numerator: 1, denominator: 1 }, sentiment: { positive: 1, negative: 0, net: 1 } });
+    expect(acme.recommendationProminence).toMatchObject({ numerator: 1, denominator: 1 }); // the brand opens the answer: 1 - 0 / length
+    expect(rival).toMatchObject({ sov: { numerator: 2, denominator: 3 }, citationRate: { numerator: 1, denominator: 2 }, sentiment: { negative: 2, net: -1 } });
+    expect(rival.recommendationProminence).toMatchObject({ denominator: 2 });
+    expect(rival.recommendationProminence.value).toBeCloseTo(1 - AI_ANSWER_1.indexOf("Rival") / AI_ANSWER_1.length, 5);
+    expect(visibility.comparison.find((row) => row.brand === "autre.fr")).toMatchObject({ sov: { numerator: 0, denominator: 3 }, citationRate: { value: null } }); // null, never a guessed zero
+    expect(visibility.confidence).toBe("low"); // autre.fr has no mention: the panel comparison stays low-confidence
+  });
+
+  it("labels the prompt pool by origin and answers Unknown without an import, never zero", () => {
+    const visibility = computeAiVisibility({ panel: twoCompetitorPanel(), cohorts: [aiCohortFixture()], answers: [], mentions: [] });
+    expect(visibility.unknownReason).toMatch(/Unknown/);
+    expect(visibility.sov.totalValidated).toBe(0);
+    expect(visibility.sov.brands.every((brand) => brand.sov.value === null)).toBe(true); // null, never a guessed zero
+    expect(visibility.promptPool).toHaveLength(2);
+    expect(visibility.promptPool.find((prompt) => prompt.source === "template-bank")).toMatchObject({ status: "hypothesis", cohortStatus: "approved" }); // labelled by origin
+    expect(visibility.promptPool.find((prompt) => prompt.source === "manual")).toMatchObject({ status: "tracked" }); // the operator's own words
+    expect(visibility.budget[0]).toMatchObject({ status: "approved", budgetPerDay: 0, used: 0 }); // declared budget, never consumed: no collection exists
+    expect(visibility.confidence).toBe("low");
+  });
+
+  it("is deterministic: same evidence, byte-identical computation", () => {
+    const run = () => computeAiVisibility({
+      panel: twoCompetitorPanel(),
+      cohorts: [aiCohortFixture()],
+      answers: [aiAnswerFixture()],
+      mentions: [aiMentionFixture()],
+    });
+    expect(run()).toEqual(run());
+  });
+});
+
+describe("AI visibility routes (CR-19)", () => {
+  const routes = competitorResearchRoutes().reduce((map, route) => map.set(route.path, route), new Map<string, ConsoleRoute>());
+  const ctx = (extra: Record<string, unknown> = {}) => ({
+    url: "",
+    body: {},
+    tenancy: { tenant: { id: "acme", domains: ["acme.fr"], gscProperties: [] } },
+    ...extra,
+  }) as unknown as HandlerContext;
+
+  it("keeps the cohort creation, prompt additions, answer import, mention review and view member-level, the approval and the archive admin-only", () => {
+    expect(routes.get("/competitor-research/ai-visibility/cohort/create")?.adminOnly).toBeFalsy();
+    expect(routes.get("/competitor-research/ai-visibility/cohort/prompts/add")?.adminOnly).toBeFalsy();
+    expect(routes.get("/competitor-research/ai-visibility/answers/import")?.adminOnly).toBeFalsy();
+    expect(routes.get("/competitor-research/ai-visibility/mention/review")?.adminOnly).toBeFalsy();
+    expect(routes.get("/competitor-research/ai-visibility")?.adminOnly).toBeFalsy();
+    expect(routes.get("/competitor-research/ai-visibility/cohort/approve")?.adminOnly).toBeTruthy();
+    expect(routes.get("/competitor-research/ai-visibility/cohort/archive")?.adminOnly).toBeTruthy();
+  });
+
+  it("refuses all AI visibility routes while the flag is off (fail-closed)", async () => {
+    delete process.env.COMPETITOR_AI_V1;
+    process.env.OPS_STORE_PATH = dir();
+    const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+    const panelId = created.panel.id;
+    for (const path of [
+      "/competitor-research/ai-visibility/cohort/create",
+      "/competitor-research/ai-visibility/cohort/prompts/add",
+      "/competitor-research/ai-visibility/cohort/approve",
+      "/competitor-research/ai-visibility/cohort/archive",
+      "/competitor-research/ai-visibility/answers/import",
+      "/competitor-research/ai-visibility/mention/review",
+      "/competitor-research/ai-visibility",
+    ]) {
+      await expect(routes.get(path)!.handler(ctx({ body: { panelId } }))).rejects.toThrow(/non activé/);
+    }
+  });
+
+  it("runs the honest flow behind the flag: hypothesis labels, admin budget, imported answers only, human review, validated-only SoV", async () => {
+    process.env.COMPETITOR_AI_V1 = "true";
+    process.env.OPS_STORE_PATH = dir();
+    try {
+      const created = await routes.get("/competitor-research/panel/create")!.handler(ctx({ body: { name: "FR — CRM", ownDomain: "acme.fr" } })) as { panel: { id: string } };
+      const panelId = created.panel.id;
+      await routes.get("/competitor-research/panel/add-competitor")!.handler(ctx({ body: { id: panelId, domain: "rival.fr" } }));
+      const cohortCreate = (body: Record<string, unknown>) => routes.get("/competitor-research/ai-visibility/cohort/create")!.handler(ctx({ body: { panelId, ...body } }));
+      await expect(cohortCreate({ offer: "CRM pour PME", locale: "fr-FR", intent: "comparison", measurementObjective: "", prompts: [] })).rejects.toThrow(/Objectif de mesure/);
+      await expect(cohortCreate({ offer: "CRM pour PME", locale: "fr-FR", intent: "comparison", measurementObjective: "Qui est cité ?", prompts: [{ text: "Prompt invalide", source: "généré" }] })).rejects.toThrow(/Source de prompt/);
+      const created1 = await cohortCreate({
+        offer: "CRM pour PME", locale: "fr-FR", intent: "comparison",
+        measurementObjective: "Qui est cité quand les acheteurs demandent un CRM ?",
+        prompts: [
+          { text: "Quel est le meilleur CRM pour PME ?", source: "template-bank" },
+          { text: "Quel est le meilleur CRM pour PME ?", source: "template-bank" }, // the same text twice: a reported duplicate, never merged
+          { text: "CRM pas cher pour une petite entreprise", source: "manual" },
+        ],
+      }) as { cohort: AiCohortRow; duplicates: Array<{ text: string }>; note: string };
+      expect(created1.cohort.status).toBe("hypothesis"); // nothing is collected before the admin approval
+      expect(created1.cohort.budgetPerDay).toBe(0); // budget default 0
+      expect(created1.cohort.prompts).toHaveLength(2);
+      expect(created1.duplicates).toHaveLength(1);
+      expect(created1.cohort.prompts.find((prompt) => prompt.source === "template-bank")).toMatchObject({ status: "hypothesis" }); // labelled by origin
+      expect(created1.cohort.prompts.find((prompt) => prompt.source === "manual")).toMatchObject({ status: "tracked" }); // the operator's own words
+      expect(created1.note).toMatch(/Hypothèse/);
+      const cohortId = created1.cohort.cohortId;
+      const promptId = created1.cohort.prompts.find((prompt) => prompt.source === "template-bank")!.promptId;
+      const manualPromptId = created1.cohort.prompts.find((prompt) => prompt.source === "manual")!.promptId;
+      // Prompt additions: the same normalized text is a reported duplicate, never merged.
+      const promptsAdd = await routes.get("/competitor-research/ai-visibility/cohort/prompts/add")!.handler(ctx({ body: { panelId, cohortId, prompts: [{ text: "CRM pas cher pour une petite entreprise" }] } })) as { added: unknown[]; duplicates: Array<{ text: string }> };
+      expect(promptsAdd.added).toHaveLength(0);
+      expect(promptsAdd.duplicates).toHaveLength(1);
+      // Administrator approval declares the budget.
+      await expect(routes.get("/competitor-research/ai-visibility/cohort/approve")!.handler(ctx({ body: { panelId, cohortId, budgetPerDay: 2.5 } }))).rejects.toThrow(/Budget/); // a non-integer budget is refused
+      const approved = await routes.get("/competitor-research/ai-visibility/cohort/approve")!.handler(ctx({ body: { panelId, cohortId, budgetPerDay: 5 } })) as { cohort: AiCohortRow };
+      expect(approved.cohort).toMatchObject({ status: "approved", budgetPerDay: 5 });
+
+      const answerImport = (rows: Record<string, unknown>[]) => routes.get("/competitor-research/ai-visibility/answers/import")!.handler(ctx({ body: { panelId, rows } }));
+      const baseRow = { cohortId, promptId, engine: "openai", observedAt: "2026-12-10T09:00:00.000Z", collectionMode: "Relevé manuel", answerText: AI_ANSWER_1, mentions: [{ brand: "acme.fr", claimVerbatim: "Acme CRM est un CRM fiable pour les PME" }] };
+      await expect(answerImport([{ ...baseRow, origin: "api" }])).rejects.toThrow(/collecte API/); // fail-closed: no API collection exists in this module
+      await expect(answerImport([{ ...baseRow, engine: "chatgpt" }])).rejects.toThrow(/Moteur non autorisé/);
+      await expect(answerImport([{ ...baseRow, promptId: "p-inconnu" }])).rejects.toThrow(/Prompt introuvable/);
+      await expect(answerImport([{ ...baseRow, cohortId: "ac-inconnu" }])).rejects.toThrow(/Cohorte IA introuvable/);
+      await expect(answerImport([{ ...baseRow, collectionMode: "" }])).rejects.toThrow(/Mode de collecte/);
+      await expect(answerImport([{ ...baseRow, mentions: [{ brand: "inconnu.fr", claimVerbatim: "x" }] }])).rejects.toThrow(/hors panneau/);
+      await expect(answerImport([{ ...baseRow, mentions: [{ brand: "acme.fr", claimVerbatim: "x", citationUrl: "ftp://acme.fr/x" }] }])).rejects.toThrow(/Citation de la mention/);
+      await expect(answerImport([{ ...baseRow, mentions: [] }])).rejects.toThrow(/Au moins une mention/);
+      const imported = await answerImport([
+        { cohortId, promptId, engine: "openai", observedAt: "2026-12-10T09:00:00.000Z", collectionMode: "Relevé manuel", citations: ["https://acme.fr/crm"], answerText: AI_ANSWER_1,
+          mentions: [
+            { brand: "acme.fr", claimVerbatim: "Acme CRM est un CRM fiable pour les PME", citationUrl: "https://acme.fr/crm", brandAliases: ["Acme", "Acme CRM"] },
+            { brand: "rival.fr", claimVerbatim: "Rival est un choix coûteux pour les PME", brandAliases: ["Rival"] }, // no citation: a gap, never invented
+          ] },
+        { cohortId, promptId: manualPromptId, engine: "mistral", observedAt: "2026-12-10T10:00:00.000Z", collectionMode: "Export Peec AI", answerText: AI_ANSWER_2,
+          mentions: [{ brand: "rival.fr", claimVerbatim: "Rival propose une offre complémentaire", citationUrl: "https://rival.fr/offre", brandAliases: ["Rival"] }] },
+      ]) as { answersAdded: number; mentionsAdded: number; promptsTracked: number; note: string };
+      expect(imported.answersAdded).toBe(2);
+      expect(imported.mentionsAdded).toBe(3);
+      expect(imported.promptsTracked).toBe(1); // the hypothesis prompt became tracked: a retained answer references it
+      expect(imported.note).toMatch(/origine toujours/);
+      const duplicated = await answerImport([{ cohortId, promptId, engine: "openai", observedAt: "2026-12-10T09:00:00.000Z", collectionMode: "Relevé manuel", answerText: AI_ANSWER_1,
+        mentions: [{ brand: "acme.fr", claimVerbatim: "Acme CRM est un CRM fiable pour les PME", citationUrl: "https://acme.fr/crm" }, { brand: "rival.fr", claimVerbatim: "Rival est un choix coûteux pour les PME" }] }]) as { answersAdded: number; answersDuplicates: unknown[]; mentionsDuplicates: number };
+      expect(duplicated.answersAdded).toBe(0); // the same answer row twice: a reported duplicate, never merged
+      expect(duplicated.answersDuplicates).toHaveLength(1);
+      expect(duplicated.mentionsDuplicates).toBe(2);
+
+      const view1 = await routes.get("/competitor-research/ai-visibility")!.handler(ctx({ body: { panelId } })) as {
+        metricVersion: string; judgeVersion: string; unknownReason: string | null;
+        summary: { validated: number; pending: number; rejected: number };
+        promptPool: Array<{ source: string; status: string }>;
+        budget: Array<{ budgetPerDay: number; used: number }>;
+        mentions: Array<{ mentionId: string; brand: string; citationUrl: string | null; humanReview: string; claimVerbatim: string }>;
+      };
+      expect(view1.metricVersion).toBe("aivisibility-v1");
+      expect(view1.judgeVersion).toBe("answer-judge-v1");
+      expect(view1.unknownReason).toBeNull();
+      expect(view1.summary).toMatchObject({ validated: 0, pending: 3, rejected: 0 }); // every mention starts pending: only a human review validates
+      expect(view1.promptPool.find((prompt) => prompt.source === "template-bank")).toMatchObject({ status: "tracked" }); // tracked by structure: an answer references it
+      expect(view1.budget[0]).toMatchObject({ budgetPerDay: 5, used: 0 }); // the budget is declared, never consumed: no collection exists
+      const acmeMention = view1.mentions.find((mention) => mention.brand === "acme.fr")!;
+      const rivalCited = view1.mentions.find((mention) => mention.brand === "rival.fr" && mention.citationUrl !== null)!;
+      expect(view1.mentions.find((mention) => mention.citationUrl === null)).toMatchObject({ claimVerbatim: "Rival est un choix coûteux pour les PME" }); // the gap stays a gap
+
+      const review = (mentionId: string, decision: string) => routes.get("/competitor-research/ai-visibility/mention/review")!.handler(ctx({ body: { panelId, mentionId, decision } }));
+      await expect(review("m-inconnu", "confirm")).rejects.toThrow(/Mention introuvable/);
+      await expect(review(acmeMention.mentionId, "peut-être")).rejects.toThrow(/Décision de relecture/);
+      const rejectedMention = await review(acmeMention.mentionId, "reject") as { mention: AiMentionRow; note: string };
+      expect(rejectedMention.mention.humanReview).toBe("rejected");
+      expect(rejectedMention.note).toMatch(/faux positif/);
+      const corrected = await review(acmeMention.mentionId, "confirm") as { mention: AiMentionRow }; // correctable per claim: a false positive never stays
+      expect(corrected.mention.humanReview).toBe("confirmed");
+      const rivalConfirmed = await review(rivalCited.mentionId, "confirm") as { mention: AiMentionRow };
+      expect(rivalConfirmed.mention.humanReview).toBe("confirmed");
+
+      const view2 = await routes.get("/competitor-research/ai-visibility")!.handler(ctx({ body: { panelId } })) as {
+        sov: { formula: string; totalValidated: number; brands: Array<{ brand: string; sov: { numerator: number; denominator: number } }> };
+        sovByEngine: Array<{ engine: string; validated: number; sampleConfidence: { level: string } }>;
+        citationGap: { ownHosts: string[]; competitorHosts: string[]; mentionsWithoutCitation: unknown[] };
+        comparison: Array<{ brand: string; citationRate: { numerator: number; denominator: number }; recommendationProminence: { numerator: number; denominator: number }; sentiment: { positive: number; negative: number } }>;
+        confidence: string; note: string;
+      };
+      expect(view2.sov.totalValidated).toBe(2);
+      expect(view2.sov.formula).toContain("SoV = mentions validées de la marque / mentions validées totales du panneau");
+      const sovByBrand = new Map(view2.sov.brands.map((brand) => [brand.brand, brand.sov]));
+      expect(sovByBrand.get("acme.fr")).toMatchObject({ numerator: 1, denominator: 2 });
+      expect(sovByBrand.get("rival.fr")).toMatchObject({ numerator: 1, denominator: 2 });
+      const openai = view2.sovByEngine.find((engine) => engine.engine === "openai")!;
+      const mistral = view2.sovByEngine.find((engine) => engine.engine === "mistral")!;
+      expect(openai.validated).toBe(1);
+      expect(mistral.validated).toBe(1); // separate per-engine denominators, never pooled
+      expect(openai.sampleConfidence.level).toBe("low"); // a small sample stays low-confidence
+      expect(view2.citationGap.ownHosts).toEqual(["acme.fr"]);
+      expect(view2.citationGap.competitorHosts).toEqual(["rival.fr"]);
+      expect(view2.citationGap.mentionsWithoutCitation).toEqual([]); // the citation-less mention is still pending: never counted
+      const acmeComparison = view2.comparison.find((row) => row.brand === "acme.fr")!;
+      expect(acmeComparison.citationRate).toMatchObject({ numerator: 1, denominator: 1 });
+      expect(acmeComparison.recommendationProminence).toMatchObject({ numerator: 1, denominator: 1 }); // the brand opens the answer
+      expect(acmeComparison.sentiment).toMatchObject({ positive: 1, negative: 0 });
+      expect(view2.confidence).toBe("low");
+      expect(view2.note).toMatch(/COMPETITOR_AI_V1/);
+      const blogilvista = { tenant: { id: "blogilvista", domains: ["blogilvista.fr"], gscProperties: [] } };
+      await expect(routes.get("/competitor-research/ai-visibility")!.handler(ctx({ tenancy: blogilvista, body: { panelId } }))).rejects.toThrow(/introuvable/); // tenant isolation
+    } finally {
+      delete process.env.COMPETITOR_AI_V1;
     }
   });
 });

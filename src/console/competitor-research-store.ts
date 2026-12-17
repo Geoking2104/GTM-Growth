@@ -75,6 +75,20 @@ export const DISPLAY_CREATIVES_MAX = 2000;
 export const DISPLAY_CLAIMS_MAX = 5000;
 export const DISPLAY_FACTS_IMPORT_MAX = 200;
 export const DISPLAY_FACTS_MAX = 500;
+export type AiEngine = "openai" | "claude" | "mistral" | "grok" | "imported";
+export type AiPromptSource = "template-bank" | "local-generator" | "manual";
+export type AiPromptStatus = "hypothesis" | "tracked";
+export type AiCohortStatus = "hypothesis" | "approved" | "archived";
+export type AiHumanReview = "pending" | "confirmed" | "rejected";
+export const AI_METRIC_VERSION = "aivisibility-v1";
+export const AI_COHORTS_MAX = 20;
+export const AI_COHORT_PROMPTS_MAX = 200;
+export const AI_PROMPTS_BATCH_MAX = 100;
+export const AI_ANSWERS_IMPORT_MAX = 200;
+export const AI_ANSWERS_MAX = 5000;
+export const AI_MENTIONS_MAX = 10000;
+export const AI_BUDGET_DEFAULT = 0;
+export const AI_ENGINES: readonly AiEngine[] = ["openai", "claude", "mistral", "grok", "imported"];
 export const CREATIVE_METHODS: readonly CreativeMethod[] = ["manual-file", "manual-url", "operator-api"];
 export const CREATIVE_FORMATS: readonly CreativeFormat[] = ["display", "video", "social"];
 
@@ -214,7 +228,12 @@ function ensureSchema(): void {
                    CREATE TABLE IF NOT EXISTS competitor_creative_claims (tenant_id TEXT NOT NULL, claim_id TEXT NOT NULL, panel_id TEXT NOT NULL, creative_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, claim_id));
                    CREATE INDEX IF NOT EXISTS competitor_creative_claims_panel ON competitor_creative_claims (tenant_id, panel_id);
                    CREATE TABLE IF NOT EXISTS competitor_confirmed_facts (tenant_id TEXT NOT NULL, fact_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, fact_id));
-                   CREATE INDEX IF NOT EXISTS competitor_confirmed_facts_panel ON competitor_confirmed_facts (tenant_id, panel_id);`);
+                   CREATE INDEX IF NOT EXISTS competitor_confirmed_facts_panel ON competitor_confirmed_facts (tenant_id, panel_id);CREATE TABLE IF NOT EXISTS competitor_ai_cohorts (tenant_id TEXT NOT NULL, cohort_id TEXT NOT NULL, panel_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, cohort_id));
+                   CREATE INDEX IF NOT EXISTS competitor_ai_cohorts_panel ON competitor_ai_cohorts (tenant_id, panel_id);
+                   CREATE TABLE IF NOT EXISTS competitor_ai_answers (tenant_id TEXT NOT NULL, answer_id TEXT NOT NULL, panel_id TEXT NOT NULL, cohort_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, answer_id));
+                   CREATE INDEX IF NOT EXISTS competitor_ai_answers_panel ON competitor_ai_answers (tenant_id, panel_id);
+                   CREATE TABLE IF NOT EXISTS competitor_ai_mentions (tenant_id TEXT NOT NULL, mention_id TEXT NOT NULL, panel_id TEXT NOT NULL, answer_id TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, mention_id));
+                   CREATE INDEX IF NOT EXISTS competitor_ai_mentions_panel ON competitor_ai_mentions (tenant_id, panel_id);`);
 }
 
 /* ---------------- validation (French errors, fail-closed) ---------------- */
@@ -1696,4 +1715,426 @@ export function listConfirmedFacts(tenantId: string, panelId: string): Confirmed
   ensureSchema();
   return (database().prepare("SELECT payload FROM competitor_confirmed_facts WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, fact_id").all(tenantId, panelId) as PayloadRow[])
     .map((row) => JSON.parse(row.payload) as ConfirmedFactRow);
+}
+
+/* ---------------- AI visibility competitor (CR-19) ---------------- */
+
+/** A prompt of an AI visibility cohort. Template-bank and local-generator
+ * prompts are labelled hypotheses by their origin alone; manual prompts are
+ * the operator's own words and are never labelled hypotheses. A prompt only
+ * becomes "tracked" when a retained answer references it — a caller can never
+ * flip the label. */
+export interface AiPromptItemRow {
+  promptId: string;
+  text: string;
+  norm: string;
+  intent: string;
+  source: AiPromptSource;
+  status: AiPromptStatus;
+  addedAt: string;
+}
+
+/** A tenant-scoped AI visibility prompt cohort bound to a competitor panel:
+ * declared offer, locale, intent and measurement objective, with its declared
+ * per-day API call budget (default 0). The cohort stays a hypothesis until an
+ * administrator approves it and declares the budget; nothing is ever collected
+ * by this module. */
+export interface AiCohortRow {
+  cohortId: string;
+  panelId: string;
+  offer: string;
+  locale: string;
+  intent: string;
+  measurementObjective: string;
+  budgetPerDay: number;
+  status: AiCohortStatus;
+  prompts: AiPromptItemRow[];
+  createdBy: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One imported AI answer: verbatim text, the engine that produced it (a label
+ * carried by the import, never a call made here), the retained verbatim cited
+ * URLs and its collection mode (Meteoria, Peec AI, Qwairy, Profound export or
+ * manual record). The origin is always "imported": no API collection exists in
+ * this module, no engine is called, nothing is scraped. */
+export interface AiAnswerRow {
+  answerId: string;
+  panelId: string;
+  cohortId: string;
+  promptId: string;
+  engine: AiEngine;
+  origin: "imported";
+  answerText: string;
+  citations: string[];
+  observedAt: string;
+  collectionMode: string;
+  evidenceId: string;
+  importedBy: string | null;
+  importedAt: string;
+}
+
+/** One verbatim brand mention inside an imported answer: the operator's own
+ * extraction, never auto-detected. citationUrl null = a reported citation gap,
+ * never an invented citation. Every mention starts pending: only a human
+ * review ever confirms or rejects it, and a review is correctable per claim. */
+export interface AiMentionRow {
+  mentionId: string;
+  panelId: string;
+  answerId: string;
+  brand: string;
+  /** Operator-declared spellings of the brand in the answers, used by the local judge; never invented. */
+  brandAliases: string[];
+  claimVerbatim: string;
+  citationUrl: string | null;
+  humanReview: AiHumanReview;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  /** Confirmed facts the reviewer named for this review, correctable per claim. */
+  reviewFacts: string[];
+  evidenceId: string;
+  importedBy: string | null;
+  importedAt: string;
+}
+
+export interface AiPromptDraft {
+  text: string;
+  intent?: string;
+  source?: unknown;
+}
+
+export interface AiPromptAddResult {
+  added: AiPromptItemRow[];
+  duplicates: Array<{ text: string }>;
+  cohort: AiCohortRow;
+}
+
+export interface AiAnswerInput {
+  cohortId: string;
+  promptId: string;
+  engine: AiEngine;
+  origin?: string;
+  answerText: string;
+  citations?: string[];
+  observedAt: string;
+  collectionMode: string;
+  mentions: Array<{ brand: string; claimVerbatim: string; citationUrl?: string | null; brandAliases?: string[] }>;
+}
+
+export interface AiAnswerImportResult {
+  answersAdded: number;
+  answersDuplicates: Array<{ promptId: string; engine: string; observedAt: string }>;
+  mentionsAdded: number;
+  mentionsDuplicates: number;
+  /** Hypothesis prompts that became tracked because a retained answer references them. */
+  promptsTracked: number;
+  total: number;
+}
+
+const aiUrl = (raw: string, field: string): string => {
+  const value = raw.trim().slice(0, 2000);
+  try { const parsed = new URL(value); if (!["http:", "https:"].includes(parsed.protocol)) throw new Error(); } catch { throw new Error(`${field} invalide : ${value}`); }
+  return value;
+};
+
+const AI_OBSERVED_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+const aiObservedAt = (raw: string): string => {
+  const value = raw.trim();
+  if (!AI_OBSERVED_RE.test(value) || Number.isNaN(Date.parse(value))) throw new Error(`Horodatage d’observation invalide (AAAA-MM-JJ ou ISO) : ${raw}`);
+  return value;
+};
+
+/** The hypothesis label is decided by the origin alone, never by the caller. */
+const aiPromptSourceOf = (raw: unknown): AiPromptSource => {
+  if (raw === undefined || raw === null || raw === "") return "manual";
+  if (raw === "template-bank" || raw === "local-generator" || raw === "manual") return raw;
+  throw new Error("Source de prompt non autorisée (template-bank, local-generator ou manual).");
+};
+
+const aiPromptRow = (draft: AiPromptDraft, fallbackIntent: string, addedAt: string): AiPromptItemRow => {
+  const text = draft.text.trim().replace(/\s+/g, " ").slice(0, 500);
+  if (!text) throw new Error("Texte de prompt requis.");
+  const source = aiPromptSourceOf(draft.source);
+  const intent = (typeof draft.intent === "string" && draft.intent.trim() ? draft.intent : fallbackIntent).trim().replace(/\s+/g, " ").slice(0, 60);
+  return {
+    promptId: crypto.randomUUID(),
+    text,
+    norm: normalizeKeyword(text),
+    intent,
+    source,
+    status: source === "manual" ? "tracked" : "hypothesis",
+    addedAt,
+  };
+};
+
+function readAiCohort(tenantId: string, panelId: string, cohortId: string): AiCohortRow {
+  validateTenant(tenantId);
+  ensureSchema();
+  const row = database().prepare("SELECT payload FROM competitor_ai_cohorts WHERE tenant_id = ? AND cohort_id = ?").get(tenantId, cohortId) as PayloadRow | undefined;
+  if (!row) throw new Error("Cohorte IA introuvable.");
+  const cohort = JSON.parse(row.payload) as AiCohortRow;
+  if (cohort.panelId !== panelId) throw new Error("Cohorte IA introuvable.");
+  return cohort;
+}
+
+function writeAiCohort(tenantId: string, cohort: AiCohortRow): void {
+  database().prepare("UPDATE competitor_ai_cohorts SET payload = ? WHERE tenant_id = ? AND cohort_id = ?").run(JSON.stringify(cohort), tenantId, cohort.cohortId);
+}
+
+/** Create one prompt cohort bound to a panel: declared offer, locale, intent
+ * and measurement objective, status hypothesis, budget 0. Template-bank and
+ * local-generator prompts are labelled hypotheses, manual prompts are the
+ * operator's own words; duplicate prompt texts inside the cohort are reported,
+ * never merged. */
+export function createAiCohort(
+  tenantId: string, panelId: string,
+  fields: { offer: string; locale: string; intent: string; measurementObjective: string; prompts?: AiPromptDraft[] },
+  createdBy: string | null = null,
+): { cohort: AiCohortRow; duplicates: Array<{ text: string }> } {
+  validateTenant(tenantId);
+  const panel = readPanel(tenantId, panelId);
+  if (panel.status !== "active") throw new Error("Panneau archivé : aucun nouvel import autorisé.");
+  const offer = fields.offer.trim().replace(/\s+/g, " ").slice(0, 200);
+  if (!offer) throw new Error("Offre déclarée requise : une cohorte est toujours liée à une offre déclarée.");
+  const locale = fields.locale.trim().slice(0, 20);
+  if (!locale) throw new Error("Langue (locale) requise.");
+  const intent = fields.intent.trim().replace(/\s+/g, " ").slice(0, 60);
+  if (!intent) throw new Error("Intention requise.");
+  const measurementObjective = fields.measurementObjective.trim().replace(/\s+/g, " ").slice(0, 200);
+  if (!measurementObjective) throw new Error("Objectif de mesure requis.");
+  const drafts = fields.prompts ?? [];
+  if (drafts.length > AI_PROMPTS_BATCH_MAX) throw new Error(`${AI_PROMPTS_BATCH_MAX} prompts maximum par ajout.`);
+  const addedAt = now();
+  const prompts = drafts.map((draft) => aiPromptRow(draft, intent, addedAt));
+  ensureSchema();
+  const db = database();
+  const cohortsCount = (db.prepare("SELECT COUNT(*) AS n FROM competitor_ai_cohorts WHERE tenant_id = ? AND panel_id = ?").get(tenantId, panelId) as { n: number }).n;
+  if (cohortsCount >= AI_COHORTS_MAX) throw new Error(`Limite de ${AI_COHORTS_MAX} cohortes IA par panneau atteinte.`);
+  const cohort: AiCohortRow = {
+    cohortId: crypto.randomUUID(), panelId, offer, locale, intent, measurementObjective,
+    budgetPerDay: AI_BUDGET_DEFAULT, status: "hypothesis", prompts: [],
+    createdBy, approvedBy: null, approvedAt: null, archivedAt: null,
+    createdAt: addedAt, updatedAt: addedAt,
+  };
+  const duplicates: Array<{ text: string }> = [];
+  const seen = new Set<string>();
+  for (const prompt of prompts) {
+    if (seen.has(prompt.norm)) { duplicates.push({ text: prompt.text }); continue; }
+    if (cohort.prompts.length >= AI_COHORT_PROMPTS_MAX) throw new Error(`Limite de ${AI_COHORT_PROMPTS_MAX} prompts par cohorte atteinte.`);
+    cohort.prompts.push(prompt);
+    seen.add(prompt.norm);
+  }
+  db.prepare("INSERT INTO competitor_ai_cohorts (tenant_id, cohort_id, panel_id, created_at, payload) VALUES (?, ?, ?, ?, ?)").run(tenantId, cohort.cohortId, panelId, cohort.createdAt, JSON.stringify(cohort));
+  return { cohort, duplicates };
+}
+
+/** Add prompts to one cohort; duplicates (normalized text) are reported with
+ * the kept prompt, never merged. */
+export function addAiCohortPrompts(tenantId: string, panelId: string, cohortId: string, drafts: AiPromptDraft[]): AiPromptAddResult {
+  validateTenant(tenantId);
+  if (!drafts.length) throw new Error("Au moins un prompt est requis.");
+  if (drafts.length > AI_PROMPTS_BATCH_MAX) throw new Error(`${AI_PROMPTS_BATCH_MAX} prompts maximum par ajout.`);
+  const cohort = readAiCohort(tenantId, panelId, cohortId);
+  if (cohort.status === "archived") throw new Error("Cohorte archivée : aucun nouvel import autorisé.");
+  const addedAt = now();
+  const prompts = drafts.map((draft) => aiPromptRow(draft, cohort.intent, addedAt));
+  const existing = new Set(cohort.prompts.map((prompt) => prompt.norm));
+  const result: AiPromptAddResult = { added: [], duplicates: [], cohort };
+  const seen = new Set<string>();
+  for (const prompt of prompts) {
+    if (existing.has(prompt.norm) || seen.has(prompt.norm)) { result.duplicates.push({ text: prompt.text }); continue; }
+    if (cohort.prompts.length >= AI_COHORT_PROMPTS_MAX) throw new Error(`Limite de ${AI_COHORT_PROMPTS_MAX} prompts par cohorte atteinte.`);
+    cohort.prompts.push(prompt);
+    seen.add(prompt.norm);
+    result.added.push(prompt);
+  }
+  if (result.added.length) {
+    cohort.updatedAt = now();
+    writeAiCohort(tenantId, cohort);
+  }
+  result.cohort = cohort;
+  return result;
+}
+
+/** Administrator approval declares the per-day API call budget and moves the
+ * cohort to approved. A budget of 0 means no collection — and no collection
+ * exists in this module anyway: no engine is ever called here. */
+export function approveAiCohort(tenantId: string, panelId: string, cohortId: string, budgetPerDay: number, approvedBy: string | null = null): AiCohortRow {
+  validateTenant(tenantId);
+  const cohort = readAiCohort(tenantId, panelId, cohortId);
+  if (cohort.status === "archived") throw new Error("Cohorte archivée : aucune approbation possible.");
+  const budget = typeof budgetPerDay === "number" ? budgetPerDay : Number(budgetPerDay);
+  if (!Number.isInteger(budget) || budget < 0 || budget > 1000000) throw new Error("Budget journalier invalide : entier positif requis (0 par défaut).");
+  cohort.budgetPerDay = budget;
+  cohort.status = "approved";
+  cohort.approvedBy = approvedBy ?? cohort.approvedBy;
+  cohort.approvedAt = now();
+  cohort.updatedAt = now();
+  writeAiCohort(tenantId, cohort);
+  return cohort;
+}
+
+/** Administrator archive: a soft delete that keeps the retained evidence. */
+export function archiveAiCohort(tenantId: string, panelId: string, cohortId: string): AiCohortRow {
+  validateTenant(tenantId);
+  const cohort = readAiCohort(tenantId, panelId, cohortId);
+  if (cohort.status === "archived") throw new Error("Cohorte déjà archivée.");
+  cohort.status = "archived";
+  cohort.archivedAt = now();
+  cohort.updatedAt = now();
+  writeAiCohort(tenantId, cohort);
+  return cohort;
+}
+
+/** Retained AI visibility cohorts of one panel, oldest first. */
+export function listAiCohorts(tenantId: string, panelId: string): AiCohortRow[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  return (database().prepare("SELECT payload FROM competitor_ai_cohorts WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at, cohort_id").all(tenantId, panelId) as PayloadRow[])
+    .map((row) => JSON.parse(row.payload) as AiCohortRow);
+}
+
+/** Retained AI answers of one panel, most recently imported first. */
+export function listAiAnswers(tenantId: string, panelId: string): AiAnswerRow[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  return (database().prepare("SELECT payload FROM competitor_ai_answers WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, answer_id").all(tenantId, panelId) as PayloadRow[])
+    .map((row) => JSON.parse(row.payload) as AiAnswerRow);
+}
+
+/** Retained AI mentions of one panel, most recently imported first. */
+export function listAiMentions(tenantId: string, panelId: string): AiMentionRow[] {
+  validateTenant(tenantId);
+  ensureSchema();
+  return (database().prepare("SELECT payload FROM competitor_ai_mentions WHERE tenant_id = ? AND panel_id = ? ORDER BY created_at DESC, mention_id").all(tenantId, panelId) as PayloadRow[])
+    .map((row) => JSON.parse(row.payload) as AiMentionRow);
+}
+
+/** Bounded operator-triggered AI answer import (Meteoria, Peec AI, Qwairy,
+ * Profound export or manual record): origin always "imported" — an "api"
+ * origin is refused fail-closed, no engine is called, nothing is scraped. The
+ * answer text is verbatim, never rewritten; mentions are the operator's own
+ * verbatim extraction and start pending human review; a citation-less mention
+ * keeps a null citation (a reported gap, never an invented citation). The
+ * same answer row twice is a reported duplicate, never merged. */
+export function importAiAnswers(tenantId: string, panelId: string, rows: AiAnswerInput[], importedBy: string | null = null): AiAnswerImportResult {
+  validateTenant(tenantId);
+  if (!rows.length) throw new Error("Au moins une réponse est requise.");
+  if (rows.length > AI_ANSWERS_IMPORT_MAX) throw new Error(`${AI_ANSWERS_IMPORT_MAX} réponses maximum par import.`);
+  const panel = readPanel(tenantId, panelId);
+  if (panel.status !== "active") throw new Error("Panneau archivé : aucun nouvel import autorisé.");
+  const allowed = new Set([panel.ownDomain, ...panel.competitors.map((c) => c.domain)]);
+  ensureSchema();
+  const db = database();
+  const cohorts = new Map(listAiCohorts(tenantId, panelId).map((cohort) => [cohort.cohortId, cohort]));
+  const answers = listAiAnswers(tenantId, panelId);
+  const mentions = listAiMentions(tenantId, panelId);
+  const answersByNorm = new Map(answers.map((answer) => [`${answer.cohortId}|${answer.promptId}|${answer.engine}|${answer.observedAt}|${normalizeKeyword(answer.answerText)}`, answer]));
+  const mentionsByNorm = new Map(mentions.map((mention) => [`${mention.answerId}|${mention.brand}|${normalizeKeyword(mention.claimVerbatim)}`, mention]));
+  const answersCount = (db.prepare("SELECT COUNT(*) AS n FROM competitor_ai_answers WHERE tenant_id = ?").get(tenantId) as { n: number }).n;
+  const mentionsCount = (db.prepare("SELECT COUNT(*) AS n FROM competitor_ai_mentions WHERE tenant_id = ?").get(tenantId) as { n: number }).n;
+  const insertAnswer = db.prepare("INSERT INTO competitor_ai_answers (tenant_id, answer_id, panel_id, cohort_id, created_at, payload) VALUES (?, ?, ?, ?, ?, ?)");
+  const insertMention = db.prepare("INSERT INTO competitor_ai_mentions (tenant_id, mention_id, panel_id, answer_id, created_at, payload) VALUES (?, ?, ?, ?, ?, ?)");
+  const result: AiAnswerImportResult = { answersAdded: 0, answersDuplicates: [], mentionsAdded: 0, mentionsDuplicates: 0, promptsTracked: 0, total: answers.length };
+  for (const row of rows) {
+    const origin = typeof row.origin === "string" && row.origin ? row.origin : "imported";
+    if (origin === "api") throw new Error("Origine « api » refusée : aucune collecte API n’existe dans ce module (aucun moteur n’est appelé, aucun scraping) ; importez un export (Meteoria, Peec AI, Qwairy, Profound) ou un relevé manuel, origine « imported ».");
+    if (origin !== "imported") throw new Error("Origine non autorisée : les réponses importées sont toujours d’origine « imported », les origines ne sont jamais mises en commun.");
+    if (!AI_ENGINES.includes(row.engine)) throw new Error("Moteur non autorisé (openai, claude, mistral, grok ou imported) : le moteur est l’étiquette de la réponse, jamais un moteur appelé.");
+    const cohort = cohorts.get(row.cohortId);
+    if (!cohort) throw new Error("Cohorte IA introuvable.");
+    if (cohort.status === "archived") throw new Error("Cohorte archivée : aucun nouvel import autorisé.");
+    const prompt = cohort.prompts.find((item) => item.promptId === row.promptId);
+    if (!prompt) throw new Error("Prompt introuvable dans la cohorte : chaque réponse est liée à un prompt déclaré.");
+    const answerText = row.answerText.trim();
+    if (!answerText) throw new Error("Texte de réponse requis : une réponse importée reste verbatim, jamais réécrite.");
+    const observedAt = aiObservedAt(row.observedAt);
+    const collectionMode = typeof row.collectionMode === "string" ? row.collectionMode.trim().slice(0, 120) : "";
+    if (!collectionMode) throw new Error("Mode de collecte requis : un export (Meteoria, Peec AI, Qwairy, Profound) ou un relevé manuel, jamais une collecte automatique.");
+    const citations = (Array.isArray(row.citations) ? row.citations : []).filter((item): item is string => typeof item === "string" && item.trim().length > 0).map((item) => aiUrl(item, "Citation"));
+    const rawMentions = Array.isArray(row.mentions) ? row.mentions : [];
+    if (!rawMentions.length) throw new Error("Au moins une mention est requise : une mention est votre relevé verbatim, jamais une détection automatique.");
+    const validatedMentions = rawMentions.map((mention) => {
+      const brand = normalizeDomain(mention.brand);
+      if (!allowed.has(brand)) throw new Error(`Marque hors panneau : ${brand}. Seuls le domaine propre et les concurrents déclarés sont comparés.`);
+      const claimVerbatim = typeof mention.claimVerbatim === "string" ? mention.claimVerbatim.trim() : "";
+      if (!claimVerbatim) throw new Error("Affirmation verbatim requise : une mention est conservée verbatim, jamais réécrite.");
+      const citationUrl = typeof mention.citationUrl === "string" && mention.citationUrl.trim() ? aiUrl(mention.citationUrl, "Citation de la mention") : null; // null = gap, never invented
+      const brandAliases = (Array.isArray(mention.brandAliases) ? mention.brandAliases : []).filter((alias): alias is string => typeof alias === "string" && alias.trim().length >= 3).map((alias) => alias.trim().slice(0, 100)).slice(0, 10);
+      return { brand, claimVerbatim: claimVerbatim.slice(0, 1000), citationUrl, brandAliases };
+    });
+    const key = `${row.cohortId}|${row.promptId}|${row.engine}|${observedAt}|${normalizeKeyword(answerText)}`;
+    const storedAnswer = answersByNorm.get(key);
+    let answerId: string;
+    if (storedAnswer) {
+      // The same answer row twice: a reported duplicate, never merged.
+      result.answersDuplicates.push({ promptId: row.promptId, engine: row.engine, observedAt });
+      answerId = storedAnswer.answerId;
+    } else {
+      if (answersCount + result.answersAdded >= AI_ANSWERS_MAX) throw new Error(`Limite de ${AI_ANSWERS_MAX} réponses conservées atteinte.`);
+      const answer: AiAnswerRow = {
+        answerId: crypto.randomUUID(), panelId, cohortId: row.cohortId, promptId: row.promptId,
+        engine: row.engine, origin: "imported", answerText, citations, observedAt, collectionMode,
+        evidenceId: "", importedBy, importedAt: now(),
+      };
+      answer.evidenceId = answer.answerId; // the verbatim answer is its own evidence
+      insertAnswer.run(tenantId, answer.answerId, panelId, row.cohortId, now(), JSON.stringify(answer));
+      answersByNorm.set(key, answer);
+      result.answersAdded += 1;
+      answerId = answer.answerId;
+      if (prompt.status === "hypothesis") {
+        // A retained answer references the prompt: it is tracked, by structure.
+        prompt.status = "tracked";
+        result.promptsTracked += 1;
+        cohort.updatedAt = now();
+        writeAiCohort(tenantId, cohort);
+      }
+    }
+    for (const mention of validatedMentions) {
+      const mentionKey = `${answerId}|${mention.brand}|${normalizeKeyword(mention.claimVerbatim)}`;
+      if (mentionsByNorm.has(mentionKey)) { result.mentionsDuplicates += 1; continue; }
+      if (mentionsCount + result.mentionsAdded >= AI_MENTIONS_MAX) throw new Error(`Limite de ${AI_MENTIONS_MAX} mentions conservées atteinte.`);
+      const stored: AiMentionRow = {
+        mentionId: crypto.randomUUID(), panelId, answerId,
+        brand: mention.brand, brandAliases: mention.brandAliases, claimVerbatim: mention.claimVerbatim,
+        citationUrl: mention.citationUrl, humanReview: "pending", reviewedBy: null, reviewedAt: null, reviewFacts: [],
+        evidenceId: "", importedBy, importedAt: now(),
+      };
+      stored.evidenceId = stored.mentionId; // the verbatim mention is its own evidence
+      insertMention.run(tenantId, stored.mentionId, panelId, answerId, now(), JSON.stringify(stored));
+      mentionsByNorm.set(mentionKey, stored);
+      result.mentionsAdded += 1;
+    }
+  }
+  result.total = answers.length + result.answersAdded;
+  return result;
+}
+
+/** Human review of one mention: confirm or reject, correctable per claim.
+ * Each review names its confirmed facts (sourced, operator-declared facts of
+ * the panel); a false positive never stays — a rejected mention counts
+ * nowhere. */
+export function reviewAiMention(
+  tenantId: string, panelId: string, mentionId: string, decision: "confirm" | "reject",
+  reviewedBy: string | null = null, reviewFacts: string[] = [],
+): AiMentionRow {
+  validateTenant(tenantId);
+  if (decision !== "confirm" && decision !== "reject") throw new Error("Décision de relecture invalide (confirm ou reject).");
+  const mention = listAiMentions(tenantId, panelId).find((item) => item.mentionId === mentionId);
+  if (!mention) throw new Error("Mention introuvable.");
+  const facts = (Array.isArray(reviewFacts) ? reviewFacts : []).filter((factId): factId is string => typeof factId === "string" && factId.trim().length > 0).map((factId) => factId.trim()).slice(0, 20);
+  const retainedFacts = new Set(listConfirmedFacts(tenantId, panelId).map((fact) => fact.factId));
+  for (const factId of facts) {
+    if (!retainedFacts.has(factId)) throw new Error(`Fait confirmé introuvable : ${factId}. Chaque relecture nomme ses faits confirmés sourcés.`);
+  }
+  mention.humanReview = decision === "confirm" ? "confirmed" : "rejected";
+  mention.reviewedBy = reviewedBy;
+  mention.reviewedAt = now();
+  mention.reviewFacts = facts; // correctable per claim: a new review replaces the named facts
+  database().prepare("UPDATE competitor_ai_mentions SET payload = ? WHERE tenant_id = ? AND mention_id = ?").run(JSON.stringify(mention), tenantId, mentionId);
+  return mention;
 }
