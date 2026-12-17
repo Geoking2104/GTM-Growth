@@ -18,8 +18,13 @@ in the reviewed source. It does not mean deployed, connected or accepted by a li
 
 ## Capabilities by journey
 
-Release review **0.23.0** · **2026-11-19**. The pnpm migration, CLI bootstrap,
-`doctor` and release checks are available in source. Publication and runtime
+Release review **0.24.0** · **2026-12-17**. The Competitor Research Studio
+(CR-01..CR-22) is available in source: declared panels, authorized bounded
+imports, deterministic versioned metrics and member-level screens across
+twelve competitor questions, nine read-only `competitor_*` MCP reads, the
+marketing and technical guides with their limits, and the fail-closed
+`COMPETITOR_ADS_V1` and `COMPETITOR_AI_V1` flags (default off, AI budget
+default 0, no API collection in the module). Publication and runtime
 activation require their own evidence. [Upgrade guide](../UPGRADING.md)
 
 Increment of **17 December 2026 (Europe/Paris)**: the
