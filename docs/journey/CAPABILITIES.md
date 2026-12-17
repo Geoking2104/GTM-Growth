@@ -22,6 +22,34 @@ Release review **0.23.0** · **2026-11-19**. The pnpm migration, CLI bootstrap,
 `doctor` and release checks are available in source. Publication and runtime
 activation require their own evidence. [Upgrade guide](../UPGRADING.md)
 
+Increment of **17 December 2026 (Europe/Paris)**: the
+[Competitor Research Studio](../technical/COMPETITOR-RESEARCH.md) is
+implemented in source (CR-01..CR-21, PRs #258..#278): declared panels (own
+verified domain plus at most four explicit competitors, versioned, archived
+soft, never inferred from traffic), bounded operator-triggered imports and
+deterministic, versioned metrics retained with their matched cohort and
+evidence. Twelve screens answer the competitor questions a team asks —
+atlas, keyword gap, backlinks and backlink gap (with CRM prospect drafts that
+require a public proof), position tracking, traffic and market, search ads,
+PLA, display creatives, top pages / content gap and AI visibility — each with
+its metric version (`gap-v1`, `backlink-gap-v1`, `position-tracking-v1`,
+`atlas-v1`, `traffic-market-v1`, `ads-v1`, `pla-v1`, `toppages-v1`,
+`display-v1`, `aivisibility-v1` judged by `answer-judge-v1`). A comparison
+outside one matched cohort is refused fail-closed; an absent observation
+stays Unknown with its reason, never a zero; a page, a creative claim or an
+AI mention is observed, never judged; cannibalisation candidates, claim
+comparisons and mention validations belong to a named human reviewer. Nine
+read-only `competitor_*` MCP reads and bilingual member-level console
+screens accompany the studio. Ads, PLA and creatives are gated by the
+fail-closed `COMPETITOR_ADS_V1` flag and AI visibility by `COMPETITOR_AI_V1`,
+both off by default; the declared AI collection budget defaults to 0 and no
+API collection exists in the module. No scraping, no autonomous collection,
+no invented figure and no publishing from the module: the [marketing
+guide](../marketing/COMPETITOR-RESEARCH.md) and [technical
+guide](../technical/COMPETITOR-RESEARCH.md) document the quotas and limits.
+Source validation and CI receipts belong to the implementation PRs; this
+entry is not a production activation receipt.
+
 Increment of **5 December 2026 (Europe/Paris)**: the [local-first research roadmap](../product/OPEN-SOURCE-SEO-ROADMAP.md), [22 specialist skills](../../skills/README.md), [MCP Apps](../mcp/APPS.md), [Report Studio](../product/REPORT-STUDIO.md) and [Agency Client Portal](../product/AGENCY-CLIENT-PORTAL.md) are implemented as initial source increments. Local project memory, retained search evidence, lexical clustering, rank and backlink imports, a Common Crawl sample extractor, confirmed CRM prospects, prompt hypotheses and verified-host static crawl jobs are available without mandatory paid APIs. Seven read-only interactive views and five new member OAuth MCP reads accompany the specialist skills. Report sharing is opt-in. The [PR #152 CI](https://github.com/Geoking2104/GTM-Growth/actions/runs/47573545951) passed all eight jobs; independent production and real-host acceptance remain separate. See linked contracts for limits and remaining work.
 
 Increment of **27 November 2026 (Europe/Paris)**: the
