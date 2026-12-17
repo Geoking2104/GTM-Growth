@@ -66,6 +66,7 @@ export const PLA_COPIES_MAX = 5000;
 export const PLA_METRIC_VERSION = "pla-v1";
 export const PLA_METHODS: readonly PlaMethod[] = ["serp-shopping-import", "pla-import", "product-feed-import", "manual"];
 export const PLA_MODES: readonly PlaMode[] = ["product", "offer"];
+export const TOP_PAGES_METRIC_VERSION = "toppages-v1";
 
 export interface CohortDescriptor {
   engine: Engine;

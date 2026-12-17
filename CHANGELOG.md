@@ -323,6 +323,31 @@
   with its reason when nothing was imported. FR/EN parity, CSP-safe styling,
   member-level screens over member-level routes; nothing is auto-fetched,
   every view and every import is triggered by the operator.
+- Competitor Research Studio: top pages / content gap backend (CR-15): a
+  versioned (`toppages-v1`) deterministic content module (spec 5.10, Phase 2)
+  computed from the retained rank observations of one matched cohort — the
+  latest retained cohort is the only honest default and a requested window
+  without an import is a refusal card listing the incompatibilities with a
+  one-click observed cohort, never merged. Top pages: one row per observed
+  (domain, URL) pair with its distinct observed keywords, its best-observed
+  top keyword (a null position stays an observation outside the declared
+  depth, never a zero), its first and last observation dates (freshness) and
+  its evidence — a page is only ever an observed URL, never judged: no word
+  count, no readability heuristic, never a quality proof. Content gap topics
+  exist only where a competitor is observed without an own observation at all
+  (`topic-missing`) or without a retained own page URL
+  (`page-unconfirmed`): never guessed, never invented, with the observed
+  competitor coverage kept verbatim (a null URL stays null), the intent never
+  inferred here (null) and no brief ever created from the view
+  (`briefStatus: none`, honestly). Cannibalisation candidates exist only on
+  multiple own URLs observed for one topic: a candidate is an observation set
+  with its evidence, never a verdict — confirming or rejecting it belongs to a
+  reviewer. Without an observation the view answers Unknown, never zero;
+  confidence is medium only when every declared domain has a retained observed
+  page. Exposed on the member-level route
+  `/competitor-research/top-pages` and to the tenant-scoped competition MCP
+  (`competitor_top_pages_get`); nothing is fetched before an
+  operator-triggered import.
 - Growth ROI Studio: saved versioned scenarios, compared assumptions
   and reproducible reports (G07.04): a versioned
   (`roi-scenario-revisions-v1`) immutable revision per saved scenario —
