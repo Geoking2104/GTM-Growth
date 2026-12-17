@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-17
+
 ### Added
 
 - Competitor Research Studio: position tracking alerts completion (CR-24):
@@ -54,6 +56,20 @@
   truncated mid-sentence — and the truncated sentence is completed (the
   read-only `competitor_position_tracking` tool exposes the tracking to
   the competition MCP, tenant-scoped).
+- Competitor Research Studio: capability register (CR-27): the dated
+  capability register (`docs/journey/CAPABILITIES.md`) gains its
+  **17 December 2026 (Europe/Paris)** position tracking alerts completion
+  increment: the position tracking module honestly re-versions to
+  `position-tracking-v2` and completes its five alert kinds (3+ warning,
+  10+ critical, new-competitor-top-3, competitor content change on a
+  declared URL change only — a change under the same URL is
+  unobservable and never guessed — and the panel-level AI SoV drop over
+  human-validated mentions behind `COMPETITOR_AI_V1`, with explicit
+  numerators and denominators, never a proof of absence), with the
+  bilingual console rendering, the guides and the CHANGELOG repair
+  recorded as source increments (PRs #282..#285); this is not a
+  production activation receipt. Documentation only: no route, engine,
+  screen or store change in this increment.
 
 ## [0.24.0] - 2026-12-17
 
