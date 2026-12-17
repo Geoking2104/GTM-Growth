@@ -1430,7 +1430,7 @@ it.each(["fr", "en"])("imports a creative with verbatim claims, declares a confi
   expect(box.textContent).toContain("https://cdn.beta.fr/dpe.png"); // the explicitly imported thumbnail
   expect(box.textContent).toContain("2026-11-05 → 2026-11-25 · 2 ×"); // the dated sighting history
   expect(box.textContent).toContain(lang === "fr" ? "affirmation dans un créatif, pas un fait vérifié" : "claim in a creative, not a verified fact");
-  expect(box.textContent).toContain(lang === "fr" ? "couverte par un fait confirmé : « Nos rapports sont remis sous 48 heures ouvrées » (Page tarifs, 2026-10-01)" : "covered by a confirmed fact : “Nos rapports sont remis sous 48 heures ouvrées” (Page tarifs, 2026-10-01)");
+  expect(box.textContent).toContain(lang === "fr" ? "couverte par un fait confirmé : « Nos rapports sont remis sous 48 heures ouvrées » (Page tarifs, 2026-10-01)" : "covered by a confirmed fact : « Nos rapports sont remis sous 48 heures ouvrées » (Page tarifs, 2026-10-01)");
   expect(box.textContent).toContain(lang === "fr" ? "aucun fait confirmé ne la couvre : signalée pour relecture, jamais accusée automatiquement" : "no confirmed fact covers it: flagged for review, never auto-accused");
   expect(box.textContent).toContain("Résultat garanti en 48 heures");
   expect(box.textContent).toContain(lang === "fr" ? "CRM pour PME" : "CRM pour PME");
