@@ -55,18 +55,23 @@ CR-01..CR-29 with the third flag, the assistant routes and the bounded
 retention. Source validation and CI receipts belong to the implementation
 PRs; this entry is not a production activation receipt.
 
-Release review **0.25.0** · **2026-12-17**. The Competitor Research Studio
-position tracking alerts completion (CR-24..CR-27, PRs #282..#285) is
-available in source on top of the studio reviewed in 0.24.0: the five alert
-kinds of `position-tracking-v2` (3+ warning, 10+ critical,
-new-competitor-top-3, competitor content change on a declared URL change
-only — a change under the same URL is unobservable and never guessed — and
-the panel-level AI SoV drop over human-validated mentions behind
-`COMPETITOR_AI_V1`, with explicit numerators and denominators, never a
-proof of absence), the bilingual console rendering with honest `aiSov`
-coverage notes, the marketing and technical guides, the capability register
-increment and the CHANGELOG repair. Publication and runtime activation
-require their own evidence. [Upgrade guide](../UPGRADING.md)
+Release review **0.26.0** · **2026-12-18**. The Competitor Research Studio
+evidence-grounded assistant and operator skills (CR-28..CR-30, PRs #288..#290)
+are available in source on top of the studio reviewed in 0.25.0: the
+deterministic, local copilot `assistant-answer-v1` behind the fail-closed
+`COMPETITOR_ASSISTANT_V1` flag (default off, no model call exists in the
+module) with its five structured questions (`explain-gap`, `prioritise`,
+`compare-ai-sov`, `draft-brief`, `audit-tracking`) — every claim citing its
+retained evidence with its date and method, hypotheses labelled never
+measurements, proposed actions never executed from GTM Growth, the free-text
+question kept verbatim and never parsed, unknowns with their reasons never
+zeros — the bilingual console screens (structured-question form, evidence
+card, correction form with its mandatory reason, review queue; bounded
+retention of 200 answers and 500 corrections per tenant), three operator
+skills (`competitor-gap`, `competitor-backlink`, `competitor-ai-visibility`,
+37 listed) with their evidence contracts, and the assistant, studio and
+register documentation. Publication and runtime activation require their own
+evidence. [Upgrade guide](../UPGRADING.md)
 
 Increment of **17 December 2026 (Europe/Paris)**: the
 [Competitor Research Studio](../technical/COMPETITOR-RESEARCH.md) is
