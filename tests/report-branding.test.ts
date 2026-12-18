@@ -40,7 +40,7 @@ it("resolves one house identity with EN/FR parity and per-field agency fallback 
 it("renders the house brand, the growth mark and accessible markup on every export (U04.05 acceptance)",async()=>{
  const en=snapshotOf("en"),html=studioHtml(en);
  // The rendering contract bumps: the presentation changed, not the model.
- expect(SNAPSHOT_RENDER_VERSION).toBe(5);
+ expect(SNAPSHOT_RENDER_VERSION).toBe(6);
  expect(en.renderVersion).toBe(SNAPSHOT_RENDER_VERSION);
  expect(html).toContain("GTM Growth");
  expect(html).toContain("The open-source Growth Operating System.");

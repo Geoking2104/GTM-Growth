@@ -14,12 +14,13 @@ import { BillingService } from "../src/billing/service.js";
 import { BillingStore, plusCalendarMonth } from "../src/billing/store.js";
 import { deferredConsumerDates, parisCalendarDate, plusParisCalendarMonth } from "../src/billing/consumer-calendar.js";
 import type { TenantContext } from "../src/tenants/context.js";
-import { TenantStore } from "../src/tenants/store.js";
+import { TenantStore, closeTenantStores } from "../src/tenants/store.js";
 
 const dirs: string[] = [];
 const stores: BillingStore[] = [];
 afterEach(() => {
   vi.useRealTimers();
+  closeTenantStores();
   for (const store of stores.splice(0)) store.close();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -340,12 +341,15 @@ describe("Cloud subscriptions / Mollie (no live charges)", () => {
   });
   it("enforces persisted quotas, expiration, grace and retained reads without gating self-hosting", async () => {
     const { service, mollie, store, config } = harness();
+    const studioPaths=["generate","read","export","actions"].map(action=>"/decision/report-studio/"+action);
+    for(const route of studioPaths)expect(()=>service.access.authorize("acme",route)).toThrow("cloud_subscription_required");
     expect(() => service.access.authorize("acme", "/overview")).toThrow("cloud_subscription_required");
     expect(() => service.access.authorize("acme", "/local-seo/export")).not.toThrow();
     for (const route of ["/scenarios/list", "/scenarios/get", "/scenarios/history", "/scenarios/export"]) expect(() => service.access.authorize("acme", route)).not.toThrow();
     expect(() => service.access.authorize("acme", "/scenarios/update-draft", { consume: false })).toThrow("cloud_subscription_required");
     expect(() => service.access.authorize("selfhost", "/overview")).not.toThrow();
     await initial(service, mollie);
+    for(const route of studioPaths)expect(()=>service.access.authorize("acme",route,{consume:false})).not.toThrow();
     expect(() => service.access.authorize("acme", "/overview", { domainCount: 2 })).toThrow("cloud_domain_limit");
     const second = new BillingStore(config.dataPath); stores.push(second);
     const otherProcess = new CloudAccess(config, second);
