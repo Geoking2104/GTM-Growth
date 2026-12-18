@@ -1741,3 +1741,160 @@ it.each(["fr", "en"])("lets an administrator approve a cohort with its declared 
   await vi.waitFor(() => expect(adminBox.textContent).toContain(lang === "fr" ? "archivée" : "archived"));
   expect(calls.find((call) => call.path === "/competitor-research/ai-visibility/cohort/archive")!.body).toMatchObject({ panelId: "p1", cohortId: "ac-11111111-2222" });
 });
+
+
+/* ---------------- evidence-grounded assistant console UI (CR-29, spec §6) ---------------- */
+
+const assistantAnswerRow = (over: Record<string, unknown> = {}) => ({
+  answerId: "an-11111111-aaaa", panelId: "p1", panelVersion: 2, questionKind: "explain-gap", target: "gap:comp-1",
+  questionVerbatim: null,
+  summary: "L’écart gap-v1 porte sur 3 mots-clés : 1 manquants, 1 faibles, 1 forts.",
+  evidence: [{ evidenceId: "obs-1", date: "2026-11-05T00:00:00.000Z", method: "serp-import" }],
+  hypotheses: [{ label: "Hypothèse", text: "Le contenu propre est absent du top 10 pour ce mot-clé." }],
+  actions: [{ text: "Créer une page pour « crm pour pme »", evidenceIds: ["obs-1"], owner: "member", priority: "high", status: "proposed" }],
+  unknowns: [{ reason: "Échantillon insuffisant : la confiance reste low, jamais gonflée." }],
+  confidence: "low", helpful: null, metricVersion: "assistant-answer-v1", computedAt: "2026-12-18T09:00:00.000Z",
+  ...over,
+}) as Record<string, any>;
+
+const assistantCorrectionRow = {
+  correctionId: "co-1", panelId: "p1", answerId: "an-11111111-aaaa",
+  claim: "Le mot-clé est fort", correction: "Il est partagé", reason: "Relecture du panneau",
+  correctedBy: "member", correctedAt: "2026-12-18T10:00:00.000Z",
+};
+
+it.each(["fr", "en"])("keeps the assistant screens hidden while the flag is off, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: false, aiEnabled: true, assistantEnabled: false, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+  });
+  const box = await openPanelView(api, document, member);
+  expect(box.textContent).toContain("COMPETITOR_ASSISTANT_V1"); // the honest operator instruction, never a half-enabled interface
+  expect(bySummary(box, lang === "fr" ? "Poser une question structurée" : "Ask a structured question")).toBeUndefined(); // no assistant screens at all while off
+  expect(calls.every((call) => !call.path.startsWith("/competitor-research/assistant/"))).toBe(true); // no assistant route is ever called while off
+});
+
+it.each(["fr", "en"])("asks a structured question behind the flag and renders the evidence card, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: false, aiEnabled: false, assistantEnabled: true, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/assistant/ask": { answer: assistantAnswerRow({ questionVerbatim: "Explique-moi ce tableau d’écart" }), corrections: [], metricVersion: "assistant-answer-v1", note: "Copilote déterministe et local." },
+  });
+  const box = await openPanelView(api, document, member);
+  const assistantBox = bySummary(box, lang === "fr" ? "Assistant fondé sur les preuves (assistant-answer-v1)" : "Evidence-grounded assistant (assistant-answer-v1)")!;
+  const askBox = bySummary(assistantBox, lang === "fr" ? "Poser une question structurée" : "Ask a structured question")!;
+  const askInputs = [...askBox.querySelectorAll("input")] as HTMLInputElement[];
+  askInputs[0].value = "Explique-moi ce tableau d’écart"; // the free-text question: kept verbatim, never parsed
+  buttonByText(askBox, lang === "fr" ? "Poser la question" : "Ask the question")!.click();
+  await vi.waitFor(() => expect(askBox.textContent).toContain("1 manquants"));
+  expect(askBox.textContent).toContain("obs-1"); // every claim cites its retained evidence
+  expect(askBox.textContent).toContain("serp-import"); // the evidence method is shown, never invented
+  expect(askBox.textContent).toContain("Explique-moi ce tableau d’écart"); // verbatim, never parsed
+  expect(askBox.textContent).toContain(lang === "fr" ? "jamais interprétée" : "never parsed");
+  expect(askBox.textContent).toContain(lang === "fr" ? "Hypothèse" : "Hypothesis"); // labelled hypothesis, never a measurement
+  expect(askBox.textContent).toContain(lang === "fr" ? "proposée, jamais exécutée depuis GTM Growth" : "proposed, never executed from GTM Growth");
+  expect(askBox.textContent).toContain(lang === "fr" ? "jamais gonflée" : "never inflated"); // the Unknown keeps its reason
+  expect(askBox.textContent).toContain((lang === "fr" ? "Confiance" : "Confidence") + " : low");
+  expect(askBox.textContent).toContain(lang === "fr" ? "en attente de votre relecture" : "pending your review");
+  expect(askBox.textContent).toContain("Copilote déterministe et local."); // the honest note travels with the answer
+  expect(calls.find((call) => call.path === "/competitor-research/assistant/ask")!.body).toMatchObject({ panelId: "p1", questionKind: "explain-gap", questionVerbatim: "Explique-moi ce tableau d’écart" });
+});
+
+it.each(["fr", "en"])("confirms an answer and records a correction with its mandatory reason, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: false, aiEnabled: false, assistantEnabled: true, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/assistant/ask": { answer: assistantAnswerRow(), corrections: [], metricVersion: "assistant-answer-v1", note: "note" },
+    "/competitor-research/assistant/feedback": { answer: assistantAnswerRow({ helpful: "confirmed" }), corrections: [], metricVersion: "assistant-answer-v1", note: "note" },
+    "/competitor-research/assistant/correct": { correction: assistantCorrectionRow, answer: assistantAnswerRow({ helpful: "corrected" }), corrections: [assistantCorrectionRow], metricVersion: "assistant-answer-v1", note: "note" },
+  });
+  const box = await openPanelView(api, document, member);
+  const assistantBox = bySummary(box, lang === "fr" ? "Assistant fondé sur les preuves (assistant-answer-v1)" : "Evidence-grounded assistant (assistant-answer-v1)")!;
+  const askBox = bySummary(assistantBox, lang === "fr" ? "Poser une question structurée" : "Ask a structured question")!;
+  buttonByText(askBox, lang === "fr" ? "Poser la question" : "Ask the question")!.click();
+  await vi.waitFor(() => expect(askBox.textContent).toContain("1 manquants"));
+  buttonByText(askBox, lang === "fr" ? "Confirmer cette réponse" : "Confirm this answer")!.click();
+  await vi.waitFor(() => expect(askBox.textContent).toContain(lang === "fr" ? "confirmée" : "confirmed"));
+  expect(calls.find((call) => call.path === "/competitor-research/assistant/feedback")!.body).toMatchObject({ answerId: "an-11111111-aaaa", helpful: "confirmed" });
+  // the correction names its claim, its replacement and its mandatory reason
+  const cardInputs = [...askBox.querySelectorAll("input")] as HTMLInputElement[]; // verbatim, computation, limit, topic, claim, correction, reason
+  cardInputs[4].value = "Le mot-clé est fort";
+  cardInputs[5].value = "Il est partagé";
+  cardInputs[6].value = "Relecture du panneau";
+  buttonByText(askBox, lang === "fr" ? "Enregistrer la correction" : "Save the correction")!.click();
+  await vi.waitFor(() => expect(askBox.textContent).toContain(lang === "fr" ? "corrigée" : "corrected"));
+  expect(askBox.textContent).toContain("Relecture du panneau"); // the mandatory reason travels with the correction
+  expect(askBox.textContent).toContain(lang === "fr" ? "jamais réécrite en silence" : "never silently rewritten");
+  expect(calls.find((call) => call.path === "/competitor-research/assistant/correct")!.body).toMatchObject({ answerId: "an-11111111-aaaa", claim: "Le mot-clé est fort", correction: "Il est partagé", reason: "Relecture du panneau" });
+});
+
+it.each(["fr", "en"])("sends only the fields of the selected question kind, never the others, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: false, aiEnabled: false, assistantEnabled: true, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/assistant/ask": { answer: assistantAnswerRow(), corrections: [], metricVersion: "assistant-answer-v1", note: "note" },
+  });
+  const box = await openPanelView(api, document, member);
+  const assistantBox = bySummary(box, lang === "fr" ? "Assistant fondé sur les preuves (assistant-answer-v1)" : "Evidence-grounded assistant (assistant-answer-v1)")!;
+  const askBox = bySummary(assistantBox, lang === "fr" ? "Poser une question structurée" : "Ask a structured question")!;
+  const askButton = lang === "fr" ? "Poser la question" : "Ask the question";
+  const askCalls = () => calls.filter((call) => call.path === "/competitor-research/assistant/ask");
+  const selects = [...askBox.querySelectorAll("select")] as HTMLSelectElement[];
+  const inputs = [...askBox.querySelectorAll("input")] as HTMLInputElement[];
+  selects[0].value = "compare-ai-sov";
+  buttonByText(askBox, askButton)!.click();
+  await vi.waitFor(() => expect(askCalls().length).toBe(1));
+  expect(askCalls()[0].body).toMatchObject({ panelId: "p1", questionKind: "compare-ai-sov", competitorDomain: "beta.fr" });
+  expect(askCalls()[0].body).not.toHaveProperty("intent");
+  expect(askCalls()[0].body).not.toHaveProperty("limit");
+  expect(askCalls()[0].body).not.toHaveProperty("topic");
+  expect(askCalls()[0].body).not.toHaveProperty("keywordSetId");
+  selects[0].value = "prioritise";
+  buttonByText(askBox, askButton)!.click();
+  await vi.waitFor(() => expect(askCalls().length).toBe(2));
+  expect(askCalls()[1].body).toMatchObject({ questionKind: "prioritise", intent: "transactional", limit: 5 });
+  expect(askCalls()[1].body).not.toHaveProperty("competitorDomain");
+  expect(askCalls()[1].body).not.toHaveProperty("topic");
+  selects[0].value = "draft-brief";
+  inputs[3].value = "Facturation CRM"; // the brief topic
+  buttonByText(askBox, askButton)!.click();
+  await vi.waitFor(() => expect(askCalls().length).toBe(3));
+  expect(askCalls()[2].body).toMatchObject({ questionKind: "draft-brief", topic: "Facturation CRM" });
+  expect(askCalls()[2].body).not.toHaveProperty("intent");
+  expect(askCalls()[2].body).not.toHaveProperty("limit");
+  expect(askCalls()[2].body).not.toHaveProperty("competitorDomain");
+  selects[0].value = "audit-tracking";
+  buttonByText(askBox, askButton)!.click();
+  await vi.waitFor(() => expect(askCalls().length).toBe(4));
+  expect(askCalls()[3].body).toMatchObject({ questionKind: "audit-tracking", keywordSetId: "s1" });
+  expect(askCalls()[3].body).not.toHaveProperty("topic");
+  expect(askCalls()[3].body).not.toHaveProperty("competitorDomain");
+});
+
+it.each(["fr", "en"])("opens the assistant review queue with retained answers and corrections, in %s", async lang => {
+  const { document } = dom(lang);
+  const { calls, api } = apiWith({
+    "/competitor-research/panel/list": { panels: [panel], note: "note" },
+    "/competitor-research/panel/get": { panel, cohorts: [], computations: [], adsEnabled: false, aiEnabled: false, assistantEnabled: true, note: "note" },
+    "/keyword-sets/list": { sets: [{ id: "s1", name: "Offre", keywords: 2 }] },
+    "/competitor-research/assistant/queue": { answers: [assistantAnswerRow()], corrections: [assistantCorrectionRow], metricVersion: "assistant-answer-v1", note: "note" },
+  });
+  const box = await openPanelView(api, document, member);
+  const assistantBox = bySummary(box, lang === "fr" ? "Assistant fondé sur les preuves (assistant-answer-v1)" : "Evidence-grounded assistant (assistant-answer-v1)")!;
+  const queueBox = bySummary(assistantBox, lang === "fr" ? "File de revue de l’assistant" : "Assistant review queue")!;
+  buttonByText(queueBox, lang === "fr" ? "Ouvrir la file de revue" : "Open the review queue")!.click();
+  await vi.waitFor(() => expect(queueBox.textContent).toContain(lang === "fr" ? "1 réponse(s) conservée(s), 1 correction(s) conservée(s)" : "1 retained answer(s), 1 retained correction(s)"));
+  expect(queueBox.textContent).toContain("an-11111"); // the retained answer identifier
+  expect(queueBox.textContent).toContain(lang === "fr" ? "Expliquer l’écart" : "Explain the gap");
+  expect(queueBox.textContent).toContain(lang === "fr" ? "en attente" : "pending"); // the review state is shown, never guessed
+  expect(queueBox.textContent).toContain("Relecture du panneau"); // the correction keeps its mandatory reason
+  expect(calls.find((call) => call.path === "/competitor-research/assistant/queue")!.body).toMatchObject({ panelId: "p1" });
+});
