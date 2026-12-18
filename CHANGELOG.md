@@ -29,6 +29,25 @@
   panel's next answers; confirmation (`/assistant/feedback`) and the review
   queue (`/assistant/queue`) complete the loop. Two tenant-scoped tables
   retain the bounded answer and correction history.
+- Competitor Research Studio: assistant console UI (CR-29): the
+  evidence-grounded copilot screens, rendered only when
+  `assistantEnabled` is on (fail-closed `COMPETITOR_ASSISTANT_V1`, never a
+  half-enabled interface): a structured-question form where only the
+  question kind selects the deterministic computation and the free-text
+  question is kept verbatim and never parsed, and kind-specific fields
+  (retained gap computation, declared intent and bounded limit, declared
+  competitor for the AI SoV comparison, brief topic, declared keyword set
+  for the tracking audit) sent only for their own kind. The answer card
+  shows the summary, the cited evidence with its retained date and
+  method, the labelled hypotheses, the proposed actions (priority shown,
+  never executed from GTM Growth), the Unknowns with their reasons, the
+  confidence with explicit counters and the review state, a confirm
+  button, and a correction form whose reason is mandatory — the original
+  answer is retained for the audit and the panel corrections travel with
+  the next answers. The review queue lists the retained answers and
+  corrections of the panel, most recent first, never silently rewritten.
+  While the flag is off the screens show the operator instruction only,
+  in FR and EN.
 
 ## [0.25.0] - 2026-12-17
 
@@ -2685,6 +2704,7 @@ Tests cover the pure classifier plus requestor, URL
 
 - Writes stay disabled unless the matching env flag is `true` and the tool receives `confirm=true`
 - Indexing API is officially intended for job postings and livestream structured data
+
 
 
 

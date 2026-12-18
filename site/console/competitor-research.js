@@ -36,6 +36,10 @@ const AI_PROMPT_STATUS_LABELS = { hypothesis: ["hypothèse", "hypothesis"], trac
 const AI_REVIEW_LABELS = { pending: ["en attente de relecture", "pending review"], confirmed: ["confirmée", "confirmed"], rejected: ["rejetée", "rejected"] };
 const AI_HOST_CLASS_LABELS = { own: ["hôte propre", "own host"], competitor: ["hôte concurrent", "competitor host"], "third-party": ["hôte tiers", "third-party host"] };
 
+const ASSISTANT_QUESTION_LABELS = { "explain-gap": ["Expliquer l’écart", "Explain the gap"], "prioritise": ["Prioriser", "Prioritise"], "compare-ai-sov": ["Comparer la SoV IA", "Compare the AI SoV"], "draft-brief": ["Rédiger un brouillon de brief", "Draft a brief"], "audit-tracking": ["Auditer le suivi", "Audit the tracking"] };
+const ASSISTANT_HELPFUL_LABELS = { confirmed: ["confirmée", "confirmed"], corrected: ["corrigée", "corrected"] };
+const ASSISTANT_PRIORITY_LABELS = { high: ["haute", "high"], medium: ["moyenne", "medium"], low: ["basse", "low"] };
+
 const gapBadge = (type) => {
   const b = el("span", "cr-gap-badge");
   b.style.border = `1px solid ${GAP_COLOURS[type]}`;
@@ -1138,7 +1142,77 @@ export function renderCompetitorResearch({ api, me }) {
       aiBox.append(aiImportBox, aiViewBox);
     }
 
-    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, trafficBox, adsBox, plaBox, displayBox, topPagesBox, aiBox, computationsBox);
+    /* ---- Evidence-grounded assistant (assistant-answer-v1): the deterministic local copilot behind the fail-closed COMPETITOR_ASSISTANT_V1 flag (CR-29) ---- */
+    const assistantBox = el("details");
+    assistantBox.open = true;
+    assistantBox.append(el("summary", "", L("Assistant fondé sur les preuves (assistant-answer-v1)", "Evidence-grounded assistant (assistant-answer-v1)")));
+    if (!data.assistantEnabled) {
+      // The copilot flag gates the whole module: no assistant screens at all
+      // while off, only the operator instruction, never a half-enabled interface.
+      assistantBox.append(el("p", "c-note", L(
+        "Assistant non activé : définissez COMPETITOR_ASSISTANT_V1=true sur le serveur pour activer le copilote déterministe du studio (désactivé par défaut, aucun appel de modèle). Aucune réponse n’existe avant une question que vous posez.",
+        "Assistant not enabled: set COMPETITOR_ASSISTANT_V1=true on the server to enable the studio's deterministic copilot (off by default, no model call). No answer exists before a question you ask.",
+      )));
+    } else {
+      assistantBox.append(el("p", "c-note", L(
+        "Copilote déterministe et local : aucun appel de modèle n’existe, chaque réponse est calculée depuis les preuves conservées du panneau. La question libre est conservée verbatim et jamais interprétée ; chaque affirmation porte son identifiant de preuve ; une absence d’observation garde son motif dans les Inconnus, jamais un zéro ; les actions restent proposées, jamais exécutées depuis GTM Growth. La correction exige son motif, la réponse d’origine reste conservée pour l’audit.",
+        "Deterministic, local copilot: no model call exists, every answer is computed from the panel's retained evidence. The free-text question is kept verbatim and never parsed; every claim carries its evidence identifier; an absent observation keeps its reason in the Unknowns, never a zero; actions stay proposed, never executed from GTM Growth. A correction requires its reason, the original answer is retained for the audit.",
+      )));
+
+      /* ask: only the structured question kind selects the deterministic computation, never the free text */
+      const assistantAskBox = el("details");
+      assistantAskBox.open = true;
+      assistantAskBox.append(el("summary", "", L("Poser une question structurée", "Ask a structured question")));
+      const assistantKind = select(Object.entries(ASSISTANT_QUESTION_LABELS).map(([value, label]) => [value, L(...label)]), "explain-gap", () => {}, L("Type de question", "Question kind"));
+      const assistantVerbatim = el("input"); assistantVerbatim.size = 34; assistantVerbatim.placeholder = L("Question libre (conservée verbatim, jamais interprétée)", "Free-text question (kept verbatim, never parsed)");
+      const assistantComputation = el("input"); assistantComputation.size = 24; assistantComputation.placeholder = L("Calcul conservé (optionnel : sinon le dernier retenu)", "Retained computation (optional: otherwise the latest retained one)");
+      const assistantIntent = select(Object.entries(INTENT_LABELS).map(([value, label]) => [value, L(...label)]), "transactional", () => {}, L("Intention (prioriser)", "Intent (prioritise)"));
+      const assistantLimit = el("input"); assistantLimit.setAttribute("type", "number"); assistantLimit.min = "1"; assistantLimit.max = "20"; assistantLimit.value = "5"; assistantLimit.style.width = "70px";
+      const assistantCompetitor = select(panel.competitors.map((competitor) => [competitor.domain, competitor.domain]), panel.competitors[0]?.domain ?? "", () => {}, L("Concurrent (SoV IA)", "Competitor (AI SoV)"));
+      const assistantTopic = el("input"); assistantTopic.size = 24; assistantTopic.placeholder = L("Sujet du brief (obligatoire)", "Brief topic (required)");
+      const assistantSet = select(keywordSets.map((set) => [set.id, set.name]), keywordSets[0]?.id ?? "", () => {}, L("Ensemble de mots-clés (audit du suivi)", "Keyword set (tracking audit)"));
+      const assistantOutput = el("div");
+      const drawAssistant = (result) => assistantOutput.replaceChildren(drawAssistantOutput(result, drawAssistant));
+      function runAssistant() {
+        const body = { panelId: panel.id, questionKind: assistantKind.value, questionVerbatim: assistantVerbatim.value };
+        if (assistantKind.value !== "compare-ai-sov" && assistantKind.value !== "audit-tracking" && assistantComputation.value.trim()) body.computationId = assistantComputation.value.trim();
+        if (assistantKind.value === "prioritise") { body.intent = assistantIntent.value; body.limit = Number(assistantLimit.value) || 5; }
+        if (assistantKind.value === "compare-ai-sov") body.competitorDomain = assistantCompetitor.value;
+        if (assistantKind.value === "draft-brief") body.topic = assistantTopic.value;
+        if (assistantKind.value === "audit-tracking") body.keywordSetId = assistantSet.value;
+        run(() => api("/competitor-research/assistant/ask", body), drawAssistant);
+      }
+      assistantAskBox.append(
+        el("p", "c-note", L(
+          "Seul le type de question structurée sélectionne le calcul déterministe ; la question libre est conservée verbatim pour l’audit, jamais interprétée. Sans calcul conservé, la réponse reste Unknown avec son motif, jamais inventée.",
+          "Only the structured question kind selects the deterministic computation; the free-text question is kept verbatim for the audit, never parsed. Without a retained computation the answer stays Unknown with its reason, never invented.",
+        )),
+        field(L("Type de question", "Question kind"), assistantKind),
+        field(L("Question libre", "Free-text question"), assistantVerbatim),
+        field(L("Calcul conservé (écart)", "Retained computation (gap)"), assistantComputation),
+        field(L("Intention (prioriser)", "Intent (prioritise)"), assistantIntent),
+        field(L("Limite (prioriser)", "Limit (prioritise)"), assistantLimit),
+        field(L("Concurrent (SoV IA)", "Competitor (AI SoV)"), assistantCompetitor),
+        field(L("Sujet (brouillon de brief)", "Topic (brief)"), assistantTopic),
+        field(L("Ensemble de mots-clés (audit du suivi)", "Keyword set (tracking audit)"), assistantSet),
+        button(L("Poser la question", "Ask the question"), () => runAssistant()),
+        assistantOutput,
+      );
+
+      /* review queue: retained answers and corrections of the panel, never silently rewritten */
+      const assistantQueueBox = el("details");
+      assistantQueueBox.append(el("summary", "", L("File de revue de l’assistant", "Assistant review queue")));
+      const assistantQueueOutput = el("div");
+      assistantQueueBox.append(
+        button(L("Ouvrir la file de revue", "Open the review queue"), () => run(() => api("/competitor-research/assistant/queue", { panelId: panel.id }), (result) => { assistantQueueOutput.replaceChildren(drawAssistantQueue(result)); })),
+        assistantQueueOutput,
+      );
+
+      assistantBox.append(assistantAskBox, assistantQueueBox);
+    }
+
+    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, trafficBox, adsBox, plaBox, displayBox, topPagesBox, aiBox, assistantBox, computationsBox);
+
 
     function runGap() {
       if (!setSelect.value) { gapOutput.replaceChildren(note(L("Un ensemble de mots-clés déclaré est requis.", "A declared keyword set is required."))); return; }
@@ -2577,6 +2651,87 @@ export function renderCompetitorResearch({ api, me }) {
     return wrap;
   };
 
+  /* ---- evidence-grounded assistant card (CR-29): every claim cites its retained evidence, Unknowns keep their reasons, actions stay proposed ---- */
+  const drawAssistantOutput = (result, redraw) => {
+    const wrap = el("div");
+    const answer = result.answer;
+    const kindLabel = ASSISTANT_QUESTION_LABELS[answer.questionKind] ?? [answer.questionKind, answer.questionKind];
+    wrap.append(el("p", "c-note", `${L("Réponse", "Answer")} ${answer.answerId.slice(0, 8)} — ${L("question", "question")} : ${L(...kindLabel)} · ${L("cible", "target")} : ${answer.target} · ${dateText(answer.computedAt)}`));
+    if (answer.questionVerbatim) wrap.append(el("p", "c-note", `${L("Question libre conservée verbatim, jamais interprétée", "Free-text question kept verbatim, never parsed")} : « ${answer.questionVerbatim} »`));
+    wrap.append(el("p", "", answer.summary));
+    const evidence = el("ul", "c-list");
+    for (const item of answer.evidence) evidence.append(el("li", "", `${item.evidenceId} — ${item.date ? dateText(item.date) : L("date inconnue", "unknown date")} — ${item.method ?? L("méthode inconnue", "unknown method")}`));
+    if (!answer.evidence.length) evidence.append(el("li", "", L("Aucune preuve citée : la réponse garde son motif dans les Inconnus, jamais une invention.", "No cited evidence: the answer keeps its reason in the Unknowns, never an invention.")));
+    wrap.append(el("p", "c-note", L("Preuves citées (date, méthode) : jamais une affirmation sans preuve conservée.", "Cited evidence (date, method): never a claim without retained evidence.")), evidence);
+    if (answer.hypotheses.length) {
+      const hypotheses = el("ul", "c-list");
+      for (const hypothesis of answer.hypotheses) hypotheses.append(el("li", "", `${hypothesis.label} : ${hypothesis.text}`));
+      wrap.append(el("p", "c-note", L("Hypothèses étiquetées, jamais des mesures.", "Labelled hypotheses, never measurements.")), hypotheses);
+    }
+    if (answer.actions.length) {
+      const actions = el("ul", "c-list");
+      for (const action of answer.actions) actions.append(el("li", "", `${action.text} (${L(...(ASSISTANT_PRIORITY_LABELS[action.priority] ?? [action.priority, action.priority]))} · ${L("proposée, jamais exécutée depuis GTM Growth", "proposed, never executed from GTM Growth")})`));
+      wrap.append(el("p", "c-note", L("Actions proposées (jamais exécutées depuis GTM Growth).", "Proposed actions (never executed from GTM Growth).")), actions);
+    }
+    if (answer.unknowns.length) {
+      const unknowns = el("ul", "c-list");
+      for (const unknown of answer.unknowns) unknowns.append(el("li", "", unknown.reason));
+      wrap.append(el("p", "c-note", L("Inconnus : chaque motif est conservé, jamais gonflé, jamais converti en zéro.", "Unknowns: every reason is retained, never inflated, never turned into a zero.")), unknowns);
+    }
+    const helpfulLabel = answer.helpful ? L(...(ASSISTANT_HELPFUL_LABELS[answer.helpful] ?? [answer.helpful, answer.helpful])) : L("en attente de votre relecture", "pending your review");
+    wrap.append(el("p", "c-note", `${L("Confiance", "Confidence")} : ${answer.confidence} · ${answer.evidence.length} ${L("preuve(s)", "evidence item(s)")} · ${answer.hypotheses.length} ${L("hypothèse(s)", "hypothesis(es)")} · ${answer.actions.length} ${L("action(s) proposée(s)", "proposed action(s)")} · ${answer.unknowns.length} ${L("inconnu(s)", "unknown(s)")} · ${L("relecture", "review")} : ${helpfulLabel}`));
+    wrap.append(button(L("Confirmer cette réponse", "Confirm this answer"), () => {
+      run(() => api("/competitor-research/assistant/feedback", { answerId: answer.answerId, helpful: "confirmed" }), redraw);
+    }));
+    /* correction form: the mandatory reason is the honest contract of the review loop */
+    const claim = el("input"); claim.size = 24; claim.placeholder = L("Affirmation corrigée (obligatoire)", "Corrected claim (required)");
+    const correction = el("input"); correction.size = 24; correction.placeholder = L("Correction (obligatoire)", "Correction (required)");
+    const reason = el("input"); reason.size = 24; reason.placeholder = L("Motif (obligatoire : toute correction garde son motif)", "Reason (required: every correction keeps its reason)");
+    wrap.append(
+      el("p", "c-note", L("Corriger cette réponse : la correction nomme son affirmation, son remplacement et son motif obligatoire ; la réponse d’origine reste conservée pour l’audit.", "Correct this answer: the correction names its claim, its replacement and its mandatory reason; the original answer is retained for the audit.")),
+      field(L("Affirmation", "Claim"), claim),
+      field(L("Correction", "Correction"), correction),
+      field(L("Motif", "Reason"), reason),
+      button(L("Enregistrer la correction", "Save the correction"), () => {
+        run(() => api("/competitor-research/assistant/correct", { answerId: answer.answerId, claim: claim.value, correction: correction.value, reason: reason.value }), redraw);
+      }),
+    );
+    if (result.corrections?.length) {
+      const corrections = el("ul", "c-list");
+      for (const item of result.corrections) corrections.append(el("li", "", `${item.claim} → ${item.correction} (${L("motif", "reason")} : ${item.reason}) — ${dateText(item.correctedAt)}`));
+      wrap.append(el("p", "c-note", L("Corrections conservées du panneau : elles voyagent avec les prochaines réponses, la preuve n’est jamais réécrite en silence.", "Retained corrections of the panel: they travel with the next answers, the evidence is never silently rewritten.")), corrections);
+    }
+    if (result.note) wrap.append(note(result.note));
+    return wrap;
+  };
+
+  /* ---- assistant review queue: the panel's retained answers and corrections, never silently rewritten ---- */
+  const drawAssistantQueue = (result) => {
+    const wrap = el("div");
+    wrap.append(el("p", "c-note", L(
+      `${result.answers.length} réponse(s) conservée(s), ${result.corrections.length} correction(s) conservée(s) : l’historique de relecture du copilote, jamais réécrit.`,
+      `${result.answers.length} retained answer(s), ${result.corrections.length} retained correction(s): the copilot's review history, never rewritten.`,
+    )));
+    if (result.answers.length) {
+      const answers = el("ul", "c-list");
+      for (const answer of result.answers) {
+        const kindLabel = ASSISTANT_QUESTION_LABELS[answer.questionKind] ?? [answer.questionKind, answer.questionKind];
+        const helpfulLabel = answer.helpful ? L(...(ASSISTANT_HELPFUL_LABELS[answer.helpful] ?? [answer.helpful, answer.helpful])) : L("en attente", "pending");
+        answers.append(el("li", "", `${answer.answerId.slice(0, 8)} — ${L(...kindLabel)} · ${answer.target} · ${dateText(answer.computedAt)} · ${L("relecture", "review")} : ${helpfulLabel}`));
+      }
+      wrap.append(el("p", "c-note", L("Réponses conservées (la plus récente d’abord).", "Retained answers (most recent first).")), answers);
+    } else {
+      wrap.append(note(L("Aucune réponse conservée pour l’instant.", "No retained answer yet.")));
+    }
+    if (result.corrections.length) {
+      const corrections = el("ul", "c-list");
+      for (const item of result.corrections) corrections.append(el("li", "", `${item.claim} → ${item.correction} (${L("motif", "reason")} : ${item.reason}) — ${dateText(item.correctedAt)}`));
+      wrap.append(el("p", "c-note", L("Corrections conservées (motif obligatoire).", "Retained corrections (mandatory reason).")), corrections);
+    }
+    if (result.note) wrap.append(note(result.note));
+    return wrap;
+  };
+
   /* ---- retained computations: versioned, reproducible, read-only ---- */
   const drawComputations = (computations) => {
     const wrap = el("details");
@@ -2602,3 +2757,4 @@ export function renderCompetitorResearch({ api, me }) {
   load();
   return box;
 }
+
