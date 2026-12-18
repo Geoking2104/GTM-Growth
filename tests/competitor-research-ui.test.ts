@@ -1795,7 +1795,7 @@ it.each(["fr", "en"])("asks a structured question behind the flag and renders th
   expect(askBox.textContent).toContain("serp-import"); // the evidence method is shown, never invented
   expect(askBox.textContent).toContain("Explique-moi ce tableau d’écart"); // verbatim, never parsed
   expect(askBox.textContent).toContain(lang === "fr" ? "jamais interprétée" : "never parsed");
-  expect(askBox.textContent).toContain(lang === "fr" ? "Hypothèse" : "Hypothesis"); // labelled hypothesis, never a measurement
+  expect(askBox.textContent).toContain(lang === "fr" ? "Hypothèse" : "Labelled hypotheses"); // labelled hypothesis, never a measurement (the engine keeps French labels)
   expect(askBox.textContent).toContain(lang === "fr" ? "proposée, jamais exécutée depuis GTM Growth" : "proposed, never executed from GTM Growth");
   expect(askBox.textContent).toContain(lang === "fr" ? "jamais gonflée" : "never inflated"); // the Unknown keeps its reason
   expect(askBox.textContent).toContain((lang === "fr" ? "Confiance" : "Confidence") + " : low");
