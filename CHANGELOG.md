@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- Report Studio: social, competitive and AI evidence in the private client
+  dashboards (PR #292): a private dashboard template selects retained social
+  observations, rank cohorts and AI answers — the existing templates and the
+  public free report stay separate — a dashboard review exports a revision as
+  PDF, HTML or Markdown with the closing actions copied by channel, and the
+  existing Cloud subscription, quota and workspace checks are kept. New
+  coverage tests private reports, subscription checks, missing values and
+  tenant boundaries. No customer data or client PDF is committed, nothing
+  contacts a model, and production deployment is separate.
+
 ## [0.26.0] - 2026-12-18
 
 ### Added
