@@ -9,7 +9,9 @@ visibility) from **operator-imported evidence only**. Nothing is fetched,
 scraped or guessed: a value without an observation stays `Unknown` with its
 reason, never a zero and never a proof of absence. This guide maps the module
 to its source, configuration, routes, quotas and limits. Implemented in source
-across CR-01..CR-25; it is not a production activation receipt.
+across CR-01..CR-29; it is not a production activation receipt. The
+[evidence-grounded assistant](AI-ASSISTANT.md) answers the next question from
+the same retained evidence, behind `COMPETITOR_ASSISTANT_V1`.
 
 ## Source map
 
@@ -70,7 +72,8 @@ a creative, not a verified fact", flagged for review, never auto-accused) ·
 `aivisibility-v1` judged by `answer-judge-v1` (Share of Voice over
 human-validated mentions only, engines and origins never pooled, citation
 gaps never invented, prominence and sentiment are labelled heuristics, never
-verdicts).
+verdicts). The evidence-grounded assistant answers as `assistant-answer-v1`
+from these retained computations; see the [assistant guide](AI-ASSISTANT.md).
 
 ## Console routes (member-level unless noted)
 
@@ -89,6 +92,7 @@ verdicts).
 | `/competitor-research/display/creatives/import` / `display/facts/import` / `display` | Creative imports, confirmed facts, creatives view (flag) |
 | `/competitor-research/top-pages` | Top pages / content gap view |
 | `/competitor-research/ai-visibility/*` | Prompt cohorts (create, prompts/add, admin approve/archive), answers import, mention review, view (flag) |
+| `/competitor-research/assistant/ask` / `feedback` / `correct` / `queue` | Evidence-grounded assistant: structured question, confirmation, correction with a mandatory reason, review queue (flag) |
 
 ## MCP tools (read-only, tenant-scoped competition MCP)
 
@@ -103,6 +107,7 @@ verdicts).
 | --- | --- | --- |
 | `COMPETITOR_ADS_V1` | Ads, PLA and display creatives: routes, MCP tools and the console screens | off |
 | `COMPETITOR_AI_V1` | AI visibility: routes, MCP tool and the console screens; the declared per-day API budget defaults to **0** | off |
+| `COMPETITOR_ASSISTANT_V1` | Evidence-grounded assistant: the four assistant routes and the console screens; no model call exists in the module | off |
 
 While a flag is off, every gated route refuses with the operator instruction
 and the console shows no screen for the module — never a half-enabled
@@ -122,6 +127,8 @@ declarative, `used` stays 0, no engine is called, nothing is scraped.
 | Creatives | 200 | 2000 (claims 5000, confirmed facts 500) |
 | AI answers | 200 | 5000 (mentions 10000) |
 | AI prompt cohorts | — | 20 per panel, 200 prompts per cohort, 100 per batch |
+| Assistant answers | computed, never imported | 200 per tenant |
+| Assistant corrections | — | 500 per tenant |
 
 Duplicates are always reported with the kept evidence, never merged. All
 writes are append-only with `computed_at` and metric versions; soft deletes
@@ -144,5 +151,6 @@ keep the audit trail.
   view, no outreach is sent from a CRM prospect, no draft is approved here.
 
 See the [capability register](../journey/CAPABILITIES.md) for the
-source/activation/release distinction, and the CHANGELOG entries CR-01..CR-25
-for the per-increment acceptance evidence.
+source/activation/release distinction, the [assistant guide](AI-ASSISTANT.md)
+for the copilot's guardrails and correction flow, and the CHANGELOG entries
+CR-01..CR-29 for the per-increment acceptance evidence.

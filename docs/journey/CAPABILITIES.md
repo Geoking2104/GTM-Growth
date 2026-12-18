@@ -18,6 +18,43 @@ in the reviewed source. It does not mean deployed, connected or accepted by a li
 
 ## Capabilities by journey
 
+Increment of **18 December 2026 (Europe/Paris)**, evidence-grounded assistant
+and operator skills (CR-28..CR-30, PRs #288 and #289 for the assistant): the
+[Competitor Research Studio](../technical/COMPETITOR-RESEARCH.md) gains its
+deterministic, local copilot — no model call exists in the module, an answer
+is always computed from the retained evidence of the panel — behind the
+fail-closed `COMPETITOR_ASSISTANT_V1` flag (off by default). Five structured
+questions (`explain-gap`, `prioritise`, `compare-ai-sov`, `draft-brief`,
+`audit-tracking`) are versioned `assistant-answer-v1`: every claim carries its
+evidence identifier with its retained date and method, hypotheses are labelled
+and never measurements, proposed actions are never executed from GTM Growth,
+an absent observation keeps its reason in the Unknowns, never a zero, and the
+free-text question is kept verbatim for the audit trail, never parsed — only
+the structured kind selects the computation. While `COMPETITOR_AI_V1` is off
+the AI SoV comparison reads no AI data at all and answers Unknown with its
+reason; a brief is drafted from confirmed facts only; the tracking audit names
+its confounders, never a causal claim. Operator corrections
+(`/assistant/correct`) are retained with their **mandatory reason**, the
+original answer is kept for the audit and the corrections travel with the
+panel's next answers, never silently rewritten; confirmation
+(`/assistant/feedback`) and the bounded review queue (`/assistant/queue`,
+200 retained answers and 500 retained corrections per tenant) complete the
+loop. The bilingual console (CR-29) renders the structured-question form, the
+evidence card, the correction form and the review queue only while the flag
+is on, never a half-enabled interface. Three operator skills
+([competitor-gap](../../skills/competitor-gap/SKILL.md),
+[competitor-backlink](../../skills/competitor-backlink/SKILL.md),
+[competitor-ai-visibility](../../skills/competitor-ai-visibility/SKILL.md)),
+each installable individually with its read-only `competitor_*` MCP reads and
+its evidence contract, join the specialist skills (37 listed); the
+[assistant guide](../technical/AI-ASSISTANT.md) documents the guardrails, the
+question kinds, the correction flow and the review queue, and the studio
+[technical](../technical/COMPETITOR-RESEARCH.md) and
+[marketing](../marketing/COMPETITOR-RESEARCH.md) guides now reference
+CR-01..CR-29 with the third flag, the assistant routes and the bounded
+retention. Source validation and CI receipts belong to the implementation
+PRs; this entry is not a production activation receipt.
+
 Release review **0.25.0** · **2026-12-17**. The Competitor Research Studio
 position tracking alerts completion (CR-24..CR-27, PRs #282..#285) is
 available in source on top of the studio reviewed in 0.24.0: the five alert

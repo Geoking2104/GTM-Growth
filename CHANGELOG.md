@@ -48,6 +48,26 @@
   corrections of the panel, most recent first, never silently rewritten.
   While the flag is off the screens show the operator instruction only,
   in FR and EN.
+- Competitor Research Studio: operator skills and assistant documentation
+  (CR-30): three new specialist skills — `competitor-gap` (matched-cohort
+  keyword gap with the labelled opportunity hypothesis, no invented volume),
+  `competitor-backlink` (sample-based backlink gap with the
+  confirmed-editorial / host-graph distinction and proof-backed CRM prospect
+  drafts left to human review) and `competitor-ai-visibility` (per-engine
+  Share of Voice over human-validated mentions, never pooled, behind the
+  fail-closed `COMPETITOR_AI_V1` flag) — each installable individually, with
+  its read-only `competitor_*` MCP reads and its evidence contract; the
+  skills README now lists 37 workflows. A new AI Assistant guide
+  (`docs/technical/AI-ASSISTANT.md`) documents the guardrails (no model
+  call, the verbatim question never parsed, every claim citing its retained
+  evidence, hypotheses labelled, proposed actions never executed), the five
+  question kinds, the four assistant routes, the correction flow with its
+  mandatory reason and the bounded review queue (200 retained answers and
+  500 retained corrections per tenant). The studio technical and marketing
+  guides now reference CR-01..CR-29 and document `COMPETITOR_ASSISTANT_V1`,
+  the assistant routes and the bounded retention, and the dated capability
+  register increment records the assistant and the skills as source
+  increments, never as production activation receipts.
 
 ## [0.25.0] - 2026-12-17
 

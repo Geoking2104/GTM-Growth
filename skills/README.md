@@ -1,6 +1,6 @@
 # GTM Growth specialist Agent Skills
 
-34 independent Apache-2.0 workflows; no mandatory paid model or data provider. Use the existing gtm-growth MCP connection. Private research tools require a selected OAuth member workspace. Local stdio can still use the existing public tools or authorised exports; private workspace tools fail closed. Console-only operations remain explicit. No automated publication, engine activation or CRM outreach.
+34 independent Apache-2.0 workflows plus the three Competitor Research Studio skills (37 in total); no mandatory paid model or data provider. Use the existing gtm-growth MCP connection. Private research tools require a selected OAuth member workspace. Local stdio can still use the existing public tools or authorised exports; private workspace tools fail closed. Console-only operations remain explicit. No automated publication, engine activation or CRM outreach.
 
 Install one or all skills from a checked-out repository using the safe installer (no replacement of existing skills):
 
@@ -19,6 +19,9 @@ Run from the target project directory; the script locates the source via its own
 | [keyword-clustering](keyword-clustering/SKILL.md) | Query-to-page map |
 | [competitive-landscape](competitive-landscape/SKILL.md) | Bounded competitor landscape |
 | [competitor-analysis](competitor-analysis/SKILL.md) | Gaps and editorial actions |
+| [competitor-gap](competitor-gap/SKILL.md) | Matched-cohort keyword gap with a labelled opportunity hypothesis |
+| [competitor-backlink](competitor-backlink/SKILL.md) | Sample-based backlink gap with the editorial distinction and proof-backed prospect drafts |
+| [competitor-ai-visibility](competitor-ai-visibility/SKILL.md) | Per-engine Share of Voice over human-validated mentions, never pooled |
 | [link-prospecting](link-prospecting/SKILL.md) | Prospects with evidence |
 | [seo-audit](seo-audit/SKILL.md) | Issues, proof and corrections |
 | [ai-prompt-research](ai-prompt-research/SKILL.md) | Classified question hypotheses |
