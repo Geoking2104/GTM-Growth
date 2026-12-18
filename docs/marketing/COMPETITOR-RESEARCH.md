@@ -8,7 +8,7 @@ links come from, are we gaining or losing, what do they run in ads, what do
 AI engines say about them* — from evidence your team imports and controls.
 It never scrapes, never guesses and never invents a number: every figure is an
 observation with its source, its date and its denominator, and an absence is
-reported as **Unknown**, never as a zero. Implemented in source (CR-01..CR-25);
+reported as **Unknown**, never as a zero. Implemented in source (CR-01..CR-29);
 activation requires the feature flags below and a deployment.
 
 ## What a team gets
@@ -26,6 +26,7 @@ activation requires the feature flags below and a deployment.
 | What creatives do they run? | Display, video and social creatives from manual imports only, with claims labelled "claim in a creative, not a verified fact" and flagged for review, never auto-accused |
 | Which pages drive their visibility? | Top pages and content gaps on observed topics only; a page is observed, never judged; cannibalisation candidates are never verdicts |
 | Who do AI engines mention and cite? | AI visibility: imported answers, human-validated mentions, a Share of Voice that counts confirmed mentions only, per engine, never pooled |
+| Which question should we ask next, and where should we act? | Evidence-grounded assistant: five structured questions answered from the panel's retained evidence, every claim citing its evidence, hypotheses labelled, proposed actions never executed, corrections with their mandatory reason — behind `COMPETITOR_ASSISTANT_V1`, off by default |
 
 ## What it honestly does not do
 
@@ -41,10 +42,12 @@ activation requires the feature flags below and a deployment.
 
 ## Activation and flags
 
-The studio ships behind two fail-closed flags, both **off by default**:
-`COMPETITOR_ADS_V1` (ads, PLA and display creatives) and `COMPETITOR_AI_V1`
+The studio ships behind three fail-closed flags, all **off by default**:
+`COMPETITOR_ADS_V1` (ads, PLA and display creatives), `COMPETITOR_AI_V1`
 (AI visibility, with a declared per-day budget that defaults to **0** — no API
-collection exists in the module). Turning a flag off hides the whole module,
+collection exists in the module) and `COMPETITOR_ASSISTANT_V1` (the
+evidence-grounded assistant: no model call exists in the module). Turning a
+flag off hides the whole module,
 never a half-enabled interface. Ask your operator or see the
 [technical guide](../technical/COMPETITOR-RESEARCH.md) for routes, quotas and
 limits.

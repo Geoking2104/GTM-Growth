@@ -27,9 +27,12 @@ outside one matched cohort; an absent observation stays `Unknown` with its
 reason, never a zero. Ads, PLA and display creatives are gated by the
 fail-closed `COMPETITOR_ADS_V1` flag and AI visibility by `COMPETITOR_AI_V1`
 (both default off; the AI collection budget defaults to 0 and no API
-collection exists in the module). See the guide for the source map, the metric
-versions, the console route table, the read-only `competitor_*` MCP tools and
-the import quotas and limits.
+collection exists in the module). The evidence-grounded assistant
+(`assistant-answer-v1`) answers five structured questions from the same
+retained evidence behind the fail-closed `COMPETITOR_ASSISTANT_V1` flag: see
+the [assistant guide](AI-ASSISTANT.md). See the guide for the source map, the
+metric versions, the console route table, the read-only `competitor_*` MCP
+tools and the import quotas and limits.
 
 ## Runtime and responsibility map
 
