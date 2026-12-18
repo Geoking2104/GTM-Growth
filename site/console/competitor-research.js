@@ -36,6 +36,10 @@ const AI_PROMPT_STATUS_LABELS = { hypothesis: ["hypothèse", "hypothesis"], trac
 const AI_REVIEW_LABELS = { pending: ["en attente de relecture", "pending review"], confirmed: ["confirmée", "confirmed"], rejected: ["rejetée", "rejected"] };
 const AI_HOST_CLASS_LABELS = { own: ["hôte propre", "own host"], competitor: ["hôte concurrent", "competitor host"], "third-party": ["hôte tiers", "third-party host"] };
 
+const ASSISTANT_QUESTION_LABELS = { "explain-gap": ["Expliquer l’écart", "Explain the gap"], "prioritise": ["Prioriser", "Prioritise"], "compare-ai-sov": ["Comparer la SoV IA", "Compare the AI SoV"], "draft-brief": ["Rédiger un brouillon de brief", "Draft a brief"], "audit-tracking": ["Auditer le suivi", "Audit the tracking"] };
+const ASSISTANT_HELPFUL_LABELS = { confirmed: ["confirmée", "confirmed"], corrected: ["corrigée", "corrected"] };
+const ASSISTANT_PRIORITY_LABELS = { high: ["haute", "high"], medium: ["moyenne", "medium"], low: ["basse", "low"] };
+
 const gapBadge = (type) => {
   const b = el("span", "cr-gap-badge");
   b.style.border = `1px solid ${GAP_COLOURS[type]}`;
@@ -1138,7 +1142,77 @@ export function renderCompetitorResearch({ api, me }) {
       aiBox.append(aiImportBox, aiViewBox);
     }
 
-    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, trafficBox, adsBox, plaBox, displayBox, topPagesBox, aiBox, computationsBox);
+    /* ---- Evidence-grounded assistant (assistant-answer-v1): the deterministic local copilot behind the fail-closed COMPETITOR_ASSISTANT_V1 flag (CR-29) ---- */
+    const assistantBox = el("details");
+    assistantBox.open = true;
+    assistantBox.append(el("summary", "", L("Assistant fondé sur les preuves (assistant-answer-v1)", "Evidence-grounded assistant (assistant-answer-v1)")));
+    if (!data.assistantEnabled) {
+      // The copilot flag gates the whole module: no assistant screens at all
+      // while off, only the operator instruction, never a half-enabled interface.
+      assistantBox.append(el("p", "c-note", L(
+        "Assistant non activé : définissez COMPETITOR_ASSISTANT_V1=true sur le serveur pour activer le copilote déterministe du studio (désactivé par défaut, aucun appel de modèle). Aucune réponse n’existe avant une question que vous posez.",
+        "Assistant not enabled: set COMPETITOR_ASSISTANT_V1=true on the server to enable the studio's deterministic copilot (off by default, no model call). No answer exists before a question you ask.",
+      )));
+    } else {
+      assistantBox.append(el("p", "c-note", L(
+        "Copilote déterministe et local : aucun appel de modèle n’existe, chaque réponse est calculée depuis les preuves conservées du panneau. La question libre est conservée verbatim et jamais interprétée ; chaque affirmation porte son identifiant de preuve ; une absence d’observation garde son motif dans les Inconnus, jamais un zéro ; les actions restent proposées, jamais exécutées depuis GTM Growth. La correction exige son motif, la réponse d’origine reste conservée pour l’audit.",
+        "Deterministic, local copilot: no model call exists, every answer is computed from the panel's retained evidence. The free-text question is kept verbatim and never parsed; every claim carries its evidence identifier; an absent observation keeps its reason in the Unknowns, never a zero; actions stay proposed, never executed from GTM Growth. A correction requires its reason, the original answer is retained for the audit.",
+      )));
+
+      /* ask: only the structured question kind selects the deterministic computation, never the free text */
+      const assistantAskBox = el("details");
+      assistantAskBox.open = true;
+      assistantAskBox.append(el("summary", "", L("Poser une question structurée", "Ask a structured question")));
+      const assistantKind = select(Object.entries(ASSISTANT_QUESTION_LABELS).map(([value, label]) => [value, L(...label)]), "explain-gap", () => {}, L("Type de question", "Question kind"));
+      const assistantVerbatim = el("input"); assistantVerbatim.size = 34; assistantVerbatim.placeholder = L("Question libre (conservée verbatim, jamais interprétée)", "Free-text question (kept verbatim, never parsed)");
+      const assistantComputation = el("input"); assistantComputation.size = 24; assistantComputation.placeholder = L("Calcul conservé (optionnel : sinon le dernier retenu)", "Retained computation (optional: otherwise the latest retained one)");
+      const assistantIntent = select(Object.entries(INTENT_LABELS).map(([value, label]) => [value, L(...label)]), "transactional", () => {}, L("Intention (prioriser)", "Intent (prioritise)"));
+      const assistantLimit = el("input"); assistantLimit.setAttribute("type", "number"); assistantLimit.min = "1"; assistantLimit.max = "20"; assistantLimit.value = "5"; assistantLimit.style.width = "70px";
+      const assistantCompetitor = select(panel.competitors.map((competitor) => [competitor.domain, competitor.domain]), panel.competitors[0]?.domain ?? "", () => {}, L("Concurrent (SoV IA)", "Competitor (AI SoV)"));
+      const assistantTopic = el("input"); assistantTopic.size = 24; assistantTopic.placeholder = L("Sujet du brief (obligatoire)", "Brief topic (required)");
+      const assistantSet = select(keywordSets.map((set) => [set.id, set.name]), keywordSets[0]?.id ?? "", () => {}, L("Ensemble de mots-clés (audit du suivi)", "Keyword set (tracking audit)"));
+      const assistantOutput = el("div");
+      const drawAssistant = (result) => assistantOutput.replaceChildren(drawAssistantOutput(result, drawAssistant));
+      function runAssistant() {
+        const body = { panelId: panel.id, questionKind: assistantKind.value, questionVerbatim: assistantVerbatim.value };
+        if (assistantKind.value !== "compare-ai-sov" && assistantKind.value !== "audit-tracking" && assistantComputation.value.trim()) body.computationId = assistantComputation.value.trim();
+        if (assistantKind.value === "prioritise") { body.intent = assistantIntent.value; body.limit = Number(assistantLimit.value) || 5; }
+        if (assistantKind.value === "compare-ai-sov") body.competitorDomain = assistantCompetitor.value;
+        if (assistantKind.value === "draft-brief") body.topic = assistantTopic.value;
+        if (assistantKind.value === "audit-tracking") body.keywordSetId = assistantSet.value;
+        run(() => api("/competitor-research/assistant/ask", body), drawAssistant);
+      }
+      assistantAskBox.append(
+        el("p", "c-note", L(
+          "Seul le type de question structurée sélectionne le calcul déterministe ; la question libre est conservée verbatim pour l’audit, jamais interprétée. Sans calcul conservé, la réponse reste Unknown avec son motif, jamais inventée.",
+          "Only the structured question kind selects the deterministic computation; the free-text question is kept verbatim for the audit, never parsed. Without a retained computation the answer stays Unknown with its reason, never invented.",
+        )),
+        field(L("Type de question", "Question kind"), assistantKind),
+        field(L("Question libre", "Free-text question"), assistantVerbatim),
+        field(L("Calcul conservé (écart)", "Retained computation (gap)"), assistantComputation),
+        field(L("Intention (prioriser)", "Intent (prioritise)"), assistantIntent),
+        field(L("Limite (prioriser)", "Limit (prioritise)"), assistantLimit),
+        field(L("Concurrent (SoV IA)", "Competitor (AI SoV)"), assistantCompetitor),
+        field(L("Sujet (brouillon de brief)", "Topic (brief)"), assistantTopic),
+        field(L("Ensemble de mots-clés (audit du suivi)", "Keyword set (tracking audit)"), assistantSet),
+        button(L("Poser la question", "Ask the question"), () => runAssistant()),
+        assistantOutput,
+      );
+
+      /* review queue: retained answers and corrections of the panel, never silently rewritten */
+      const assistantQueueBox = el("details");
+      assistantQueueBox.append(el("summary", "", L("File de revue de l’assistant", "Assistant review queue")));
+      const assistantQueueOutput = el("div");
+      assistantQueueBox.append(
+        button(L("Ouvrir la file de revue", "Open the review queue"), () => run(() => api("/competitor-research/assistant/queue", { panelId: panel.id }), (result) => { assistantQueueOutput.replaceChildren(drawAssistantQueue(result)); })),
+        assistantQueueOutput,
+      );
+
+      assistantBox.append(assistantAskBox, assistantQueueBox);
+    }
+
+    detailBox.append(atlasBox, gapBox, backlinkBox, trackingBox, trafficBox, adsBox, plaBox, displayBox, topPagesBox, aiBox, assistantBox, computationsBox);
+
 
     function runGap() {
       if (!setSelect.value) { gapOutput.replaceChildren(note(L("Un ensemble de mots-clés déclaré est requis.", "A declared keyword set is required."))); return; }
@@ -2288,317 +2362,4 @@ export function renderCompetitorResearch({ api, me }) {
       const refusal = el("section");
       refusal.append(el("h4", "", L("Vue refusée : cohortes non appariées", "View refused: unmatched cohorts")));
       const list = el("ul", "c-list");
-      for (const reason of data.incompatibilities ?? []) list.append(el("li", "", reason));
-      refusal.append(list, note(L("La vue pages de contenu est refusée avec les incompatibilités listées, jamais fusionnée en un graphique.", "The top pages view is refused with the incompatibilities listed, never merged into one chart.")));
-      if (data.observedCohort && helpers.fillCohort) refusal.append(button(L("Utiliser la cohorte observée", "Use the observed cohort"), () => { helpers.fillCohort(data.observedCohort); if (helpers.rerun) helpers.rerun(); }));
-      if (data.note) refusal.append(note(data.note));
-      output.append(refusal);
-      return output;
-    }
-    const unknownCell = (value) => (value === null || value === undefined ? L("Inconnu", "Unknown") : String(value));
-    const cohort = data.cohort;
-    output.append(el("h4", "", `${data.metricVersion} · ${cohort ? `${cohort.engine} · ${cohort.market} · ${cohort.locale} · ${cohort.device} · top ${cohort.depth} · ${cohort.windowStart} → ${cohort.windowEnd}` : L("aucune cohorte d’observations retenue", "no retained observation cohort")} · ${L("panneau v", "panel v")}${data.panel?.version ?? "—"}`));
-    if (data.unknownReason) {
-      const unknown = el("section");
-      unknown.append(el("h5", "", L("Pages observées", "Observed pages")));
-      unknown.append(el("p", "", `${L("Pages de contenu", "Top pages")} : ${L("Inconnu", "Unknown")}`));
-      unknown.append(note(data.unknownReason));
-      output.append(unknown);
-    } else {
-      // Observed pages: one row per observed (domain, URL) pair of the cohort;
-      // a page is only ever observed, never judged.
-      const table = el("table", "c-table app-table");
-      const headRow = el("tr");
-      for (const label of [L("Domaine", "Domain"), L("URL", "URL"), L("Mots-clés observés", "Observed keywords"), L("Mot-clé principal", "Top keyword"), L("Meilleure position", "Best position"), L("Première → dernière observation", "First → last observation"), L("Preuves", "Evidence")]) {
-        const th = el("th", "", label); th.setAttribute("scope", "col"); headRow.append(th);
-      }
-      table.append(headRow);
-      for (const page of data.pages ?? []) {
-        const tr = el("tr");
-        const cell = (value, aria) => { const td = el("td", "", value === null || value === undefined ? "—" : String(value)); if (aria) td.setAttribute("aria-label", aria); return td; };
-        tr.append(cell(`${page.domain}${page.isOwn ? L(" (nous)", " (us)") : ""}`), cell(page.url), cell(page.observedKeywords), cell(page.topKeyword), cell(page.topPosition), cell(`${page.firstObservedAt} → ${page.lastObservedAt}`), cell((page.evidenceIds ?? []).join(", ")));
-        table.append(tr);
-      }
-      output.append(table);
-      output.append(note(L(
-        "« — » = absence d’observation ou de valeur importée, jamais un zéro, jamais une preuve d’absence. Une page n’est jamais jugée : aucun comptage de mots, aucune heuristique de lisibilité, jamais une preuve de qualité.",
-        "“—” = no observation or imported value, never a zero, never a proof of absence. A page is never judged: no word count, no readability heuristic, never a quality proof.",
-      )));
-      // Content gaps: only observed competitor topics, never guessed.
-      const gapCard = el("section");
-      gapCard.append(el("h5", "", L("Écarts de contenu (sujets observés seulement, jamais devinés)", "Content gaps (observed topics only, never guessed)")));
-      const gapTypeLabel = { "topic-missing": L("sujet manquant", "topic missing"), "page-unconfirmed": L("page non confirmée", "page unconfirmed") };
-      if ((data.contentGap ?? []).length) {
-        const list = el("ul", "c-list");
-        for (const gap of data.contentGap) {
-          const coverage = gap.competitorCoverage.map((entry) => `${entry.domain} → ${entry.url ?? "—"} (${unknownCell(entry.position)})`).join(" · ");
-          const own = gap.ownCoverage ? `${L("observée", "observed")} : ${unknownCell(gap.ownCoverage.position)}` : L("aucune observation propre", "no own observation");
-          list.append(el("li", "", `${gap.topic} (${gapTypeLabel[gap.gapType] ?? gap.gapType}) — ${L("couverture concurrente", "competitor coverage")} : ${coverage} — ${L("couverture propre", "own coverage")} : ${own} — ${L("intention", "intent")} : ${L("Inconnue (jamais devinée ici)", "Unknown (never guessed here)")} — ${L("brief", "brief")} : ${L("aucun (aucun brief n’est créé depuis cette vue)", "none (no brief is created from this view)")}`));
-        }
-        gapCard.append(list);
-      } else {
-        gapCard.append(note(L("Aucun écart de contenu observé pour l’instant.", "No content gap observed yet.")));
-      }
-      gapCard.append(note(L(
-        "Un écart n’existe que pour un sujet observé chez un concurrent sans observation propre (ou sans URL propre conservée) : jamais deviné, jamais inventé, et aucun brief n’est créé depuis cette vue.",
-        "A gap only exists for a topic observed at a competitor without an own observation (or without a retained own URL): never guessed, never invented, and no brief is created from this view.",
-      )));
-      output.append(gapCard);
-      // Cannibalisation candidates: an observation set, never a verdict.
-      const cannibalisationCard = el("section");
-      cannibalisationCard.append(el("h5", "", L("Candidats de cannibalisation (jamais des verdicts)", "Cannibalisation candidates (never verdicts)")));
-      if ((data.cannibalisation ?? []).length) {
-        const list = el("ul", "c-list");
-        for (const candidate of data.cannibalisation) {
-          const urls = candidate.urls.map((entry) => `${entry.url} (${unknownCell(entry.position)}, ${L("dernière observation", "last observed")} ${entry.lastObservedAt})`).join(" · ");
-          list.append(el("li", "", `${candidate.topic} — ${urls} — ${L("statut", "status")} : ${L("candidat", "candidate")}`));
-        }
-        cannibalisationCard.append(list);
-        cannibalisationCard.append(note(L(
-          "Un candidat est un ensemble d’observations avec ses preuves, jamais un verdict : sa confirmation ou son rejet appartient à un relecteur.",
-          "A candidate is an observation set with its evidence, never a verdict: confirming or rejecting it belongs to a reviewer.",
-        )));
-      } else {
-        cannibalisationCard.append(note(L("Aucun candidat de cannibalisation observé pour l’instant.", "No cannibalisation candidate observed yet.")));
-      }
-      output.append(cannibalisationCard);
-    }
-    output.append(note(`${L("Confiance", "Confidence")} : ${unknownCell(data.confidence)} — ${L("moyenne uniquement si chaque domaine déclaré a une page observée, sinon faible.", "medium only when every declared domain has an observed page, otherwise low.")}`));
-    if (data.note) output.append(note(data.note));
-    return output;
-  };
-
-  /* ---- AI visibility output: Unknown card or the deterministic validated-only view ---- */
-  const drawAiVisibilityOutput = (data, helpers) => {
-    const output = el("div");
-    const unknownCell = (value) => (value === null || value === undefined ? L("Inconnu", "Unknown") : String(value));
-    const rational = (r) => r ? `${r.numerator} / ${r.denominator} = ${r.value === null || r.value === undefined ? L("Inconnu", "Unknown") : `${Math.round(r.value * 1000) / 10}%`}` : L("Inconnu", "Unknown");
-    const reviewMention = (mentionId, decision, factsText) => {
-      const reviewFacts = factsText.split(",").map((fact) => fact.trim()).filter(Boolean);
-      run(() => api("/competitor-research/ai-visibility/mention/review", { panelId: data.panel.id, mentionId, decision, ...(reviewFacts.length ? { reviewFacts } : {}) }),
-        () => { if (helpers.rerun) helpers.rerun(); });
-    };
-    output.append(el("h4", "", `${data.metricVersion} · ${L("juge", "judge")} ${data.judgeVersion} · ${L("panneau v", "panel v")}${data.panel?.version ?? "—"}`));
-    if (data.unknownReason) {
-      const unknown = el("section");
-      unknown.append(el("h5", "", L("Visibilité IA des concurrents", "Competitor AI visibility")));
-      unknown.append(el("p", "", `${L("Visibilité IA", "AI visibility")} : ${L("Inconnu", "Unknown")}`));
-      unknown.append(note(data.unknownReason));
-      output.append(unknown);
-    } else {
-      // Prompt pool: every cohort prompt, labelled by origin, statuses never flipped by a caller.
-      const poolCard = el("section");
-      poolCard.append(el("h5", "", L("Réservoir de prompts (étiquetés par origine)", "Prompt pool (labelled by origin)")));
-      const poolTable = el("table", "c-table app-table");
-      const poolHead = el("tr");
-      for (const label of [L("Prompt", "Prompt"), L("Intention", "Intent"), L("Langue", "Locale"), L("Origine", "Source"), L("Statut", "Status"), L("Cohorte", "Cohort")]) {
-        const th = el("th", "", label); th.setAttribute("scope", "col"); poolHead.append(th);
-      }
-      poolTable.append(poolHead);
-      for (const prompt of data.promptPool ?? []) {
-        const tr = el("tr");
-        const cell = (value) => el("td", "", value === null || value === undefined ? "—" : String(value));
-        tr.append(cell(prompt.text), cell(prompt.intent), cell(prompt.locale), cell(prompt.source), cell(L(...(AI_PROMPT_STATUS_LABELS[prompt.status] ?? [prompt.status, prompt.status]))), cell(`${L(...(AI_COHORT_STATUS_LABELS[prompt.cohortStatus] ?? [prompt.cohortStatus, prompt.cohortStatus]))} · ${prompt.cohortId.slice(0, 8)}`));
-        poolTable.append(tr);
-      }
-      poolCard.append(poolTable);
-      poolCard.append(note(L(
-        "Un prompt de la banque de modèles ou du générateur local est une hypothèse étiquetée ; il ne devient suivi que lorsqu’une réponse conservée le référence. Un prompt que vous saisissez est votre propre formulation.",
-        "A prompt from the template bank or the local generator is a labelled hypothesis; it only becomes tracked when a retained answer references it. A prompt you type is your own wording.",
-      )));
-      output.append(poolCard);
-
-      // Mentions: verbatim claims, engine label, citation or reported gap, human review.
-      const mentionsCard = el("section");
-      mentionsCard.append(el("h5", "", L("Mentions (verbatim, relecture humaine)", "Mentions (verbatim, human review)")));
-      const mentionsTable = el("table", "c-table app-table");
-      const mentionsHead = el("tr");
-      for (const label of [L("Marque", "Brand"), L("Affirmation verbatim", "Verbatim claim"), L("Moteur", "Engine"), L("Observé le", "Observed on"), L("Citation", "Citation"), L("Hôte", "Host"), L("Relecture", "Review"), L("Sentiment", "Sentiment"), L("Confiance", "Confidence")]) {
-        const th = el("th", "", label); th.setAttribute("scope", "col"); mentionsHead.append(th);
-      }
-      mentionsTable.append(mentionsHead);
-      for (const mention of data.mentions ?? []) {
-        const tr = el("tr");
-        const cell = (value, aria) => { const td = el("td", "", value === null || value === undefined ? "—" : String(value)); if (aria) td.setAttribute("aria-label", aria); return td; };
-        const reviewCell = el("td", "");
-        if (mention.humanReview === "pending") {
-          const facts = el("input"); facts.size = 14; facts.placeholder = L("faits nommés (ids, optionnels)", "named facts (ids, optional)");
-          reviewCell.append(`${L(...AI_REVIEW_LABELS.pending)} — `, facts, " ", button(L("Confirmer", "Confirm"), () => reviewMention(mention.mentionId, "confirm", facts.value)), " ", button(L("Rejeter", "Reject"), () => reviewMention(mention.mentionId, "reject", facts.value)));
-        } else {
-          const parts = [L(...(AI_REVIEW_LABELS[mention.humanReview] ?? [mention.humanReview, mention.humanReview]))];
-          if (mention.reviewedBy) parts.push(`${mention.reviewedBy} · ${mention.reviewedAt}`);
-          if ((mention.reviewFacts ?? []).length) parts.push(`${L("faits nommés", "named facts")} : ${mention.reviewFacts.join(", ")}`);
-          reviewCell.append(parts.join(" — "));
-        }
-        tr.append(
-          cell(`${mention.brand}${mention.isOwn ? L(" (nous)", " (us)") : ""}`),
-          cell(mention.claimVerbatim), // verbatim, never rewritten
-          cell(mention.engine),
-          cell(mention.observedAt),
-          cell(mention.citationUrl ?? L("aucune (un écart signalé, jamais une citation inventée)", "none (a reported gap, never an invented citation)"), mention.citationUrl ? undefined : L("sans citation", "without citation")),
-          cell(mention.citationHost && mention.hostClass ? `${mention.citationHost} (${L(...(AI_HOST_CLASS_LABELS[mention.hostClass] ?? [mention.hostClass, mention.hostClass]))})` : "—"),
-          reviewCell,
-          cell(mention.sentiment), // the local judge's labelled heuristic, never a verdict
-          cell(mention.confidence),
-        );
-        mentionsTable.append(tr);
-      }
-      mentionsCard.append(mentionsTable);
-      mentionsCard.append(note(L(
-        "Une mention rejetée ne compte nulle part : seules les mentions confirmées comptent. Un faux positif ne reste jamais : la relecture est correctible par affirmation et nomme ses faits confirmés sourcés.",
-        "A rejected mention counts nowhere: only confirmed mentions ever count. A false positive never stays: the review is correctable per claim and names its confirmed sourced facts.",
-      )));
-      output.append(mentionsCard);
-
-      // Share of Voice: validated mentions only, formula and denominator always shown.
-      const sovCard = el("section");
-      sovCard.append(el("h5", "", L("Part de voix (mentions validées seulement)", "Share of voice (validated mentions only)")));
-      sovCard.append(el("p", "", `${L("Formule", "Formula")} : ${data.sov.formula} — ${L("mentions validées totales du panneau", "panel total validated mentions")} : ${data.sov.totalValidated}`));
-      const sovList = el("ul", "c-list");
-      for (const brand of data.sov.brands ?? []) sovList.append(el("li", "", `${brand.brand} : ${rational(brand.sov)}`));
-      sovCard.append(sovList);
-      output.append(sovCard);
-
-      // Per engine: engines and origins are never pooled, each engine keeps its own denominator.
-      const enginesCard = el("section");
-      enginesCard.append(el("h5", "", L("Par moteur (jamais mis en commun)", "Per engine (never pooled)")));
-      const enginesList = el("ul", "c-list");
-      for (const engineRow of data.sovByEngine ?? []) {
-        const shares = (engineRow.brands ?? []).map((brand) => `${brand.brand} : ${rational(brand.sov)}`).join(" · ");
-        enginesList.append(el("li", "", `${engineRow.engine} — ${L("validées", "validated")} : ${engineRow.validated} · ${L("confiance d’échantillon", "sample confidence")} : ${engineRow.sampleConfidence?.level ?? L("Inconnu", "Unknown")} (${engineRow.sampleConfidence?.responses ?? 0} ${L("réponses", "responses")}, ${L("minimum moyenne", "medium minimum")} ${engineRow.sampleConfidence?.minimumMedium ?? "—"}, ${L("minimum haute", "high minimum")} ${engineRow.sampleConfidence?.minimumHigh ?? "—"}) — ${shares}`));
-      }
-      if ((data.sovByEngine ?? []).length) enginesCard.append(enginesList);
-      else enginesCard.append(note(L("Aucune réponse importée pour l’instant.", "No answer imported yet.")));
-      enginesCard.append(note(L(
-        "Les moteurs et les origines ne sont jamais mis en commun : chaque moteur garde son propre dénominateur, un petit échantillon reste de faible confiance.",
-        "Engines and origins are never pooled: each engine keeps its own denominator, a small sample stays low-confidence.",
-      )));
-      output.append(enginesCard);
-
-      // Citation gap: classified cited hosts and the validated mentions without a covering citation.
-      const gapCard = el("section");
-      gapCard.append(el("h5", "", L("Écarts de citation (hôtes classés)", "Citation gap (classified hosts)")));
-      const hostsList = el("ul", "c-list");
-      for (const host of data.citationGap?.hosts ?? []) hostsList.append(el("li", "", `${host.host} — ${L(...(AI_HOST_CLASS_LABELS[host.class] ?? [host.class, host.class]))} — ${L("mentions validées", "validated mentions")} : ${host.validatedMentions}`));
-      if ((data.citationGap?.hosts ?? []).length) gapCard.append(hostsList);
-      else gapCard.append(note(L("Aucun hôte cité validé pour l’instant.", "No validated cited host yet.")));
-      const withoutCitation = data.citationGap?.mentionsWithoutCitation ?? [];
-      if (withoutCitation.length) {
-        const gaps = el("ul", "c-list");
-        for (const gap of withoutCitation) gaps.append(el("li", "", `${gap.brand} — « ${gap.claimVerbatim} »`));
-        gapCard.append(el("p", "c-note", L("Mentions validées sans citation couvrante (un écart signalé, jamais une citation inventée) :", "Validated mentions without a covering citation (a reported gap, never an invented citation):")), gaps);
-      }
-      output.append(gapCard);
-
-      // Competitor comparison: explicit numerators and denominators, local judge, never verdicts.
-      const comparisonCard = el("section");
-      comparisonCard.append(el("h5", "", L("Comparaison (juge local answer-judge-v1, jamais un verdict)", "Comparison (local judge answer-judge-v1, never a verdict)")));
-      const comparisonList = el("ul", "c-list");
-      for (const row of data.comparison ?? []) {
-        comparisonList.append(el("li", "", `${row.brand}${row.isOwn ? L(" (nous)", " (us)") : ""} — ${L("SoV", "SoV")} : ${rational(row.sov)} · ${L("taux de citation", "citation rate")} : ${rational(row.citationRate)} · ${L("proéminence de recommandation", "recommendation prominence")} : ${rational(row.recommendationProminence)} · ${L("sentiment", "sentiment")} : ${row.sentiment.positive} + / ${row.sentiment.negative} − / ${row.sentiment.mixed} ± / ${row.sentiment.unknown} ? (${L("net", "net")} : ${row.sentiment.net === null ? L("Inconnu", "Unknown") : row.sentiment.net}) · ${L("mentions validées", "validated mentions")} : ${row.validatedMentions}`));
-      }
-      comparisonCard.append(comparisonList);
-      comparisonCard.append(note(L(
-        "Proéminence et sentiment viennent du juge local déterministe answer-judge-v1 : des heuristiques étiquetées avec numérateur, dénominateur et confiance d’échantillon, jamais des verdicts.",
-        "Prominence and sentiment come from the deterministic local judge answer-judge-v1: labelled heuristics with numerator, denominator and sample confidence, never verdicts.",
-      )));
-      output.append(comparisonCard);
-
-      // Declared budgets: never consumed here, no API collection exists in this module.
-      const budgetCard = el("section");
-      budgetCard.append(el("h5", "", L("Budgets déclarés (jamais consommés ici)", "Declared budgets (never consumed here)")));
-      const budgetList = el("ul", "c-list");
-      for (const budget of data.budget ?? []) budgetList.append(el("li", "", `${budget.cohortId.slice(0, 8)} — ${L(...(AI_COHORT_STATUS_LABELS[budget.status] ?? [budget.status, budget.status]))} · ${L("budget par jour", "budget per day")} : ${budget.budgetPerDay} · ${L("consommé", "used")} : ${budget.used}`));
-      budgetCard.append(budgetList);
-      budgetCard.append(note(L(
-        "Aucune collecte API n’existe dans ce module : le budget reste déclaratif, used reste 0, aucun moteur n’est appelé, aucun scraping.",
-        "No API collection exists in this module: the budget stays declared, used stays 0, no engine is called, no scraping.",
-      )));
-      output.append(budgetCard);
-    }
-    output.append(note(`${L("Confiance", "Confidence")} : ${unknownCell(data.confidence)} — ${L("moyenne uniquement sur un échantillon validé suffisant où chaque domaine déclaré est mentionné, sinon faible.", "medium only on a sufficient validated sample where every declared domain is mentioned, otherwise low.")}`));
-    if (data.note) output.append(note(data.note));
-    return output;
-  };
-
-  /* ---- AI visibility import and cohort results: honest counts, reported duplicates, never merged ---- */
-  const drawAiCohortResult = (result) => {
-    const wrap = el("div");
-    const cohort = result.cohort;
-    wrap.append(el("p", "c-note", L(
-      `Cohorte créée : ${cohort.cohortId} — ${cohort.prompts.length} prompt(s), doublons signalés avec le prompt conservé, jamais fusionnés.`,
-      `Cohort created: ${cohort.cohortId} — ${cohort.prompts.length} prompt(s), duplicates reported with the kept prompt, never merged.`,
-    )));
-    if (result.duplicates?.length) {
-      const list = el("ul", "c-list");
-      for (const duplicate of result.duplicates) list.append(el("li", "", duplicate.text));
-      wrap.append(el("p", "c-note", L("Doublons signalés, jamais fusionnés :", "Duplicates reported, never merged:")), list);
-    }
-    wrap.append(note(result.note));
-    return wrap;
-  };
-
-  const drawAiPromptsAddResult = (result) => {
-    const wrap = el("div");
-    wrap.append(el("p", "c-note", L(
-      `${result.added.length} prompt(s) ajouté(s), ${result.duplicates.length} doublon(s) signalé(s) avec le prompt conservé, jamais fusionné(s).`,
-      `${result.added.length} prompt(s) added, ${result.duplicates.length} duplicate(s) reported with the kept prompt, never merged.`,
-    )));
-    if (result.duplicates?.length) {
-      const list = el("ul", "c-list");
-      for (const duplicate of result.duplicates) list.append(el("li", "", duplicate.text));
-      wrap.append(list);
-    }
-    wrap.append(note(result.note));
-    return wrap;
-  };
-
-  const drawAiCohortStateResult = (result) => {
-    const wrap = el("div");
-    const cohort = result.cohort;
-    wrap.append(el("p", "c-note", `${L("Cohorte", "Cohort")} ${cohort.cohortId} — ${L("statut", "status")} : ${L(...(AI_COHORT_STATUS_LABELS[cohort.status] ?? [cohort.status, cohort.status]))} · ${L("budget par jour", "budget per day")} : ${cohort.budgetPerDay}.`));
-    wrap.append(note(result.note));
-    return wrap;
-  };
-
-  const drawAiImportResult = (result) => {
-    const wrap = el("div");
-    wrap.append(el("p", "c-note", L(
-      `${result.answersAdded} réponse(s) ajoutée(s), ${result.mentionsAdded} mention(s) ajoutée(s), ${result.promptsTracked} prompt(s) devenu(s) suivi(s), ${result.total} réponse(s) conservée(s).`,
-      `${result.answersAdded} answer(s) added, ${result.mentionsAdded} mention(s) added, ${result.promptsTracked} prompt(s) became tracked, ${result.total} answer(s) retained.`,
-    )));
-    if (result.answersDuplicates?.length) {
-      const list = el("ul", "c-list");
-      for (const duplicate of result.answersDuplicates) list.append(el("li", "", `${duplicate.promptId} — ${duplicate.engine} — ${duplicate.observedAt}`));
-      wrap.append(el("p", "c-note", L("Doublons signalés avec la réponse conservée, jamais fusionnés :", "Duplicates reported with the kept answer, never merged:")), list);
-    }
-    if (result.mentionsDuplicates) wrap.append(el("p", "c-note", L(`${result.mentionsDuplicates} mention(s) en doublon signalée(s), jamais fusionnée(s).`, `${result.mentionsDuplicates} duplicate mention(s) reported, never merged.`)));
-    wrap.append(note(result.note));
-    return wrap;
-  };
-
-  /* ---- retained computations: versioned, reproducible, read-only ---- */
-  const drawComputations = (computations) => {
-    const wrap = el("details");
-    wrap.append(el("summary", "", L("Calculs conservés", "Retained computations")), el("p", "c-note", L("Versionnés et reproductibles : un même panneau, une même cohorte et une même définition redonnent toujours les mêmes lignes.", "Versioned and reproducible: the same panel, cohort and definition always produce the same rows.")));
-    if (!computations?.length) { wrap.append(note(L("Aucun calcul conservé pour l’instant.", "No retained computation yet."))); return wrap; }
-    let retainedView = null;
-    const list = el("ul", "c-list");
-    for (const record of computations) {
-      const li = el("li", "", `${record.computationId.slice(0, 8)} — ${L("panneau v", "panel v")}${record.panelVersion} · ${record.metricVersion} · ${record.keywordCount} ${L("mots-clés", "keywords")} · ${record.cohort.windowStart} → ${record.cohort.windowEnd} · ${dateText(record.computedAt)}`);
-      li.append(" ", button(L("Consulter", "Open"), () => run(() => api("/competitor-research/gap/get", { computationId: record.computationId }), (data) => {
-        const view = el("details");
-        view.open = true;
-        view.append(el("summary", "", `${L("Calcul conservé", "Retained computation")} ${record.computationId.slice(0, 8)}`), drawGapOutput(data, null, null, null));
-        if (retainedView?.isConnected) retainedView.replaceWith(view); else wrap.after(view);
-        retainedView = view;
-      })));
-      list.append(li);
-    }
-    wrap.append(list);
-    return wrap;
-  };
-
-  load();
-  return box;
-}
+      for (const reason of data.incompatibilities ?? []) list.append(el("li", "", re
