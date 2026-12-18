@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-18
+
 ### Added
 
 - Competitor Research Studio: evidence-grounded assistant backend (CR-28):
