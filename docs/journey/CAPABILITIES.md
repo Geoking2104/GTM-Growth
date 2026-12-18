@@ -290,6 +290,21 @@ customer connections. The workflow performs a source update: identify the actual
 deployed SHA from execution evidence, not only its dispatch head. Use the
 [release sequence](../technical/OPERATIONS.md#release-sequence) for production acceptance.
 
+Deployment observation recorded on 18 December 2026 (Europe/Paris):
+
+| Evidence | Observed state | What can be concluded |
+| --- | --- | --- |
+| [Deploy prebuilt GTM Growth release to OVH, run #9](https://github.com/Geoking2104/GTM-Growth/actions/workflows/deploy-prebuilt-vps.yml), manually dispatched on `main` by Geoking2104 | Completed / success on 18 December 2026 (7 m 20 s); the dispatch window — after the 0.26.0 release merge `f2385c50` (12:43 UTC) and before the next main event (13:19 UTC) — fixes the selected head at `f2385c50`; the CI run on `f2385c50` (push event of the release merge) completed / success | `main` at `f2385c50` (release 0.26.0) is the deployed production source revision; the deployed SHA is fixed by the dispatch-window argument, not read from the run log — confirm it from the run's own checkout evidence before citing this row as a live-service proof |
+| Public checks on `gtm.kayroslab.com`, 18 December 2026 | `/health` 200 with `{"status":"ok","sessions":0}`; the EN homepage is served; the console asset `console/competitor-research.js` is served (not 404) | The public site is served from the deployed revision and carries the Competitor Research Studio console asset |
+
+This observation did not verify authenticated client sessions, the console
+screens behind login, or the three studio flags (all fail-closed and off by
+default: `COMPETITOR_ADS_V1`, `COMPETITOR_AI_V1`, `COMPETITOR_ASSISTANT_V1`).
+The Report Studio increment merged on `main` at 13:19 UTC (`6340b553`,
+PR #292) landed after the dispatch window and is **not** part of the deployed
+revision; a subsequent deploy must repeat the checks in the
+[release sequence](../technical/OPERATIONS.md#release-sequence).
+
 Deployment observation recorded on 24 November 2026 (Europe/Paris):
 
 | Evidence | Observed state | What can be concluded |
