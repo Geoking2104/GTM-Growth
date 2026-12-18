@@ -19,6 +19,9 @@ export const MODULE_LABELS: Record<StudioSection["module"], [string, string]> = 
  ranks: ["Positions", "Rank history"],
  audits: ["Audits techniques", "Technical audits"],
  geo: ["Préparation GEO", "GEO readiness"],
+ social: ["SNS · Réseaux sociaux","SNS · Social media"],
+ competitors: ["Positions concurrentes","Competitor positions"],
+ engines: ["Moteurs IA · Mentions et citations","AI engines · Mentions and citations"],
  technical: ["Santé technique SEO", "Technical SEO health"],
 };
 
@@ -35,7 +38,7 @@ export interface EvidenceEntry { module: StudioSection["module"]; status: "audit
 
 /** Competitive context: never invented, explicitly unmeasured until
  * comparable observations exist. */
-export interface CompetitiveContext { status: "not-measured"; note: string; unlock: string }
+export interface CompetitiveContext { status: "not-measured" | "observed"; note: string; unlock: string }
 
 /** One declared measurement: the author's criterion, window and owner. */
 export interface MeasurementEntry { channel: string; title: string; owner: string; start: string; end: string; criterion: string }
@@ -103,7 +106,10 @@ export function reportContents(locale: "fr" | "en", findings: StudioSection[], a
   screenshotNote: L("Aucune capture d'écran n'est fabriquée : la preuve d'un constat reste l'audit statique retenu (URL de départ, méthode, identifiant), pas une image. Une capture Playwright authentique exige un domaine vérifié et l'autorisation du propriétaire.", "No screenshot is fabricated: a finding's evidence remains the retained static audit (start URL, method, identifier), not an image. An authentic Playwright capture requires a verified domain and owner approval."),
   note: L("Chaque preuve listée est celle épinglée dans cette révision ; rien n'est recalculé et une collecte en échec n'efface pas la dernière observation valide.", "Every listed evidence item is what this revision pinned; nothing is recomputed and a failed collection does not erase the last valid observation."),
  };
- const competitive: CompetitiveContext = {
+ const competitive: CompetitiveContext = findings.some(f=>f.module==="competitors" && f.rows.length) ? {
+  status:"observed", note:L("Voir les positions par requête et par domaine dans la section concurrentielle.","See competitor positions by query and domain in the findings."),
+  unlock:L("Relancer une période comparable pour suivre les écarts.","Repeat the same scope to track changes.")
+ } : {
   status: "not-measured",
   note: L("Aucun contexte concurrentiel n'est mesuré dans cette révision : aucun ensemble concurrentiel déclaré ni observation comparable n'y figure, et aucune comparaison n'est inventée.", "No competitive context is measured in this revision: no declared competitor set and no comparable observation appear, and no comparison is invented."),
   unlock: L("Déclarer un ensemble concurrentiel dans l'espace de travail et collecter des observations comparables débloquent un contexte concurrentiel réel et daté dans un futur rapport.", "Declaring a competitor set in the workspace and collecting comparable observations unlock real, dated competitive context in a future report."),

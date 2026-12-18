@@ -103,6 +103,9 @@ const MISSING: Record<StudioSection["module"], { missing: [string, string]; unlo
  ranks: { missing: ["Historique des positions non observé dans cette révision.", "No rank history observed in this revision."], unlocks: ["Sélectionner une cohorte de positions importée débloque l'historique comparable.", "Selecting an imported rank cohort unlocks the comparable history."] },
  audits: { missing: ["Aucun audit technique terminé à présenter.", "No completed technical audit to present."], unlocks: ["Vérifier un domaine et exécuter une tâche Site Audit Pro débloque la progression du crawl.", "Verifying a domain and running a Site Audit Pro job unlocks crawl progress."] },
  geo: { missing: ["Aucun instantané de diagnostic GEO autorisé dans cette révision.", "No authorized GEO diagnosis snapshot in this revision."], unlocks: ["Exécuter le diagnostic GEO autorisé débloque les scores de préparation observés.", "Running the authorized GEO diagnosis unlocks observed readiness scores."] },
+ social: {missing:["Aucun relevé social sur la période.","No social metrics for this period."],unlocks:["Importer les statistiques des publications.","Import post analytics."]},
+ competitors: {missing:["Aucune position concurrente retenue.","No retained competitor positions."],unlocks:["Importer les positions du panel.","Import panel rankings."]},
+ engines: {missing:["Aucune réponse IA enregistrée.","No retained AI answers."],unlocks:["Importer un panel de réponses datées.","Import a dated answer panel."]},
  technical: { missing: ["Aucun audit technique vérifié sélectionné pour cette révision.", "No verified technical audit selected for this revision."], unlocks: ["Sélectionner un audit technique vérifié débloque les constats par contrôle et par URL.", "Selecting a verified technical audit unlocks per-control, per-URL findings."] },
 };
 

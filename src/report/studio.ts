@@ -1,3 +1,5 @@
+import {clientActions} from "./dashboard.js";
+import {collectChannel} from "./channels.js";
 import {z} from "zod";
 import {randomUUID} from "node:crypto";
 import {decisionPrincipal,fingerprint} from "../console/decision-context.js";
@@ -14,10 +16,10 @@ import type {Tenant} from "../tenants/store.js";
 import {DomainVerificationRegistry} from "../geo/rendering/domain-registry.js";
 import {authorizeVerifiedAuditTarget} from "../geo/rendering/verified-domain.js";
 
-const modules=z.enum(["keywords","ranks","audits","geo","technical"]);
+const modules=z.enum(["keywords","ranks","audits","geo","technical","social","competitors","engines"]);
 const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{const d=new Date(v);return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v;});
-const action=z.object({title:z.string().trim().min(1).max(200),channel:z.enum(["SEO","GEO","AI","CRM","Social","Email","SMS","Analytics"]),owner:z.string().trim().min(1).max(100),start:day,end:day,criterion:z.string().trim().min(1).max(300)}).strict().refine(a=>a.end>=a.start,{message:"End must be on or after start"});
-const templateInput=z.object({name:z.string().trim().min(1).max(100),language:z.enum(["fr","en"]),modules:z.array(modules).min(1).max(5).refine(m=>new Set(m).size===m.length),brand:z.unknown().optional()}).strict();
+const action=z.object({title:z.string().trim().min(1).max(200),channel:z.enum(["SEO","GEO","Competitors","AI","CRM","Social","Email","SMS","Analytics"]),owner:z.string().trim().min(1).max(100),start:day,end:day,criterion:z.string().trim().min(1).max(300)}).strict().refine(a=>a.end>=a.start,{message:"End must be on or after start"});
+const templateInput=z.object({name:z.string().trim().min(1).max(100),language:z.enum(["fr","en"]),modules:z.array(modules).min(1).max(8).refine(m=>new Set(m).size===m.length),brand:z.unknown().optional()}).strict();
 type TemplateFields=z.infer<typeof templateInput>;
 /** One planned action of the report's action plan (U04.01 keeps it verbatim in the snapshot). */
 export type StudioAction=z.infer<typeof action>;
@@ -52,6 +54,7 @@ export function saveStudioTemplate(ctx:HandlerContext){
 function collect(ctx:HandlerContext,t:StudioTemplate,source:"gsc"|"bing",property:string|undefined,period:string|undefined,cohort:string|undefined,auditId:string|undefined):StudioSection[]{
  const {tenant}=decisionPrincipal(ctx),fr=t.language==="fr",L=(a:string,b:string)=>fr?a:b;
  return t.modules.map(m=>{
+  if(m==="social"||m==="competitors"||m==="engines")return collectChannel(ctx,m,fr);
   if(m==="keywords"){
    const d=freeKeywordResearch({...ctx,body:{source,scope:property,period}});
    return section(m,[d.source,d.scope,d.period].filter(Boolean).join(" · "),[L("Requête","Query"),"URL",L("Clics","Clicks"),"Impressions",L("Position moyenne","Average position"),L("Observé","Observed")],d.rows.flatMap(r=>r.observations.map(o=>[copy(r.query),copy(o.page),val(o.clicks),val(o.impressions),val(o.position),val(o.observedAt)])),L("Échantillon requête-page ; impressions non additionnées, aucun volume de marché estimé.","Query-page sample; impressions are not summed, no estimated market volume."));
@@ -141,5 +144,9 @@ export const studioRoutes:ConsoleRoute[]=[
  /** U04.01 — Canonical immutable snapshot: the single source HTML, PDF, Markdown, MCP and the client portal derive from, digest included. */
  {path:"/decision/report-studio/snapshot",needsUrl:false,handler:async ctx=>{const i=reportRef.parse(ctx.body);return reportSnapshot(i.id,studioRead({...ctx,body:{id:i.id,revision:i.revision}}));}},
  {path:"/decision/report-studio/delete",needsUrl:false,adminOnly:true,handler:async ctx=>deleteStudioReport(ctx)},
+ {path:"/decision/report-studio/actions",needsUrl:false,handler:async ctx=>{
+   const i=reportRef.parse(ctx.body);
+   return {text:clientActions(reportSnapshot(i.id,studioRead(ctx))).join("\n")};
+ }},
  {path:"/decision/report-studio/export",needsUrl:false,handler:async ctx=>{const i=reportRef.extend({format:z.enum(["html","md","pdf"])}).parse(ctx.body);return renderStudio(reportSnapshot(i.id,studioRead({...ctx,body:{id:i.id,revision:i.revision}})),i.format);}}
 ];

@@ -34,9 +34,11 @@ const FIXED_NOW = Date.parse("2026-12-05T10:00:00Z");
 
 const servers: Server[] = [];
 const stores: ReportAccessService[] = [];
+const rawConnections: Database.Database[] = [];
 const dirs: string[] = [];
 afterEach(async () => {
   await Promise.all(servers.splice(0).map(server => new Promise<void>(done => server.close(() => done()))));
+  for (const db of rawConnections.splice(0)) if (db.open) db.close();
   stores.splice(0).forEach(store => store.close());
   dirs.splice(0).forEach(dir => rmSync(dir, { recursive: true, force: true }));
 });
@@ -48,6 +50,7 @@ function newFileService(): { service: ReportAccessService; raw: Database.Databas
   const service = new ReportAccessService({ dbPath: file, secret: SECRET, now: () => FIXED_NOW });
   stores.push(service);
   const raw = new Database(file);
+  rawConnections.push(raw);
   return { service, raw, file };
 }
 

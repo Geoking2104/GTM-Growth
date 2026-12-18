@@ -20,6 +20,7 @@
  * the growth mark as an inline vector (no external or embedded image), and
  * renders accessible markup: labelled navigation, scoped column headers,
  * captioned tables and AA-readable accent links. */
+import {dashboard,clientActions} from "./dashboard.js";
 import PDFDocument from "pdfkit";
 import { accentInk, readableOn, resolveBrand } from "../report-access/brand.js";
 import { MODULE_LABELS } from "./contents.js";
@@ -84,7 +85,10 @@ const evidenceEntryLine=(entry:EvidenceEntry,fr:boolean)=>{
 export function studioHtml(s:ReportSnapshot){
  const {fr,L}=labels(s),brand=resolveBrand(s.branding,s.locale),accent=brand.accentColor,ink=readableOn(accent),v=identity(s),e=s.executive,geo=e.geoControls,c=s.contents;
  const label=(id:string)=>entryLabel(c.entries,id);
- const exec="<section class='exec doc' id='executive'><h2>"+escape(e.title)+"</h2>"
+ const overview="<h3>"+L("Tableau de bord","Dashboard")+"</h3><p>"+escape(s.summary)+"</p><p>"+L("Première observation par module · lignes affichées / disponibles","First observation per module · displayed / available rows")+"</p><dl>"+dashboard(s).map(d=>"<dt><strong>"+escape(d.label)+" · "+d.count+"</strong></dt><dd>"+escape(d.detail)+"</dd>").join("")+"</dl>";
+ const [actionTitle,...actionLines]=clientActions(s);
+ const handoff="<section class='doc' id='client-actions'><h2>"+escape(actionTitle)+"</h2><pre style='white-space:pre-wrap;overflow-wrap:anywhere'>"+escape(actionLines.join("\n"))+"</pre></section>";
+ const exec="<section class='exec doc' id='executive'><h2>"+escape(e.title)+"</h2>"+overview
   +(e.mainAction?"<p><strong>"+escape(L("Action principale","Main action"))+"</strong> : "+escape(planLine(e.mainAction))+"</p>":"<p>"+escape(e.mainActionNote)+"</p>")
   +"<h3>"+escape(L("Trois priorités","Top three priorities"))+"</h3>"
   +(e.priorities.length?"<ol>"+e.priorities.map(p=>"<li>"+escape(planLine(p))+"</li>").join("")+"</ol>":"<p>"+escape(e.prioritiesNote)+"</p>")
@@ -111,8 +115,8 @@ export function studioHtml(s:ReportSnapshot){
   +(c.measurement.entries.length?"<ul>"+c.measurement.entries.map(m=>"<li><strong>"+escape(m.title)+"</strong> · "+escape(L("Propriétaire","Owner")+" : "+m.owner+" · "+m.start+" — "+m.end+" · "+L("Critère de mesure","Measurement criterion")+" : "+m.criterion)+"</li>").join("")+"</ul>":"<p>"+escape(L("Aucune mesure déclarée dans cette révision.","No declared measurement in this revision."))+"</p>")
   +"<p>"+escape(c.measurement.note)+"</p></section>";
  const evidence="<section class='doc' id='evidence'><h2>"+escape(label("evidence"))+"</h2><ul>"+c.evidence.entries.map(entry=>"<li>"+escape(evidenceEntryLine(entry,fr))+"</li>").join("")+"</ul><p>"+escape(c.evidence.screenshotNote)+"</p><p>"+escape(c.evidence.note)+"</p></section>";
- const competitive="<section class='doc' id='competitive'><h2>"+escape(label("competitive"))+"</h2><p>"+escape(L("Statut","Status")+" : "+(fr?"non mesuré":"not measured"))+"</p><p>"+escape(c.competitive.note)+"</p><p>"+escape(c.competitive.unlock)+"</p></section>";
- return '<!doctype html><html lang="'+s.locale+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>'+escape(brand.name+" · "+s.title)+'</title><style>body{font:14px system-ui;color:#262144;max-width:1000px;margin:auto;padding:24px}header{background:'+accent+';color:'+ink+';padding:22px;border-radius:12px}.mark{float:right;margin-left:12px}section{margin:24px 0;overflow:auto}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:7px;border-bottom:1px solid #dedbe7;overflow-wrap:anywhere}th{background:#f4f1fa}.track{background:#eee;height:14px;border-radius:6px}.track span{display:block;background:'+accent+';height:14px;border-radius:6px}.task{break-inside:avoid;margin:12px 0}.exec{background:#f4f1fa;border:1px solid #dedbe7;border-radius:12px;padding:4px 18px 10px}.exec h3{margin:14px 0 4px}p{white-space:pre-wrap;overflow-wrap:anywhere}.toc{background:#f4f1fa;border:1px solid #dedbe7;border-radius:12px;padding:4px 18px 10px;margin:24px 0}.toc ol{margin:8px 0}.toc a{color:'+accentInk(accent)+'}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}@media print{body{padding:0}section{overflow:visible}thead{display:table-header-group}tr{break-inside:avoid}section.doc{break-before:page}nav.toc{break-after:avoid}h2,h3{break-after:avoid}}</style></head><body><header>'+growthMark(ink)+"<strong>"+escape(brand.name)+"</strong><p>"+escape(brand.tagline)+"</p><h1>"+escape(s.title)+"</h1><p>v"+v.revision+" · "+escape(v.createdAt)+" · digest "+escape(v.digest)+"</p></header>"+toc+exec+summary+sections+workstreams+ganttSection+measurement+evidence+competitive+"</body></html>";
+ const competitive="<section class='doc' id='competitive'><h2>"+escape(label("competitive"))+"</h2><p>"+escape(L("Statut","Status")+" : "+(c.competitive.status==="observed"?L("observé","observed"):L("non mesuré","not measured")))+"</p><p>"+escape(c.competitive.note)+"</p><p>"+escape(c.competitive.unlock)+"</p></section>";
+ return '<!doctype html><html lang="'+s.locale+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>'+escape(brand.name+" · "+s.title)+'</title><style>body{font:14px system-ui;color:#262144;max-width:1000px;margin:auto;padding:24px}header{background:'+accent+';color:'+ink+';padding:22px;border-radius:12px}.mark{float:right;margin-left:12px}section{margin:24px 0;overflow:auto}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:7px;border-bottom:1px solid #dedbe7;overflow-wrap:anywhere}th{background:#f4f1fa}.track{background:#eee;height:14px;border-radius:6px}.track span{display:block;background:'+accent+';height:14px;border-radius:6px}.task{break-inside:avoid;margin:12px 0}.exec{background:#f4f1fa;border:1px solid #dedbe7;border-radius:12px;padding:4px 18px 10px}.exec h3{margin:14px 0 4px}p{white-space:pre-wrap;overflow-wrap:anywhere}.toc{background:#f4f1fa;border:1px solid #dedbe7;border-radius:12px;padding:4px 18px 10px;margin:24px 0}.toc ol{margin:8px 0}.toc a{color:'+accentInk(accent)+'}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}@media print{body{padding:0}section{overflow:visible}thead{display:table-header-group}tr{break-inside:avoid}section.doc{break-before:page}nav.toc{break-after:avoid}h2,h3{break-after:avoid}}</style></head><body><header>'+growthMark(ink)+"<strong>"+escape(brand.name)+"</strong><p>"+escape(brand.tagline)+"</p><h1>"+escape(s.title)+"</h1><p>v"+v.revision+" · "+escape(v.createdAt)+" · digest "+escape(v.digest)+"</p></header>"+toc+exec+summary+sections+workstreams+ganttSection+measurement+evidence+competitive+handoff+"</body></html>";
 }
 export function studioMarkdown(s:ReportSnapshot){
  const {fr,L}=labels(s),brand=resolveBrand(s.branding,s.locale),v=identity(s),e=s.executive,geo=e.geoControls,c=s.contents,label=(id:string)=>entryLabel(c.entries,id);
@@ -124,7 +128,9 @@ export function studioMarkdown(s:ReportSnapshot){
   // executive first page. Plain list lines only — never a pipe line.
   "## "+md(L("Sommaire","Contents")),
   ...c.entries.map(entry=>"- ["+md(entry.label)+"](#"+entry.id+")"),
-  "## "+md(e.title),
+  "## "+md(e.title), "### "+L("Tableau de bord","Dashboard"),md(s.summary),
+  L("Première observation par module · lignes affichées / disponibles","First observation per module · displayed / available rows"),
+  ...dashboard(s).map(d=>"- "+md(d.label+" · "+d.count+" · "+d.detail)),
   e.mainAction?md(L("Action principale","Main action"))+" : "+md(planLine(e.mainAction)):md(e.mainActionNote),
   "### "+md(L("Trois priorités","Top three priorities")),
   ...(e.priorities.length?e.priorities.map(p=>p.rank+". "+md(planLine(p))):[md(e.prioritiesNote)]),
@@ -152,8 +158,10 @@ export function studioMarkdown(s:ReportSnapshot){
   ...c.evidence.entries.map(entry=>"- "+md(evidenceEntryLine(entry,fr))),
   md(c.evidence.screenshotNote),md(c.evidence.note),
   "## "+md(label("competitive")),
-  "- "+md(L("Statut","Status")+" : "+(fr?"non mesuré":"not measured")),
+  "- "+md(L("Statut","Status")+" : "+(c.competitive.status==="observed"?L("observé","observed"):L("non mesuré","not measured"))),
   md(c.competitive.note),md(c.competitive.unlock),md(c.note));
+ const [title,...tasks]=clientActions(s);
+ out.push("## "+md(title),...tasks.map(t=>t.startsWith("- [ ] ")?"- [ ] "+md(t.slice(6)):md(t)));
  return out.join("\n\n")+"\n";
 }
 export async function studioPdf(s:ReportSnapshot):Promise<Buffer>{
@@ -173,12 +181,22 @@ export async function studioPdf(s:ReportSnapshot):Promise<Buffer>{
  const markX=doc.page.width-42-40,markY=32;
  doc.lineWidth(1.5).strokeColor(ink).roundedRect(markX+1.5,markY+1.5,37,37,8).stroke();
  doc.fillColor(ink);doc.roundedRect(markX+9,markY+21,5,10,1.5).fill();doc.roundedRect(markX+17,markY+15,5,16,1.5).fill();doc.roundedRect(markX+25,markY+8,5,23,1.5).fill();
- doc.y=135;
+ doc.x=42;doc.y=135;
  heading(s.title);line("v"+v.revision+" · "+v.createdAt+" · digest "+v.digest);
  heading(L("Sommaire","Contents"));const tocTop=doc.y;
  // U04.02 — the executive first page leads the PDF before the specialist detail.
  startBlock("executive");
- heading(e.title);line(e.mainAction?L("Action principale","Main action")+": "+planLine(e.mainAction):e.mainActionNote);
+ heading(e.title);heading(L("Tableau de bord","Dashboard"));
+ line(L("Première observation par module · lignes affichées / disponibles","First observation per module · displayed / available rows"));
+ for(const d of dashboard(s)){
+   const y=doc.y+6;
+   doc.roundedRect(42,y,511,49,6).fill("#F4F1FA");
+   doc.font("Helvetica-Bold").fontSize(10).fillColor("#262144").text(safe(d.label+"  "+d.count),52,y+6,{width:490});
+   doc.font("Helvetica").fontSize(9).text(safe(d.detail),52,y+21,{width:490});
+   doc.x=42;doc.y=y+53;
+ }
+ if(s.summary){heading(L("Résumé","Summary"));line(s.summary);}
+ line(e.mainAction?L("Action principale","Main action")+": "+planLine(e.mainAction):e.mainActionNote);
  line(L("Trois priorités","Top three priorities"));for(const p of e.priorities)line(p.rank+". "+planLine(p));if(!e.priorities.length)line(e.prioritiesNote);
  line(L("Correctifs groupés","Grouped corrections"));for(const correction of e.corrections)line("- "+correctionLine(correction,fr));if(!e.corrections.length)line(e.correctionsNote);
  line(L("Contrôles GEO","GEO controls"));const geo=e.geoControls;line(geoHeadLine(geo,fr));for(const cat of geo.categories)line("- "+geoCategoryLine(cat,fr));line(geo.note);line(geo.unlock);
@@ -201,15 +219,21 @@ export async function studioPdf(s:ReportSnapshot):Promise<Buffer>{
  for(const entry of c.evidence.entries)line("- "+evidenceEntryLine(entry,fr));
  line(c.evidence.screenshotNote);line(c.evidence.note);
  startBlock("competitive");heading(entryLabel(c.entries,"competitive"));
- line(L("Statut","Status")+": "+(fr?"non mesuré":"not measured"));line(c.competitive.note);line(c.competitive.unlock);line(c.note);
+ line(L("Statut","Status")+": "+(c.competitive.status==="observed"?L("observé","observed"):L("non mesuré","not measured")));line(c.competitive.note);line(c.competitive.unlock);line(c.note);
+ startBlock("client-actions");
+ const [actionTitle,...tasks]=clientActions(s);
+ heading(actionTitle);
+ for(const t of tasks){if(t.length<22 && !t.startsWith("- [ ] "))heading(t);else line(t);}
  // U04.04 — fill the table of contents with the page each block starts on,
  // then stamp every page with its number. Explicit coordinates only: the
  // cursor guards must never fire while paginating the cover.
  doc.switchToPage(0);
  let y=tocTop;doc.fillColor("#262144").font("Helvetica").fontSize(9);
  for(const entry of c.entries){const page=pages.get(entry.id);doc.text(safe(entry.label),42,y,{width:doc.page.width-140});doc.text(page===undefined?"":String(page+1),42,y,{width:doc.page.width-84,align:"right"});y+=13;}
+ doc.text(L("Actions à copier","Copyable actions"),42,y,{width:380});
+ doc.text(String(pages.get("client-actions")!+1),42,y,{width:doc.page.width-84,align:"right"});
  const range=doc.bufferedPageRange();
- for(let i=range.start;i<range.start+range.count;i++){doc.switchToPage(i);doc.font("Helvetica").fontSize(8).fillColor("#675e85").text((i+1)+" / "+range.count,42,doc.page.height-28,{width:doc.page.width-84,align:"center"});}
+ for(let i=range.start;i<range.start+range.count;i++){doc.switchToPage(i);doc.font("Helvetica").fontSize(8).fillColor("#675e85").text((i+1)+" / "+range.count,42,doc.page.height-54,{width:doc.page.width-84,align:"center"});}
  doc.end();return done;
 }
 export function renderStudio(s:ReportSnapshot,format:"html"|"md"|"pdf"){
