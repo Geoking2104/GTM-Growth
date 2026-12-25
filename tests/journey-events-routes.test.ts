@@ -88,7 +88,7 @@ describe("journey events routes (G05.01)", () => {
       eventBody({ id: "evt-2", kind: "call", contactKey: null, pageUrl: null, dedupKey: "call-42" }),
     ] } }));
     await expect(map.get("/journey-events/event-import")!.handler(ctx({ body: { sourceId: "src-web-1", events: [eventBody({ id: "evt-x", consentRef: "" })] } }))).rejects.toThrow(/Référence de consentement requise/); // no event without its consent reference
-    await expect(map.get("/journey-events/event-import")!.handler(ctx({ body: { sourceId: "src-web-1", events: [eventBody({ id: "evt-y", occurredAt: "2026-12-20T09:00:00.000Z" })] } }))).rejects.toThrow(/Événement futur refusé/);
+    await expect(map.get("/journey-events/event-import")!.handler(ctx({ body: { sourceId: "src-web-1", events: [eventBody({ id: "evt-y", occurredAt: new Date(Date.now() + 7 * 86_400_000).toISOString() })] } }))).rejects.toThrow(/Événement futur refusé/);
     await expect(map.get("/journey-events/event-import")!.handler(ctx({ body: { sourceId: "src-web-1", events: [eventBody({ id: "evt-z", pageUrl: "https://rival.example/pricing" })] } }))).rejects.toThrow(/hors périmètre/); // no unrelated cross-site tracking
     await expect(map.get("/journey-events/event-import")!.handler(ctx({ body: { sourceId: "src-web-1", events: [eventBody({ id: "evt-2b", kind: "content", amount: { currency: "EUR", minorUnits: 100 } })] } }))).rejects.toThrow(/Montant autorisé uniquement pour un événement purchase/);
     expect(countEvents("client-one")).toBe(2); // every refused batch imported nothing

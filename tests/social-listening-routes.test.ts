@@ -72,7 +72,7 @@ describe("social listening routes (G04.05)", () => {
     await map.get("/social-listening/mention-import")!.handler(ctx({ body: { sourceId: "src-li-1", mentions: [mentionBody({ metrics: { likes: 30, comments: 8 } })] } }));
     expect(countMentions("client-one")).toBe(2); // re-importing the same mention id corrects in place, never duplicates
     await expect(map.get("/social-listening/mention-import")!.handler(ctx({ body: { sourceId: "src-li-1", mentions: [mentionBody({ id: "mention-x", platform: "x" })] } }))).rejects.toThrow(/Plateforme incohérente/);
-    await expect(map.get("/social-listening/mention-import")!.handler(ctx({ body: { sourceId: "src-li-1", mentions: [mentionBody({ id: "mention-y", observedAt: "2026-12-20T10:00:00.000Z" })] } }))).rejects.toThrow(/Observation future refusée/); // source freshness is explicit
+    await expect(map.get("/social-listening/mention-import")!.handler(ctx({ body: { sourceId: "src-li-1", mentions: [mentionBody({ id: "mention-y", observedAt: new Date(Date.now() + 7 * 86_400_000).toISOString() })] } }))).rejects.toThrow(/Observation future refusée/); // source freshness is explicit
     await expect(map.get("/social-listening/mention-import")!.handler(ctx({ body: { sourceId: "src-li-1", mentions: [mentionBody({ id: "mention-z" }), mentionBody({ id: "bad id" })] } }))).rejects.toThrow(/Identifiant de mention requis/); // all-or-nothing batch
     expect(countMentions("client-one")).toBe(2); // the refused batch imported nothing
     const sources = await map.get("/social-listening/source-list")!.handler(ctx()) as { sources: Source[] };
