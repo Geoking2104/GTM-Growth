@@ -71,6 +71,7 @@ async function runPhase(
   target: AuditTarget,
   grant: VerifiedDomainGrant,
   phase: PhaseName,
+  now: Date,
 ): Promise<PhaseEvidence> {
   const context = await browser.newContext({
     serviceWorkers: "block", acceptDownloads: false, ignoreHTTPSErrors: false,
@@ -101,7 +102,7 @@ async function runPhase(
     try {
       await page.goto(target.url, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS });
       finalUrl = page.url();
-      authorizeVerifiedAuditTarget(finalUrl, grant);
+      authorizeVerifiedAuditTarget(finalUrl, grant, now);
       title = (await page.title()).slice(0, MAX_TITLE_CHARS);
       bodyTextLength = Math.min(
         (await page.locator("body").innerText({ timeout: 5000 })).length,
@@ -141,12 +142,12 @@ export async function renderVerifiedDomain(
   proxy: string,
   options: RenderVerifiedDomainOptions = {},
 ): Promise<IsolatedRenderRecord> {
-  const target = authorizeVerifiedAuditTarget(url, grant);
+  const now = options.now ?? new Date();
+  const target = authorizeVerifiedAuditTarget(url, grant, now);
   const proxyUrl = new URL(proxy);
   if (proxyUrl.protocol !== "http:" || proxyUrl.hostname !== "egress" || proxyUrl.port !== "3128" ||
       proxyUrl.username || proxyUrl.password) throw new Error("Dedicated egress proxy required");
   const launch: LaunchBrowser = options.launch ?? ((launchOptions) => chromium.launch(launchOptions));
-  const now = options.now ?? new Date();
   const browser = await launch({
     headless: true, chromiumSandbox: true, proxy: { server: proxy },
     args: ["--disable-background-networking", "--disable-extensions", "--no-first-run", "--disable-sync"],
@@ -154,9 +155,9 @@ export async function renderVerifiedDomain(
   let phases: IsolatedRenderRecord["phases"];
   try {
     phases = {
-      raw: await runPhase(browser, target, grant, "raw"),
-      desktop: await runPhase(browser, target, grant, "desktop"),
-      mobile: await runPhase(browser, target, grant, "mobile"),
+      raw: await runPhase(browser, target, grant, "raw", now),
+      desktop: await runPhase(browser, target, grant, "desktop", now),
+      mobile: await runPhase(browser, target, grant, "mobile", now),
     };
   } finally { await browser.close(); }
   const complete = !phaseFailed(phases.raw) && !phaseFailed(phases.desktop) && !phaseFailed(phases.mobile);
