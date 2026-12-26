@@ -2,6 +2,7 @@ import { renderMeasurementBanner, renderPortfolio } from './decision-flows.js';
 import { renderBilling } from "./billing.js";
 import { renderReportStudio } from "./report-studio.js";
 import { renderExperimentationStudio } from "./experimentation-studio.js";
+import { renderJourneyClvStudio } from "./journey-clv-studio.js";
 import { renderSkillLibrary } from "./skill-library.js";
 import { renderConnectedAgents } from "./connected-agents.js";
 import { renderCrm } from './crm.js';
@@ -364,8 +365,9 @@ const SECTIONS = {
 };
 const ALL = [...SECTIONS.track, ...SECTIONS.act];
 ALL.push({ id: "experiments", icon: "target", build: () => custom("experiments", [{ id: "studio", label: LANG === "fr" ? "Studio d’expérimentation" : "Experimentation Studio", icon: "target", needsDomain: false, async: async () => renderExperimentationStudio({ api, state }) }]) });
+ALL.push({ id: "journey_clv", icon: "coins", build: () => custom("journey_clv", [{ id: "studio", label: LANG === "fr" ? "Parcours, CLV & Campagnes" : "Journeys, CLV & Campaigns", icon: "coins", needsDomain: false, async: async () => renderJourneyClvStudio({ api, state }) }]) });
 ALL.push({ id: 'portfolio', icon: 'building', decision: true, build: () => custom('portfolio', [{ id: 'workspaces', label: 'Portfolio', icon: 'building', decision: true, needsDomain: false, async: async () => renderPortfolio({ me: state.me, request: portfolioRequest }) }]) });
-const decisionTab = (area, view) => ({ id: view.id, label: LANG === 'fr' ? view.fr : view.en, icon: view.icon, needsDomain: false, decision: true, async: area === 'campaigns' && view.id === 'campaigns' ? scenarioView : area === 'campaigns' && view.id === 'experiments' ? async () => renderExperimentationStudio({ api, state }) : area === 'reports' && view.id === 'reports' ? async () => { const root = renderDecisionHub(area, view.id, { state, api, scope }); root.append(renderReportStudio({api,state})); return root; } : async () => renderDecisionHub(area, view.id, { state, api, scope }) });
+const decisionTab = (area, view) => ({ id: view.id, label: LANG === 'fr' ? view.fr : view.en, icon: view.icon, needsDomain: false, decision: true, async: area === 'campaigns' && view.id === 'campaigns' ? scenarioView : area === 'campaigns' && view.id === 'experiments' ? async () => renderExperimentationStudio({ api, state }) : area === 'customers' && view.id === 'clv' ? async () => renderJourneyClvStudio({ api, state }) : area === 'reports' && view.id === 'reports' ? async () => { const root = renderDecisionHub(area, view.id, { state, api, scope }); root.append(renderReportStudio({api,state})); return root; } : async () => renderDecisionHub(area, view.id, { state, api, scope }) });
 for (const area of ['intelligence', 'visibility', 'content', 'campaigns', 'customers', 'performance', 'reports', 'settings']) ALL.push({ id: area, icon: DECISION_AREAS.find(a => a.id === area).icon, decision: true, build: () => custom(area, DECISION_VIEWS[area].map(view => decisionTab(area, view))) });
 {
   const area = 'overview';

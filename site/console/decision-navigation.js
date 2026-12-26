@@ -132,6 +132,9 @@ export const DECISION_VIEWS = {
     { id: 'catalog', icon: 'products', fr: 'Offre & Produits', en: 'Offer & Products', items: [
       item('#catalog','products','Voir les produits et les pages','See products and pages','Gardez les preuves dans le contexte de votre offre.','Keep evidence in the context of your offer.'),
     ] },
+    { id: 'clv', icon: 'coins', fr: 'Parcours, CLV & Campagnes', en: 'Journeys, CLV & Campaigns', items: [
+      item('#journey_clv','coins','Piloter parcours, CLV et campagnes','Manage journeys, CLV and campaigns','Événements autorisés, identités explicites, connecteurs, segments, revenus par devise, CLV et campagnes supervisées.','Authorized events, explicit identities, adapters, segments, currency-aware revenue, CLV and supervised campaigns.'),
+    ] },
   ],
   performance: [
     { id: 'analytics', icon: 'ga4', fr: 'Conversions & Analytics', en: 'Conversions & Analytics', items: [
@@ -196,7 +199,7 @@ export function decisionLocation(section, tab = '') {
     'tracking/tags': ['intelligence','tracking'], 'tracking/access': ['settings','access'],
     'gsc/query-pages': ['intelligence','intent'],
   };
-  const defaults = { local_seo: ['customers','local'], catalog: ['customers','catalog'], commerce: ['customers','journeys'], competition: ['intelligence','intent'], ai_visibility: ['visibility','ai'], ai_tracker: ['visibility','ai'], gsc: ['visibility','search'], ga4: ['performance','analytics'], bing: ['visibility','search'], geo: ['intelligence','technical'], citability: ['intelligence','technical'], indexnow: ['visibility','indexing'], sitemap: ['intelligence','technical'], performance: ['intelligence','technical'], journey: ['customers','journeys'], crm: ['customers','journeys'], social: ['campaigns','social'], experiments: ['campaigns','experiments'], apply_mode: ['content','files'], search: ['intelligence','intent'], keywords: ['intelligence','intent'], tracking: ['settings','sources'], billing: ['settings','access'], agents: ['settings','agents'], gtm: ['intelligence','tracking'], audit: ['intelligence','technical'], generators: ['content','metadata'], calculators: ['overview','scenarios'], report: ['reports','reports'], platform: ['settings','access'] };
+  const defaults = { local_seo: ['customers','local'], catalog: ['customers','catalog'], commerce: ['customers','journeys'], competition: ['intelligence','intent'], ai_visibility: ['visibility','ai'], ai_tracker: ['visibility','ai'], gsc: ['visibility','search'], ga4: ['performance','analytics'], bing: ['visibility','search'], geo: ['intelligence','technical'], citability: ['intelligence','technical'], indexnow: ['visibility','indexing'], sitemap: ['intelligence','technical'], performance: ['intelligence','technical'], journey: ['customers','journeys'], crm: ['customers','journeys'], social: ['campaigns','social'], experiments: ['campaigns','experiments'], journey_clv: ['customers','clv'], apply_mode: ['content','files'], search: ['intelligence','intent'], keywords: ['intelligence','intent'], tracking: ['settings','sources'], billing: ['settings','access'], agents: ['settings','agents'], gtm: ['intelligence','tracking'], audit: ['intelligence','technical'], generators: ['content','metadata'], calculators: ['overview','scenarios'], report: ['reports','reports'], platform: ['settings','access'] };
   const key = `${section}/${tab}`;
   const [area, view] = Object.hasOwn(overrides, key) ? overrides[key] : Object.hasOwn(defaults, section) ? defaults[section] : ['overview','board'];
   return { area, view };
