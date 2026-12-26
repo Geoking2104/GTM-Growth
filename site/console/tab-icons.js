@@ -16,6 +16,7 @@ export const TAB_ICONS = {
   studio: { campaigns: 'workflow' },
   experiments: { studio: 'target' },
   journey_clv: { studio: 'coins' },
+  connector_sdk: { studio: 'code' },
   apply_mode: { preview: 'fixes' }, search: { queries: 'search', trends: 'overview', losing: 'downtrend', inspect: 'scan' },
   keywords: { opps: 'keywords', tracked: 'target', sets: 'checklist' },
   tracking: { status: 'tracking', tags: 'tag', settings: 'settings', access: 'key' },
