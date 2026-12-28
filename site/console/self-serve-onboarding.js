@@ -43,7 +43,7 @@ async function plansBlock() {
       const cents = plan.chargeCents ?? plan.testChargeCents ?? plan.pilotPriceCents;
       const price = Number.isSafeInteger(cents) ? (cents / 100).toLocaleString(LANG === "fr" ? "fr-FR" : "en-GB", { style: "currency", currency: "EUR" }) : "—";
       const tax = plan.priceIncludesTax === true ? L("TTC", "incl. tax") : plan.priceIncludesTax === false ? L("HT", "excl. tax") : L("fiscalité à confirmer", "tax to be confirmed");
-      card.append(el("strong", "", plan.name || plan.key), el("p", "onb-price", `${price} ${L("par mois", "per month")} · ${tax}`));
+      card.append(el("strong", "", plan.key === "agency" ? L("Cloud Agence", "Cloud Agency") : plan.key === "solo" ? "Cloud Solo" : (plan.name || plan.key)), el("p", "onb-price", `${price} ${L("par mois", "per month")} · ${tax}`));
       if (plan.limits) card.append(el("p", "c-note", L(`${plan.limits.monthlyOperations} opérations par mois · ${plan.limits.maxDomains} domaine(s)`, `${plan.limits.monthlyOperations} operations per month · ${plan.limits.maxDomains} domain(s)`)));
       else if (plan.chargeCents == null) card.append(el("p", "c-note", L("Tarif pilote indicatif, non contractuel.", "Indicative pilot price, not contractual.")));
       grid.append(card);

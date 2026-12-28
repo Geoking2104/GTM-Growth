@@ -83,7 +83,7 @@ export function agencyApprovalHistory(ctx: HandlerContext) {
     decidedBy: r.approval?.actor ?? null, decidedAt: r.approval?.at ?? null, comment: r.approval?.comment ?? null,
     executedAt: r.dispatchedAt ?? null,
   })).sort((a, b) => (b.decidedAt ?? b.proposedAt).localeCompare(a.decidedAt ?? a.proposedAt));
-  const collaboration = (s.auditLog ?? []).filter((e) => /^(agency-|studio-|report-)/.test(e.action)).slice(-50).reverse()
+  const collaboration = (s.auditLog ?? []).filter((e) => /^(agency-|studio-)/.test(e.action)).slice(-50).reverse()
     .map((e) => ({ at: e.at, actor: e.actor, action: e.action, target: e.target }));
   return { reviews: reviews.slice(0, input.limit ?? 50), total: reviews.length, collaboration };
 }

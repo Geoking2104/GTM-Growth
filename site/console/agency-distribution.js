@@ -7,6 +7,8 @@ import { LANG } from "./i18n.js";
 const L = (fr, en) => (LANG === "fr" ? fr : en);
 const KINDS = () => ({ audit: L("Audit", "Audit"), content: L("Contenu", "Content"), local: L("Local", "Local"), reporting: L("Reporting", "Reporting"), onboarding: L("Intégration client", "Client onboarding") });
 
+const ACTIONS = () => ({ "agency-template-saved": L("Modèle de projet enregistré", "Project template saved"), "agency-template-deleted": L("Modèle de projet supprimé", "Project template deleted"), "studio-template-saved": L("Modèle de rapport enregistré", "Report template saved"), "studio-report-generated": L("Rapport généré", "Report generated"), "studio-report-deleted": L("Rapport supprimé", "Report deleted"), "agency-share-created": L("Partage agence créé", "Agency share created"), "agency-share-revoked": L("Partage agence révoqué", "Agency share revoked") });
+const actionLabel = (action) => ACTIONS()[action] || action.replace(/-/g, " ");
 function when(value) {
   if (!value) return "—";
   const d = new Date(value);
@@ -73,7 +75,7 @@ export function renderAgencyDistribution({ me, api }) {
   const language = el("select"); for (const [v, label] of [["fr", "Français"], ["en", "English"]]) { const o = el("option", "", label); o.value = v; language.append(o); }
   const description = el("textarea"); description.maxLength = 1000; description.rows = 2;
   const steps = el("textarea"); steps.rows = 4;
-  const save = el("button", "btn btn-small agency-cta", L("Enregistrer le modèle", "Save template")); save.type = "submit";
+  const save = el("button", "btn btn-small agency-cta", L("Enregistrer le modèle", "Save template")); save.type = "submit"; save.classList.add("agency-submit");
   form.append(field(L("Nom du modèle", "Template name"), name), field(L("Type", "Kind"), kind), field(L("Langue", "Language"), language), field(L("Description", "Description"), description), field(L("Étapes (une par ligne, 20 maximum)", "Steps (one per line, 20 max)"), steps), save);
   function fill(t) { editing = t; name.value = t.name; kind.value = t.kind; language.value = t.language; description.value = t.description; steps.value = t.steps.join("\n"); name.focus(); }
   form.onsubmit = async (event) => {
@@ -112,7 +114,7 @@ export function renderAgencyDistribution({ me, api }) {
       }
       history.append(el("h4", "", L("Journal de collaboration", "Collaboration log")));
       if (!data.collaboration.length) history.append(el("p", "c-note", L("Aucune action de collaboration enregistrée.", "No collaboration action recorded.")));
-      else { const ul = el("ul"); for (const e of data.collaboration) ul.append(el("li", "", `${when(e.at)} · ${e.action} · ${e.actor}`)); history.append(ul); }
+      else { const ul = el("ul"); for (const e of data.collaboration) ul.append(el("li", "", `${when(e.at)} · ${actionLabel(e.action)} · ${e.actor}`)); history.append(ul); }
     } catch (e) { hStatus.textContent = e.message; }
   }
 
