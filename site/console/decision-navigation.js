@@ -118,6 +118,12 @@ export const DECISION_VIEWS = {
       item('#social/calendar','calendar','Voir le calendrier','View the calendar','Retrouvez les dates et statuts des contenus.','Find content dates and statuses.'),
       item('#social/analytics','social','Lire les résultats sociaux','Read social results','Connectez Postiz ou ouvrez les observations importées manuellement.','Connect Postiz or open manually imported observations.','social'),
     ] },
+    { id: 'listening', icon: 'social', fr: 'Écoute sociale', en: 'Social listening', items: [
+      item('#social_listening','social','Écouter les mentions autorisées','Listen to authorized mentions','Sources autorisées avec conditions acceptées, mentions datées, fraîcheur explicite et performances mesurées sur une fenêtre déclarée.','Authorized sources with accepted terms, dated mentions, explicit freshness and measured performance over a declared window.'),
+    ] },
+    { id: 'pr', icon: 'audience', fr: 'RP & Presse', en: 'PR & Press', items: [
+      item('#digital_pr','audience','Prospecter la presse et les citations','Prospect press and citations','Prospects adossés à une preuve publique et liés au CRM, pitchs confirmés explicitement, politique anti-spam et révocation durable.','Prospects backed by public evidence and linked to CRM, explicitly confirmed pitches, anti-spam policy and durable revocation.'),
+    ] },
   ],
   customers: [
     { id: 'journeys', icon: 'journey', fr: 'Parcours & Revenus', en: 'Journeys & Revenue', items: [
@@ -128,6 +134,9 @@ export const DECISION_VIEWS = {
     { id: 'local', icon: 'store', fr: 'Établissements', en: 'Locations', items: [
       item('#local_seo/network','store','Contrôler mes établissements','Review my locations','Consultez les contrôles, preuves et corrections par fiche.','Read controls, evidence and corrections per listing.'),
       item('#local_seo/planning','pin','Préparer un établissement','Plan a location','Identifiez les informations à réunir avant connexion.','Identify information to gather before connecting.'),
+    ] },
+    { id: 'workspace', icon: 'map', fr: 'Espace multi-établissements', en: 'Multi-location workspace', items: [
+      item('#local_workspace','map','Piloter les fiches GBP multi-établissements','Manage multi-location GBP listings','Profils vérifiés contre un site détenu, performances datées, santé explicite des listings et mises à jour supervisées.','Profiles verified against an owned website, dated performance, explicit listing health and supervised updates.'),
     ] },
     { id: 'catalog', icon: 'products', fr: 'Offre & Produits', en: 'Offer & Products', items: [
       item('#catalog','products','Voir les produits et les pages','See products and pages','Gardez les preuves dans le contexte de votre offre.','Keep evidence in the context of your offer.'),
@@ -202,7 +211,7 @@ export function decisionLocation(section, tab = '') {
     'tracking/tags': ['intelligence','tracking'], 'tracking/access': ['settings','access'],
     'gsc/query-pages': ['intelligence','intent'],
   };
-  const defaults = { local_seo: ['customers','local'], catalog: ['customers','catalog'], commerce: ['customers','journeys'], competition: ['intelligence','intent'], ai_visibility: ['visibility','ai'], ai_tracker: ['visibility','ai'], gsc: ['visibility','search'], ga4: ['performance','analytics'], bing: ['visibility','search'], geo: ['intelligence','technical'], citability: ['intelligence','technical'], indexnow: ['visibility','indexing'], sitemap: ['intelligence','technical'], performance: ['intelligence','technical'], journey: ['customers','journeys'], crm: ['customers','journeys'], social: ['campaigns','social'], experiments: ['campaigns','experiments'], journey_clv: ['customers','clv'], connector_sdk: ['settings','sdk'], apply_mode: ['content','files'], search: ['intelligence','intent'], keywords: ['intelligence','intent'], tracking: ['settings','sources'], billing: ['settings','access'], agents: ['settings','agents'], gtm: ['intelligence','tracking'], audit: ['intelligence','technical'], generators: ['content','metadata'], calculators: ['overview','scenarios'], report: ['reports','reports'], platform: ['settings','access'] };
+  const defaults = { local_seo: ['customers','local'], catalog: ['customers','catalog'], commerce: ['customers','journeys'], competition: ['intelligence','intent'], ai_visibility: ['visibility','ai'], ai_tracker: ['visibility','ai'], gsc: ['visibility','search'], ga4: ['performance','analytics'], bing: ['visibility','search'], geo: ['intelligence','technical'], citability: ['intelligence','technical'], indexnow: ['visibility','indexing'], sitemap: ['intelligence','technical'], performance: ['intelligence','technical'], journey: ['customers','journeys'], crm: ['customers','journeys'], social: ['campaigns','social'], experiments: ['campaigns','experiments'], journey_clv: ['customers','clv'], connector_sdk: ['settings','sdk'], social_listening: ['campaigns','listening'], digital_pr: ['campaigns','pr'], local_workspace: ['customers','workspace'], apply_mode: ['content','files'], search: ['intelligence','intent'], keywords: ['intelligence','intent'], tracking: ['settings','sources'], billing: ['settings','access'], agents: ['settings','agents'], gtm: ['intelligence','tracking'], audit: ['intelligence','technical'], generators: ['content','metadata'], calculators: ['overview','scenarios'], report: ['reports','reports'], platform: ['settings','access'] };
   const key = `${section}/${tab}`;
   const [area, view] = Object.hasOwn(overrides, key) ? overrides[key] : Object.hasOwn(defaults, section) ? defaults[section] : ['overview','board'];
   return { area, view };
