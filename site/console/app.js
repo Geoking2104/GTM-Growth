@@ -1,5 +1,7 @@
 import { renderMeasurementBanner, renderPortfolio } from './decision-flows.js';
 import { renderBilling } from "./billing.js";
+import { renderSelfServeOnboarding } from "./self-serve-onboarding.js";
+import { renderAgencyDistribution } from "./agency-distribution.js";
 import { renderReportStudio } from "./report-studio.js";
 import { renderExperimentationStudio } from "./experimentation-studio.js";
 import { renderJourneyClvStudio } from "./journey-clv-studio.js";
@@ -372,7 +374,7 @@ ALL.push({ id: "connector_sdk", icon: "code", build: () => custom("connector_sdk
 ALL.push({ id: "social_listening", icon: "social", build: () => custom("social_listening", [{ id: "studio", label: LANG === "fr" ? "Écoute sociale" : "Social listening", icon: "social", needsDomain: false, async: async () => renderSocialPrLocalStudio({ api, state, initialTab: "listening" }) }]) });
 ALL.push({ id: "digital_pr", icon: "audience", build: () => custom("digital_pr", [{ id: "studio", label: LANG === "fr" ? "RP & Presse" : "PR & Press", icon: "audience", needsDomain: false, async: async () => renderSocialPrLocalStudio({ api, state, initialTab: "pr" }) }]) });
 ALL.push({ id: "local_workspace", icon: "map", build: () => custom("local_workspace", [{ id: "studio", label: LANG === "fr" ? "Espace multi-établissements" : "Multi-location workspace", icon: "map", needsDomain: false, async: async () => renderSocialPrLocalStudio({ api, state, initialTab: "local" }) }]) });
-ALL.push({ id: 'portfolio', icon: 'building', decision: true, build: () => custom('portfolio', [{ id: 'workspaces', label: 'Portfolio', icon: 'building', decision: true, needsDomain: false, async: async () => renderPortfolio({ me: state.me, request: portfolioRequest }) }]) });
+ALL.push({ id: 'portfolio', icon: 'building', decision: true, build: () => custom('portfolio', [{ id: 'workspaces', label: 'Portfolio', icon: 'building', decision: true, needsDomain: false, async: async () => { const box = el('div', 'portfolio-with-agency'); box.append(renderPortfolio({ me: state.me, request: portfolioRequest }), renderAgencyDistribution({ me: state.me, api })); return box; } }]) });
 const decisionTab = (area, view) => ({ id: view.id, label: LANG === 'fr' ? view.fr : view.en, icon: view.icon, needsDomain: false, decision: true, async: area === 'campaigns' && view.id === 'campaigns' ? scenarioView : area === 'campaigns' && view.id === 'experiments' ? async () => renderExperimentationStudio({ api, state }) : area === 'customers' && view.id === 'clv' ? async () => renderJourneyClvStudio({ api, state }) : area === 'settings' && view.id === 'sdk' ? async () => renderConnectorSdkStudio({ api, state }) : area === 'campaigns' && view.id === 'listening' ? async () => renderSocialPrLocalStudio({ api, state, initialTab: 'listening' }) : area === 'campaigns' && view.id === 'pr' ? async () => renderSocialPrLocalStudio({ api, state, initialTab: 'pr' }) : area === 'customers' && view.id === 'workspace' ? async () => renderSocialPrLocalStudio({ api, state, initialTab: 'local' }) : area === 'reports' && view.id === 'reports' ? async () => { const root = renderDecisionHub(area, view.id, { state, api, scope }); root.append(renderReportStudio({api,state})); return root; } : async () => renderDecisionHub(area, view.id, { state, api, scope }) });
 for (const area of ['intelligence', 'visibility', 'content', 'campaigns', 'customers', 'performance', 'reports', 'settings']) ALL.push({ id: area, icon: DECISION_AREAS.find(a => a.id === area).icon, decision: true, build: () => custom(area, DECISION_VIEWS[area].map(view => decisionTab(area, view))) });
 {
@@ -793,20 +795,7 @@ async function start() {
     $("#c-app").prepend(notice);
   }
   if (state.noWorkspace) {
-    const welcome = el("div", "c-note");
-    welcome.setAttribute("role", "status");
-    welcome.append(
-      el("p", "", LANG === "fr" ? "Votre compte est créé. Bienvenue !" : "Your account is created. Welcome!"),
-      el("p", "", LANG === "fr"
-        ? "Votre espace de travail n’est pas encore rattaché à ce compte. Demandez son activation depuis l’e-mail utilisé à l’inscription, puis reconnectez-vous : votre audit et vos domaines seront en attente ici."
-        : "Your workspace is not attached to this account yet. Request its activation from the e-mail used at sign-up, then sign in again: your audit and domains will be waiting here.")
-    );
-    const mail = el("a", "btn btn-small", LANG === "fr" ? "Demander l’activation de mon espace" : "Request my workspace activation");
-    mail.href = `mailto:contact@kayroslab.com?subject=${encodeURIComponent(LANG === "fr" ? "Activation de mon espace GTM Growth" : "GTM Growth workspace activation")}&body=${encodeURIComponent(`${(state.me?.username ?? "")} <${state.me?.email ?? ""}>`)}`;
-    const back = el("a", "", LANG === "fr" ? "Retour au site" : "Back to the website");
-    back.href = "/?lang=" + LANG;
-    welcome.append(mail, back);
-    $("#c-app").prepend(welcome);
+    $("#c-app").prepend(await renderSelfServeOnboarding({ me: state.me, getToken: accessToken, relogin: () => logout() }));
   }
   const [s, tb, hashFilters] = routeFromHash();
   if (!state.url || !state.me?.tenant) { picker.hidden = false; sw.setAttribute("aria-expanded", "true"); }
