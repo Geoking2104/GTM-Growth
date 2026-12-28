@@ -1,0 +1,10 @@
+.onb-panel{display:grid;gap:12px}
+.onb-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.onb-selfserve,.onb-plans{border:1px solid var(--border,#cbd5e1);border-radius:14px;padding:16px;display:grid;gap:10px;min-width:0}
+.onb-selfserve h3,.onb-plans h3{margin:0}
+.onb-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;align-items:end}
+.onb-plan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
+.onb-plan{border:1px solid var(--border,#cbd5e1);border-radius:12px;padding:14px;min-width:0;overflow-wrap:anywhere}
+.onb-price{font-weight:700;margin:.3rem 0}
+.c-app .onb-cta,.c-app a.onb-cta,.c-app button.onb-cta{background:#2563eb;color:#fff;border:0;min-height:40px;display:inline-flex;align-items:center;justify-content:center;padding:9px 14px;border-radius:8px;text-decoration:none}
+.c-app .onb-cta:hover{background:#1d4ed8;color:#fff}

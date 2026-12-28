@@ -40,6 +40,7 @@ export interface ActionEstimateRecord {
 export interface DecisionState {
   agencyShares?: import("../report/agency-shares.js").AgencyShare[];
   studioTemplates?: import("../report/studio.js").StudioTemplate[];
+  agencyTemplates?: import("./agency-distribution.js").AgencyProjectTemplate[];
   studioReports?: import("../report/studio.js").StudioReport[];
   siteAuditJobs?: import("./site-audit-pro.js").SiteAuditJob[];
   freeRankHistory?: import("./free-rank-history.js").RankHistorySnapshot[];

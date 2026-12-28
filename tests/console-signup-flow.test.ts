@@ -110,8 +110,14 @@ describe("freshly self-registered accounts stay deny-by-default and are guided b
     // The status of /me is kept so the no-workspace 403 can be told apart from others.
     expect(app).toContain("{ status: res.status });");
     expect(app).toMatch(/error\?\.status === 403 && \/rattaché à aucun tenant actif\//);
-    expect(app).toContain("Votre compte est créé. Bienvenue !");
-    expect(app).toContain("Your account is created. Welcome!");
+    // The welcome copy now lives in the self-serve onboarding panel rendered for that state.
+    expect(app).toContain("if (state.noWorkspace) {");
+    expect(app).toContain("renderSelfServeOnboarding(");
+    const panel = file("site/console/self-serve-onboarding.js");
+    expect(panel).toContain("Votre compte est créé. Bienvenue !");
+    expect(panel).toContain("Your account is created. Welcome!");
+    expect(panel).toContain("Demander l’activation de mon espace");
+    expect(panel).toContain("Request my workspace activation");
     // The old empty-context path is gone.
     expect(app).not.toContain("!(me.memberships?.length)) state.noWorkspace = true");
   });
