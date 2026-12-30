@@ -15,7 +15,7 @@ function when(value, tz) {
   if (!value) return "—";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "—";
-  try { return d.toLocaleString(LANG === "fr" ? "fr-FR" : "en-GB", { dateStyle: "medium", timeStyle: "short", ...(tz ? { timeZone: tz } : {}) }) + (tz ? ` (${tz})` : ""); }
+  try { return d.toLocaleString(LANG === "fr" ? "fr-FR" : "en-GB", { dateStyle: "medium", timeStyle: "short", ...(tz ? { timeZone: tz } : {}) }) ; }
   catch { return d.toLocaleString(LANG === "fr" ? "fr-FR" : "en-GB", { dateStyle: "medium", timeStyle: "short" }); }
 }
 
@@ -94,11 +94,22 @@ export function renderRecurringReports({ api }) {
   async function showPreview() {
     if (!report.value) throw new Error(L("Choisissez un rapport source.", "Choose a source report."));
     const d = await api("/decision/recurring-reports/preview", { reportId: report.value, format: "html", whiteLabel: whiteLabel.checked, brand: brandPayload(), footer: footer.value.trim() || null });
-    const frame = el("iframe", "rr-frame");
-    frame.setAttribute("sandbox", "");
-    frame.setAttribute("title", L("Aperçu du rapport", "Report preview"));
-    frame.srcdoc = d.content;
-    preview.replaceChildren(el("h4", "", L(`Aperçu · version ${d.revision} · empreinte ${String(d.digest).slice(0, 12)}${d.whiteLabel ? ` · marque blanche ${d.brandName || ""}` : ""}`, `Preview · version ${d.revision} · digest ${String(d.digest).slice(0, 12)}${d.whiteLabel ? ` · white label ${d.brandName || ""}` : ""}`)), frame);
+    // The console CSP (style-src 'self') blocks the export's embedded stylesheet inside
+    // an iframe, so the preview is rebuilt as safe DOM styled by recurring-reports.css.
+    const doc = new DOMParser().parseFromString(d.content, "text/html");
+    const article = el("article", "rr-doc");
+    const copy = (node, depth = 0) => {
+      if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.textContent);
+      if (node.nodeType !== Node.ELEMENT_NODE || ["STYLE", "SCRIPT", "META", "LINK", "SVG"].includes(node.tagName) || node.classList.contains("sr") || depth > 30) return null;
+      const tag = ["HEADER", "FOOTER", "SECTION", "NAV", "TABLE", "THEAD", "TBODY", "TR", "TH", "TD", "CAPTION", "H1", "H2", "H3", "H4", "P", "UL", "OL", "LI", "STRONG", "EM", "SMALL"].includes(node.tagName) ? node.tagName.toLowerCase() : node.tagName === "A" ? "span" : "div";
+      const out = el(tag, `rr-doc-${tag}`);
+      for (const child of node.childNodes) { const c = copy(child, depth + 1); if (c) out.append(c); }
+      return out;
+    };
+    const body = copy(doc.body);
+    if (body) article.append(body);
+    article.append(el("p", "c-note", L("Aperçu simplifié dans la console. Le fichier HTML téléchargé conserve la mise en page, les couleurs de la marque et le pied de page.", "Simplified preview in the console. The downloaded HTML file keeps the layout, brand colours and footer.")));
+    preview.replaceChildren(el("h4", "", L(`Aperçu · version ${d.revision} · empreinte ${String(d.digest).slice(0, 12)}${d.whiteLabel ? ` · marque blanche ${d.brandName || ""}` : ""}`, `Preview · version ${d.revision} · digest ${String(d.digest).slice(0, 12)}${d.whiteLabel ? ` · white label ${d.brandName || ""}` : ""}`)), article);
     const dl = button(L("Télécharger cet aperçu (HTML)", "Download this preview (HTML)"), async () => download(new Blob([d.content], { type: "text/html" }), `apercu-rapport-v${d.revision}.html`));
     preview.append(dl);
   }

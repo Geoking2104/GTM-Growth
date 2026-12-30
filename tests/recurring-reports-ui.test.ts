@@ -7,7 +7,8 @@ describe("recurring reports console UI", () => {
     const js = read("site/console/recurring-reports.js");
     expect(js).not.toMatch(/\.style\b/);
     expect(js).not.toMatch(/innerHTML|insertAdjacentHTML|outerHTML/);
-    expect(js).toContain('frame.setAttribute("sandbox", "")');
+    expect(js).toContain("DOMParser");
+    expect(js).not.toContain("srcdoc");
   });
   it("pairs every FR/EN label", () => {
     const src = read("site/console/recurring-reports.js");
