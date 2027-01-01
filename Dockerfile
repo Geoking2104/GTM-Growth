@@ -32,6 +32,7 @@ RUN apk add --no-cache libstdc++ \
 COPY --from=builder /app/dist ./dist
 COPY assets/logo-128.png ./assets/logo-128.png
 COPY site/console/customer-journey-model.js ./site/console/customer-journey-model.js
+COPY integrations/wordpress/gtm-growth ./integrations/wordpress/gtm-growth
 
 # Create directory for secrets (optional volume)
 RUN mkdir -p /secrets /data && chown -R mcp:nodejs /secrets /data

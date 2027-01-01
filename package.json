@@ -54,7 +54,8 @@
     "vendor:joint": "node scripts/vendor-joint.mjs",
     "vendor:check": "node scripts/vendor-joint.mjs --check",
     "qa:scenarios": "node --import tsx scripts/qa-scenarios.mjs",
-    "qa:console-coach": "node scripts/qa-console-coach.mjs"
+    "qa:console-coach": "node scripts/qa-console-coach.mjs",
+    "wp:build-zip": "node --import tsx scripts/build-wordpress-plugin.mjs"
   },
   "keywords": [
     "mcp",

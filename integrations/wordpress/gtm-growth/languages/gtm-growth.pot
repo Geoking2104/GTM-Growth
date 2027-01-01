@@ -1,0 +1,171 @@
+# Copyright (C) 2027 KayrosLab
+# This file is distributed under the GPL-2.0-or-later.
+msgid ""
+msgstr ""
+"Project-Id-Version: GTM Growth 1.0.0\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Domain: gtm-growth\n"
+
+msgid "GTM Growth requires PHP 8.0 or higher."
+msgstr ""
+
+msgid "Plugin Activation Error"
+msgstr ""
+
+msgid "Please enter a valid HTTPS GTM Growth server URL."
+msgstr ""
+
+msgid "The GTM Growth server URL is malformed."
+msgstr ""
+
+msgid "The GTM Growth server URL must use HTTPS."
+msgstr ""
+
+msgid "Credentials must not be embedded in the server URL."
+msgstr ""
+
+msgid "No workspace token is configured."
+msgstr ""
+
+msgid "GTM Growth API returned HTTP %d."
+msgstr ""
+
+msgid "Site is not connected."
+msgstr ""
+
+msgid "SEO & AI Visibility Report"
+msgstr ""
+
+msgid "Open authorized report"
+msgstr ""
+
+msgid "You do not have permission to manage GTM Growth settings."
+msgstr ""
+
+msgid "Settings saved."
+msgstr ""
+
+msgid "Please paste a scoped workspace token generated from the GTM Growth console."
+msgstr ""
+
+msgid "Connected to your GTM Growth workspace."
+msgstr ""
+
+msgid "Health heartbeat sent successfully."
+msgstr ""
+
+msgid "Disconnected and revoked the workspace token."
+msgstr ""
+
+msgid "%s — Site Health & Tracking"
+msgstr ""
+
+msgid "Workspace connection:"
+msgstr ""
+
+msgid "Connected"
+msgstr ""
+
+msgid "Not connected"
+msgstr ""
+
+msgid "Consent mode:"
+msgstr ""
+
+msgid "GTM / GA4:"
+msgstr ""
+
+msgid "Open settings"
+msgstr ""
+
+msgid "Scoped workspace authorization, consent-aware GTM/GA4 tracking, white-label display, and clean uninstall revocation."
+msgstr ""
+
+msgid "1. Workspace connection"
+msgstr ""
+
+msgid "Connected to workspace: %s"
+msgstr ""
+
+msgid "Not connected yet. Generate a scoped token in your GTM Growth console (Sources & Workspace → Connections & Status)."
+msgstr ""
+
+msgid "Granted scopes:"
+msgstr ""
+
+msgid "Last heartbeat (UTC):"
+msgstr ""
+
+msgid "Compatibility:"
+msgstr ""
+
+msgid "Send health heartbeat now"
+msgstr ""
+
+msgid "Disconnect & revoke token"
+msgstr ""
+
+msgid "GTM Growth server URL (HTTPS)"
+msgstr ""
+
+msgid "Scoped workspace token (shown once in console)"
+msgstr ""
+
+msgid "Connect workspace"
+msgstr ""
+
+msgid "2. Consent-aware GTM / GA4 & white label"
+msgstr ""
+
+msgid "Google Tag Manager container ID (optional)"
+msgstr ""
+
+msgid "GA4 measurement ID (optional, used if no GTM container)"
+msgstr ""
+
+msgid "Consent policy"
+msgstr ""
+
+msgid "Strict wait for CMP consent (default — no external tag before consent)"
+msgstr ""
+
+msgid "WP Consent API (loads only when statistics consent is granted)"
+msgstr ""
+
+msgid "Google Consent Mode v2 (defaults denied, updates via your CMP)"
+msgstr ""
+
+msgid "White-label display (replace GTM Growth name with your agency name in WP admin & shortcode)"
+msgstr ""
+
+msgid "Agency display name (white label)"
+msgstr ""
+
+msgid "Your agency name"
+msgstr ""
+
+msgid "Authorized report URL for [gtm_growth_report] shortcode (optional, HTTPS)"
+msgstr ""
+
+msgid "Show site health & tracking widget on the WordPress dashboard"
+msgstr ""
+
+msgid "Save settings"
+msgstr ""
+
+msgid "3. Permissions, privacy & uninstall guarantee"
+msgstr ""
+
+msgid "Scoped token only: the workspace token is restricted to the permissions chosen in the GTM Growth console and can be revoked at any time."
+msgstr ""
+
+msgid "No silent publication: this plugin never publishes posts, never creates WordPress users, and never injects arbitrary unvalidated JavaScript."
+msgstr ""
+
+msgid "Minimal telemetry: heartbeats send only site URL, WordPress/PHP/plugin versions, consent mode, and boolean GTM/GA4 flags — zero visitor PII."
+msgstr ""
+
+msgid "Clean uninstall: deleting this plugin automatically notifies GTM Growth to revoke the token and removes all gtm_growth_* options, transients, and scheduled hooks."
+msgstr ""
