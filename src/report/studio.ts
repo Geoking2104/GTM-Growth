@@ -51,7 +51,7 @@ export function saveStudioTemplate(ctx:HandlerContext){
   s.studioTemplates=[...list.filter(v=>v.id!==t.id),t];logDecision(s,actor,"studio-template-saved",t.id);return t;
  });
 }
-function collect(ctx:HandlerContext,t:StudioTemplate,source:"gsc"|"bing",property:string|undefined,period:string|undefined,cohort:string|undefined,auditId:string|undefined):StudioSection[]{
+export function collect(ctx:HandlerContext,t:StudioTemplate,source:"gsc"|"bing",property:string|undefined,period:string|undefined,cohort:string|undefined,auditId:string|undefined):StudioSection[]{
  const {tenant}=decisionPrincipal(ctx),fr=t.language==="fr",L=(a:string,b:string)=>fr?a:b;
  return t.modules.map(m=>{
   if(m==="social"||m==="competitors"||m==="engines")return collectChannel(ctx,m,fr);

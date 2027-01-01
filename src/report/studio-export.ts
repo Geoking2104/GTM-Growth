@@ -31,6 +31,10 @@ import type { ReportSnapshot } from "./snapshot.js";
 
 const escape=(s:unknown)=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
 const md=(s:unknown)=>String(s??"").replace(/[\r\n]/g," ").replace(/[\\|<>&*_#\[\]~]/g,"\\$&");
+/** C02.02 — recurring white-label delivery: drop the house growth mark and
+ * append the agency's own footer. Absent options keep every existing export byte-identical. */
+export interface StudioPresentation { hideHouseMark?: boolean; footer?: string | null }
+const escapeFooter=(s:string)=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
 const labels=(s:ReportSnapshot)=>{const fr=s.locale==="fr";return {fr,L:(a:string,b:string)=>fr?a:b};};
 /** One declared plan line, shared by the executive priorities and the
  * workstream actions: channel · title · owner · window · criterion. */
@@ -82,7 +86,7 @@ const evidenceEntryLine=(entry:EvidenceEntry,fr:boolean)=>{
  const L=(a:string,b:string)=>fr?a:b;
  return entry.status==="audit-referenced"&&entry.audit?MODULE_LABELS[entry.module][fr?0:1]+" — "+L("audit statique retenu","retained static audit")+": "+entry.audit.method+" · "+entry.audit.start+" · "+entry.audit.id:MODULE_LABELS[entry.module][fr?0:1]+" — "+entry.note;
 };
-export function studioHtml(s:ReportSnapshot){
+export function studioHtml(s:ReportSnapshot,presentation:StudioPresentation={}){
  const {fr,L}=labels(s),brand=resolveBrand(s.branding,s.locale),accent=brand.accentColor,ink=readableOn(accent),v=identity(s),e=s.executive,geo=e.geoControls,c=s.contents;
  const label=(id:string)=>entryLabel(c.entries,id);
  const overview="<h3>"+L("Tableau de bord","Dashboard")+"</h3><p>"+escape(s.summary)+"</p><p>"+L("Première observation par module · lignes affichées / disponibles","First observation per module · displayed / available rows")+"</p><dl>"+dashboard(s).map(d=>"<dt><strong>"+escape(d.label)+" · "+d.count+"</strong></dt><dd>"+escape(d.detail)+"</dd>").join("")+"</dl>";
@@ -116,7 +120,7 @@ export function studioHtml(s:ReportSnapshot){
   +"<p>"+escape(c.measurement.note)+"</p></section>";
  const evidence="<section class='doc' id='evidence'><h2>"+escape(label("evidence"))+"</h2><ul>"+c.evidence.entries.map(entry=>"<li>"+escape(evidenceEntryLine(entry,fr))+"</li>").join("")+"</ul><p>"+escape(c.evidence.screenshotNote)+"</p><p>"+escape(c.evidence.note)+"</p></section>";
  const competitive="<section class='doc' id='competitive'><h2>"+escape(label("competitive"))+"</h2><p>"+escape(L("Statut","Status")+" : "+(c.competitive.status==="observed"?L("observé","observed"):L("non mesuré","not measured")))+"</p><p>"+escape(c.competitive.note)+"</p><p>"+escape(c.competitive.unlock)+"</p></section>";
- return '<!doctype html><html lang="'+s.locale+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>'+escape(brand.name+" · "+s.title)+'</title><style>body{font:14px system-ui;color:#262144;max-width:1000px;margin:auto;padding:24px}header{background:'+accent+';color:'+ink+';padding:22px;border-radius:12px}.mark{float:right;margin-left:12px}section{margin:24px 0;overflow:auto}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:7px;border-bottom:1px solid #dedbe7;overflow-wrap:anywhere}th{background:#f4f1fa}.track{background:#eee;height:14px;border-radius:6px}.track span{display:block;background:'+accent+';height:14px;border-radius:6px}.task{break-inside:avoid;margin:12px 0}.exec{background:#f4f1fa;border:1px solid #dedbe7;border-radius:12px;padding:4px 18px 10px}.exec h3{margin:14px 0 4px}p{white-space:pre-wrap;overflow-wrap:anywhere}.toc{background:#f4f1fa;border:1px solid #dedbe7;border-radius:12px;padding:4px 18px 10px;margin:24px 0}.toc ol{margin:8px 0}.toc a{color:'+accentInk(accent)+'}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}@media print{body{padding:0}section{overflow:visible}thead{display:table-header-group}tr{break-inside:avoid}section.doc{break-before:page}nav.toc{break-after:avoid}h2,h3{break-after:avoid}}</style></head><body><header>'+growthMark(ink)+"<strong>"+escape(brand.name)+"</strong><p>"+escape(brand.tagline)+"</p><h1>"+escape(s.title)+"</h1><p>v"+v.revision+" · "+escape(v.createdAt)+" · digest "+escape(v.digest)+"</p></header>"+toc+exec+summary+sections+workstreams+ganttSection+measurement+evidence+competitive+handoff+"</body></html>";
+ return '<!doctype html><html lang="'+s.locale+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>'+escape(brand.name+" · "+s.title)+'</title><style>body{font:14px system-ui;color:#262144;max-width:1000px;margin:auto;padding:24px}header{background:'+accent+';color:'+ink+';padding:22px;border-radius:12px}.mark{float:right;margin-left:12px}section{margin:24px 0;overflow:auto}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:7px;border-bottom:1px solid #dedbe7;overflow-wrap:anywhere}th{background:#f4f1fa}.track{background:#eee;height:14px;border-radius:6px}.track span{display:block;background:'+accent+';height:14px;border-radius:6px}.task{break-inside:avoid;margin:12px 0}.exec{background:#f4f1fa;border:1px solid #dedbe7;border-radius:12px;padding:4px 18px 10px}.exec h3{margin:14px 0 4px}p{white-space:pre-wrap;overflow-wrap:anywhere}.toc{background:#f4f1fa;border:1px solid #dedbe7;border-radius:12px;padding:4px 18px 10px;margin:24px 0}.toc ol{margin:8px 0}.toc a{color:'+accentInk(accent)+'}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}@media print{body{padding:0}section{overflow:visible}thead{display:table-header-group}tr{break-inside:avoid}section.doc{break-before:page}nav.toc{break-after:avoid}h2,h3{break-after:avoid}}+(presentation.footer?".wl-footer{margin-top:28px;padding-top:12px;border-top:1px solid #dedbe7;color:#4b4566;font-size:12px}":"")+</style></head><body><header>'+(presentation.hideHouseMark?"":growthMark(ink))+"<strong>"+escape(brand.name)+"</strong><p>"+escape(brand.tagline)+"</p><h1>"+escape(s.title)+"</h1><p>v"+v.revision+" · "+escape(v.createdAt)+" · digest "+escape(v.digest)+"</p></header>"+toc+exec+summary+sections+workstreams+ganttSection+measurement+evidence+competitive+handoff+(presentation.footer?"<footer class='wl-footer'><p>"+escapeFooter(presentation.footer)+"</p></footer>":"")+"</body></html>";
 }
 export function studioMarkdown(s:ReportSnapshot){
  const {fr,L}=labels(s),brand=resolveBrand(s.branding,s.locale),v=identity(s),e=s.executive,geo=e.geoControls,c=s.contents,label=(id:string)=>entryLabel(c.entries,id);
@@ -164,7 +168,7 @@ export function studioMarkdown(s:ReportSnapshot){
  out.push("## "+md(title),...tasks.map(t=>t.startsWith("- [ ] ")?"- [ ] "+md(t.slice(6)):md(t)));
  return out.join("\n\n")+"\n";
 }
-export async function studioPdf(s:ReportSnapshot):Promise<Buffer>{
+export async function studioPdf(s:ReportSnapshot,presentation:StudioPresentation={}):Promise<Buffer>{
  const {fr,L}=labels(s),brand=resolveBrand(s.branding,s.locale),accent=brand.accentColor,ink=readableOn(accent),v=identity(s),e=s.executive,c=s.contents,doc=new PDFDocument({size:"A4",margin:42,bufferPages:true}),chunks:Buffer[]=[];
  const done=new Promise<Buffer>((resolve,reject)=>{doc.on("data",chunk=>chunks.push(Buffer.from(chunk)));doc.on("end",()=>resolve(Buffer.concat(chunks)));doc.on("error",reject);});
  const safe=(value:unknown)=>String(value??"").replace(/[→–—]/g,"-");
@@ -179,8 +183,10 @@ export async function studioPdf(s:ReportSnapshot):Promise<Buffer>{
  // U04.05 — the same growth mark, drawn as vectors inside the cover band;
  // the brand text is width-constrained so it never slides under the mark.
  const markX=doc.page.width-42-40,markY=32;
+ if(!presentation.hideHouseMark){
  doc.lineWidth(1.5).strokeColor(ink).roundedRect(markX+1.5,markY+1.5,37,37,8).stroke();
  doc.fillColor(ink);doc.roundedRect(markX+9,markY+21,5,10,1.5).fill();doc.roundedRect(markX+17,markY+15,5,16,1.5).fill();doc.roundedRect(markX+25,markY+8,5,23,1.5).fill();
+ }
  doc.x=42;doc.y=135;
  heading(s.title);line("v"+v.revision+" · "+v.createdAt+" · digest "+v.digest);
  heading(L("Sommaire","Contents"));const tocTop=doc.y;
@@ -234,9 +240,10 @@ export async function studioPdf(s:ReportSnapshot):Promise<Buffer>{
  doc.text(String(pages.get("client-actions")!+1),42,y,{width:doc.page.width-84,align:"right"});
  const range=doc.bufferedPageRange();
  for(let i=range.start;i<range.start+range.count;i++){doc.switchToPage(i);doc.font("Helvetica").fontSize(8).fillColor("#675e85").text((i+1)+" / "+range.count,42,doc.page.height-54,{width:doc.page.width-84,align:"center"});}
+ if(presentation.footer){for(let i=range.start;i<range.start+range.count;i++){doc.switchToPage(i);doc.font("Helvetica").fontSize(8).fillColor("#4b4566").text(safe(presentation.footer),42,doc.page.height-42,{width:doc.page.width-84,align:"center",lineBreak:false,ellipsis:true});}}
  doc.end();return done;
 }
-export function renderStudio(s:ReportSnapshot,format:"html"|"md"|"pdf"){
- if(format==="pdf")return studioPdf(s);
- return {format,content:format==="html"?studioHtml(s):studioMarkdown(s)};
+export function renderStudio(s:ReportSnapshot,format:"html"|"md"|"pdf",presentation:StudioPresentation={}){
+ if(format==="pdf")return studioPdf(s,presentation);
+ return {format,content:format==="html"?studioHtml(s,presentation):studioMarkdown(s)};
 }

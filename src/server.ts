@@ -18,6 +18,7 @@ import { mountReportAccessApi } from "./report-access/router.js";
 import { buildCompetitionMcpRouter } from "./console/competition-mcp.js";
 import { mountConsoleApi } from "./console/api.js";
 import { mountSelfServeApi } from "./tenants/self-serve-api.js";
+import { mountRecurringUnsubscribe, startRecurringScheduler } from "./report/recurring.js";
 import { ecommerceWebhookRouter } from "./console/ecommerce-webhooks.js";
 import { startScheduler, stopScheduler } from "./console/ops-scheduler.js";
 import { startVisibilityJobs } from "./visibility-jobs/runtime.js";
@@ -100,6 +101,9 @@ export async function startServer(transportType: "stdio" | "http" = "stdio") {
   });
   mountConsoleApi(app, { cloud, visibilityJobs: visibilityJobs?.store });
   mountSelfServeApi(app);
+  app.use("/api/recurring-reports/unsubscribe", express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 4 }));
+  mountRecurringUnsubscribe(app);
+  startRecurringScheduler();
   app.use("/api/internal/local-seo", localWorkerRouter(undefined, cloud));
   app.use("/api/internal/social", socialWorkerRouter(cloud));
   app.use("/api/integrations/crm", crmPluginRouter(cloud));
