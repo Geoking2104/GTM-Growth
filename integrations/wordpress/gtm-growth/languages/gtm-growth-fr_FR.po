@@ -1,0 +1,172 @@
+# Copyright (C) 2027 KayrosLab
+# This file is distributed under the GPL-2.0-or-later.
+msgid ""
+msgstr ""
+"Project-Id-Version: GTM Growth 1.0.0\n"
+"Language: fr_FR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Domain: gtm-growth\n"
+
+msgid "GTM Growth requires PHP 8.0 or higher."
+msgstr "GTM Growth nécessite PHP 8.0 ou supérieur."
+
+msgid "Plugin Activation Error"
+msgstr "Erreur d’activation de l’extension"
+
+msgid "Please enter a valid HTTPS GTM Growth server URL."
+msgstr "Veuillez saisir une URL HTTPS valide pour le serveur GTM Growth."
+
+msgid "The GTM Growth server URL is malformed."
+msgstr "L’URL du serveur GTM Growth est mal formée."
+
+msgid "The GTM Growth server URL must use HTTPS."
+msgstr "L’URL du serveur GTM Growth doit utiliser HTTPS."
+
+msgid "Credentials must not be embedded in the server URL."
+msgstr "Aucun identifiant ne doit figurer dans l’URL du serveur."
+
+msgid "No workspace token is configured."
+msgstr "Aucun jeton d’espace n’est configuré."
+
+msgid "GTM Growth API returned HTTP %d."
+msgstr "L’API GTM Growth a renvoyé HTTP %d."
+
+msgid "Site is not connected."
+msgstr "Le site n’est pas connecté."
+
+msgid "SEO & AI Visibility Report"
+msgstr "Rapport SEO et visibilité IA"
+
+msgid "Open authorized report"
+msgstr "Ouvrir le rapport autorisé"
+
+msgid "You do not have permission to manage GTM Growth settings."
+msgstr "Vous n’avez pas l’autorisation de gérer les réglages GTM Growth."
+
+msgid "Settings saved."
+msgstr "Réglages enregistrés."
+
+msgid "Please paste a scoped workspace token generated from the GTM Growth console."
+msgstr "Veuillez coller un jeton d’espace scopé généré depuis la console GTM Growth."
+
+msgid "Connected to your GTM Growth workspace."
+msgstr "Connecté à votre espace GTM Growth."
+
+msgid "Health heartbeat sent successfully."
+msgstr "Signal de santé envoyé avec succès."
+
+msgid "Disconnected and revoked the workspace token."
+msgstr "Déconnecté et jeton d’espace révoqué."
+
+msgid "%s — Site Health & Tracking"
+msgstr "%s — Santé du site et tracking"
+
+msgid "Workspace connection:"
+msgstr "Connexion à l’espace :"
+
+msgid "Connected"
+msgstr "Connecté"
+
+msgid "Not connected"
+msgstr "Non connecté"
+
+msgid "Consent mode:"
+msgstr "Mode de consentement :"
+
+msgid "GTM / GA4:"
+msgstr "GTM / GA4 :"
+
+msgid "Open settings"
+msgstr "Ouvrir les réglages"
+
+msgid "Scoped workspace authorization, consent-aware GTM/GA4 tracking, white-label display, and clean uninstall revocation."
+msgstr "Autorisation scopée par espace, tracking GTM/GA4 respectueux du consentement, affichage en marque blanche et révocation propre à la désinstallation."
+
+msgid "1. Workspace connection"
+msgstr "1. Connexion à l’espace"
+
+msgid "Connected to workspace: %s"
+msgstr "Connecté à l’espace : %s"
+
+msgid "Not connected yet. Generate a scoped token in your GTM Growth console (Sources & Workspace → Connections & Status)."
+msgstr "Pas encore connecté. Générez un jeton scopé dans votre console GTM Growth (Sources & Espace → Connecteurs & Statuts)."
+
+msgid "Granted scopes:"
+msgstr "Permissions accordées :"
+
+msgid "Last heartbeat (UTC):"
+msgstr "Dernier signal de santé (UTC) :"
+
+msgid "Compatibility:"
+msgstr "Compatibilité :"
+
+msgid "Send health heartbeat now"
+msgstr "Envoyer un signal de santé"
+
+msgid "Disconnect & revoke token"
+msgstr "Déconnecter et révoquer le jeton"
+
+msgid "GTM Growth server URL (HTTPS)"
+msgstr "URL du serveur GTM Growth (HTTPS)"
+
+msgid "Scoped workspace token (shown once in console)"
+msgstr "Jeton d’espace scopé (affiché une seule fois dans la console)"
+
+msgid "Connect workspace"
+msgstr "Connecter l’espace"
+
+msgid "2. Consent-aware GTM / GA4 & white label"
+msgstr "2. GTM / GA4 avec consentement et marque blanche"
+
+msgid "Google Tag Manager container ID (optional)"
+msgstr "Identifiant de conteneur Google Tag Manager (facultatif)"
+
+msgid "GA4 measurement ID (optional, used if no GTM container)"
+msgstr "Identifiant de mesure GA4 (facultatif, utilisé sans conteneur GTM)"
+
+msgid "Consent policy"
+msgstr "Politique de consentement"
+
+msgid "Strict wait for CMP consent (default — no external tag before consent)"
+msgstr "Attente stricte du consentement CMP (par défaut — aucune balise externe avant consentement)"
+
+msgid "WP Consent API (loads only when statistics consent is granted)"
+msgstr "WP Consent API (chargement uniquement si le consentement statistiques est accordé)"
+
+msgid "Google Consent Mode v2 (defaults denied, updates via your CMP)"
+msgstr "Google Consent Mode v2 (refusé par défaut, mis à jour par votre CMP)"
+
+msgid "White-label display (replace GTM Growth name with your agency name in WP admin & shortcode)"
+msgstr "Affichage en marque blanche (remplace GTM Growth par le nom de votre agence dans l’admin WP et le shortcode)"
+
+msgid "Agency display name (white label)"
+msgstr "Nom affiché de l’agence (marque blanche)"
+
+msgid "Your agency name"
+msgstr "Nom de votre agence"
+
+msgid "Authorized report URL for [gtm_growth_report] shortcode (optional, HTTPS)"
+msgstr "URL de rapport autorisé pour le shortcode [gtm_growth_report] (facultatif, HTTPS)"
+
+msgid "Show site health & tracking widget on the WordPress dashboard"
+msgstr "Afficher le widget de santé et tracking sur le tableau de bord WordPress"
+
+msgid "Save settings"
+msgstr "Enregistrer les réglages"
+
+msgid "3. Permissions, privacy & uninstall guarantee"
+msgstr "3. Permissions, confidentialité et garantie de désinstallation"
+
+msgid "Scoped token only: the workspace token is restricted to the permissions chosen in the GTM Growth console and can be revoked at any time."
+msgstr "Jeton scopé uniquement : le jeton d’espace est limité aux permissions choisies dans la console GTM Growth et révocable à tout moment."
+
+msgid "No silent publication: this plugin never publishes posts, never creates WordPress users, and never injects arbitrary unvalidated JavaScript."
+msgstr "Aucune publication silencieuse : cette extension ne publie jamais d’article, ne crée jamais d’utilisateur WordPress et n’injecte jamais de JavaScript arbitraire non validé."
+
+msgid "Minimal telemetry: heartbeats send only site URL, WordPress/PHP/plugin versions, consent mode, and boolean GTM/GA4 flags — zero visitor PII."
+msgstr "Télémétrie minimale : les signaux de santé n’envoient que l’URL du site, les versions WordPress/PHP/extension, le mode de consentement et les indicateurs GTM/GA4 — aucune donnée personnelle visiteur."
+
+msgid "Clean uninstall: deleting this plugin automatically notifies GTM Growth to revoke the token and removes all gtm_growth_* options, transients, and scheduled hooks."
+msgstr "Désinstallation propre : supprimer l’extension notifie automatiquement GTM Growth pour révoquer le jeton et supprime toutes les options, transients et tâches cron gtm_growth_*."

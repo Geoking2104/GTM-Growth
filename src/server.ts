@@ -19,6 +19,7 @@ import { buildCompetitionMcpRouter } from "./console/competition-mcp.js";
 import { mountConsoleApi } from "./console/api.js";
 import { mountSelfServeApi } from "./tenants/self-serve-api.js";
 import { mountRecurringUnsubscribe, startRecurringScheduler } from "./report/recurring.js";
+import { mountWordPressIntegrationApi } from "./integrations/wordpress.js";
 import { ecommerceWebhookRouter } from "./console/ecommerce-webhooks.js";
 import { startScheduler, stopScheduler } from "./console/ops-scheduler.js";
 import { startVisibilityJobs } from "./visibility-jobs/runtime.js";
@@ -107,6 +108,7 @@ export async function startServer(transportType: "stdio" | "http" = "stdio") {
   app.use("/api/internal/local-seo", localWorkerRouter(undefined, cloud));
   app.use("/api/internal/social", socialWorkerRouter(cloud));
   app.use("/api/integrations/crm", crmPluginRouter(cloud));
+  mountWordPressIntegrationApi(app);
   app.use("/api/mcp/competition", buildCompetitionMcpRouter({ cloud }));
   app.use("/api/mcp/social", buildSocialMcpRouter({ cloud }));
   // Operations scheduler (T-11): periodic visibility + rank checks per tenant.
