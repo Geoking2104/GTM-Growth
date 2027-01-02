@@ -220,3 +220,33 @@ Sauvegarder la base par l'API SQLite, ou arrêter tous les processus avant de co
 ## Prebuilt release path (VPS package download recovery)
 
 When dependency installation on the shared VPS times out, use **Deploy prebuilt GTM Growth release to OVH** on main with confirmation `DEPLOY`. It validates source on a GitHub runner, builds one image tagged with the exact commit, then requires the existing production environment approval. The production job checks the pinned SSH host key, clean checkout, matching main revision, CPU architecture and Docker storage before transferring the image. Both application and audit worker use the loaded image with `--no-build --pull never`; no global Docker prune, reboot, new registry, secret changes or changes to other applications are performed. Existing named volumes are preserved. The original build-on-VPS procedure remains available. A stale release, insufficient capacity or a failed readiness/public-page check stops the workflow; investigate the receipt instead of blindly retrying. The initial workflow merge triggers a single gated release; subsequent runs can be dispatched manually.
+
+## Shared VPS memory policy (release candidate)
+
+The December 6–7 diagnostics showed around 0.4–0.5 GiB MemAvailable, no swap,
+and kernel OOM kills on a host with 7.6 GiB usable RAM. Container memory
+snapshots showed GTM app and audit worker at about 212 MiB combined, Discourse
+and TimesFM at about 1 GiB each. These are point-in-time measurements, not
+peak limits or proof of the cause of each network outage.
+
+The VPS Compose candidate caps the app at 768 MiB with a 512 MiB V8 old-space
+budget, retains the audit worker's 512 MiB cap, serialises public audit
+execution by default (AUDIT_WORKER_CONCURRENCY=1; supported values 1 or 2),
+and caps Keycloak at 2 GiB. Limits prevent runaway consumption; they are not
+guaranteed savings or memory reservations. Other deployments retain the
+existing concurrency default. No changes to Redis noeviction, data volumes,
+SSO settings or the verified-domain audit gate.
+
+Do not deploy the Compose change to a saturated host. Complete the approved
+swap/cache stabilization, measure actual host MemAvailable and swap, and test
+GTM/PDF/MCP under load and Keycloak login/token refresh before and after the
+controlled service recreation. Review restart/OOM counts; restore previous
+limits if peak memory, latency or errors exceed acceptance thresholds.
+The prebuilt image path avoids compiling on the VPS. Do not start the
+experimental browser renderer or a heavy model while RAM headroom is low.
+
+Discourse already declares two workers, 128 MB shared buffers and a 2 GiB
+container cap. Rebuilding to tune it requires a separate maintenance window,
+current configuration validation and capacity. TimesFM lifecycle is owned by
+KayrosLab, not GTM Growth. Analytics and duplicate Node services are not stopped
+without evidence of their actual dependencies and migration/rollback plans.
